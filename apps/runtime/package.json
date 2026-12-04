@@ -7,20 +7,30 @@
     "c2k-runtime": "dist/cli.js"
   },
   "scripts": {
-    "build": "tsc",
+    "build": "node ../../scripts/build-typescript.mjs runtime",
     "typecheck": "tsc --noEmit",
-    "test": "node --test dist/doctor.test.js dist/runtime.test.js dist/preflight.test.js dist/skill-adapter.test.js dist/candidate-import.test.js dist/agent-profile.test.js dist/analysis-materials.test.js dist/claude-agent.test.js dist/analysis-runner.test.js dist/readiness.test.js",
-    "doctor": "node dist/cli.js doctor"
+    "test": "node --test --test-concurrency=2 dist/doctor.test.js dist/remote-sources.test.js dist/source-fetch-failure.test.js dist/background.test.js dist/service.test.js dist/runtime.test.js dist/preflight.test.js dist/skill-adapter.test.js dist/candidate-import.test.js dist/agent-profile.test.js dist/analysis-materials.test.js dist/claude-agent.test.js dist/analysis-runner.test.js dist/readiness.test.js dist/agent-discovery.test.js dist/agent-execution.test.js dist/agent-stream.test.js dist/worker-ipc.test.js dist/windows.test.js dist/analysis-checkpoints.test.js dist/analysis-batches.test.js dist/analysis-scope.test.js dist/analysis-validation.test.js dist/acp-session.test.js dist/acp-tool-summary.test.js dist/acp-windows-job.test.js dist/codex-acp.test.js dist/knowledge-workspace.test.js dist/knowledge-objects.test.js dist/execution-outbox.test.js dist/result-outbox.test.js",
+    "doctor": "node dist/cli.js doctor",
+    "test:service-live": "node --test dist/service-live.test.js",
+    "test:acp-live": "node --test dist/claude-acp-live.test.js dist/codex-acp-live.test.js"
   },
   "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.113.0",
+    "@agentclientprotocol/codex-acp": "2.12.1",
+    "@agentclientprotocol/sdk": "2.12.0",
     "@c2k/contracts": "workspace:*",
+    "@code2knowledge/kernel": "0.1.0",
+    "@modelcontextprotocol/sdk": "1.29.0",
     "repomix": "1.19.0",
-    "yauzl": "3.2.0",
-    "yazl": "3.3.1",
-    "@code2knowledge/kernel": "0.1.0"
+    "smol-toml": "1.9.0",
+    "yauzl": "3.2.1",
+    "yazl": "3.3.1"
   },
   "devDependencies": {
     "@types/yauzl": "2.10.3",
     "@types/yazl": "3.3.0"
-  }
+  },
+  "files": [
+    "dist"
+  ]
 }

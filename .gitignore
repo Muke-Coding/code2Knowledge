@@ -8,3 +8,28 @@ test-results/
 *.log
 
 .local/
+
+# 构建时生成可独立安装的设备程序，禁止提交二进制分发包。
+apps/web/public/downloads/*
+!apps/web/public/downloads/install.sh
+!apps/web/public/downloads/install.ps1
+
+# 本机覆盖率产物含源代码，仅保留本地，禁止发布或提交。
+coverage/
+
+# 本机编辑器、系统索引和临时文件不进入开源源码。
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.tmp
+*.bak
+*.swp
+.env.*
+!.env.example
+
+# 部署配置和一致性备份包含凭证与知识正文。
+deploy/platform/state/
+
+# Python部署工具的解释器缓存。
+__pycache__/

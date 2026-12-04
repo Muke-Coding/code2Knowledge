@@ -1,6 +1,7 @@
 /** 本地身份登录页；仅支持已引导管理员和管理员创建的成员，不提供公开注册或伪OIDC入口。 */
+import OperationNotice from './OperationNotice';
 import { useState } from 'react';
-import { Alert, Button, Form, Input } from 'antd';
+import { Button, Form, Input } from 'antd';
 import { DeploymentUnitOutlined, ArrowRightOutlined } from '@ant-design/icons';
 import type { Session } from '@c2k/contracts';
 import { login, failureMessage } from './api';
@@ -25,21 +26,78 @@ export default function LoginPage(props: Props) {
    * @returns 登录处理完成，无业务返回。
    */
   async function submit(values: LoginValues): Promise<void> {
-    setBusy(true); setError('');
-    try { props.onLogin(await login(values.username, values.password)); }
-    catch (reason) { setError(failureMessage(reason)); }
-    finally { form.setFieldValue('password', ''); setBusy(false); }
+    setBusy(true);
+    setError('');
+    try {
+      props.onLogin(await login(values.username, values.password));
+    } catch (reason) {
+      setError(failureMessage(reason));
+    } finally {
+      form.setFieldValue('password', '');
+      setBusy(false);
+    }
   }
-  return <div className="login-layout">
-    <aside className="login-brand"><div className="wordmark"><DeploymentUnitOutlined aria-hidden />Code2Knowledge</div><div className="brand-structure" aria-hidden><span /><span /><span /></div><div className="brand-caption">代码与业务知识</div></aside>
-    <main className="login-main"><div className="login-form">
-      <h1>登录</h1>
-      {error && <Alert role="alert" type="error" showIcon message={error} className="form-alert" />}
-      <Form form={form} layout="vertical" onFinish={submit} requiredMark={false} disabled={busy}>
-        <Form.Item name="username" label="登录名" rules={[{ required: true, message: '请输入登录名' }]}><Input autoComplete="username" autoFocus maxLength={64} /></Form.Item>
-        <Form.Item name="password" label="密码" rules={[{ required: true, message: '请输入密码' }]}><Input.Password autoComplete="current-password" maxLength={72} /></Form.Item>
-        <Button type="primary" htmlType="submit" loading={busy} block icon={<ArrowRightOutlined aria-hidden />} iconPosition="end">登录</Button>
-      </Form>
-    </div><footer className="login-footer">私有化部署</footer></main>
-  </div>;
+  return (
+    <div className="login-layout">
+      <aside className="login-brand">
+        <div className="wordmark">
+          <DeploymentUnitOutlined aria-hidden />
+          Code2Knowledge
+        </div>
+        <div className="brand-structure" aria-hidden>
+          <span />
+          <span />
+          <span />
+        </div>
+        <div className="brand-caption">代码与业务知识</div>
+      </aside>
+      <main className="login-main">
+        <div className="login-form">
+          <h1>登录</h1>
+          {error && (
+            <OperationNotice
+              role="alert"
+              type="error"
+              showIcon
+              message={error}
+              className="form-alert"
+            />
+          )}
+          <Form
+            form={form}
+            layout="vertical"
+            onFinish={submit}
+            requiredMark={false}
+            disabled={busy}
+          >
+            <Form.Item
+              name="username"
+              label="登录名"
+              rules={[{ required: true, message: '请输入登录名' }]}
+            >
+              <Input autoComplete="username" autoFocus maxLength={64} />
+            </Form.Item>
+            <Form.Item
+              name="password"
+              label="密码"
+              rules={[{ required: true, message: '请输入密码' }]}
+            >
+              <Input.Password autoComplete="current-password" maxLength={72} />
+            </Form.Item>
+            <Button
+              type="primary"
+              htmlType="submit"
+              loading={busy}
+              block
+              icon={<ArrowRightOutlined aria-hidden />}
+              iconPosition="end"
+            >
+              登录
+            </Button>
+          </Form>
+        </div>
+        <footer className="login-footer">私有化部署</footer>
+      </main>
+    </div>
+  );
 }

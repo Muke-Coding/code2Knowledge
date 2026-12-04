@@ -7,8 +7,10 @@ import lombok.Value;
 public class TaskPageVO {
     /** 当前页任务。 */
     java.util.List<TaskVO> items;
+
     /** 从1开始页码。 */
     int page;
+
     /** 当前成员任务数量。 */
     int total;
 }

@@ -11,7 +11,19 @@ import { pathToFileURL } from 'node:url';
  */
 function sourceFiles(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    if (['node_modules', 'dist', 'target', '.git', 'test-results', 'playwright-report'].includes(entry.name)) return [];
+    if (
+      [
+        'node_modules',
+        '.local',
+        '.codegraph',
+        'dist',
+        'target',
+        '.git',
+        'test-results',
+        'playwright-report',
+      ].includes(entry.name)
+    )
+      return [];
     const path = join(directory, entry.name);
     return entry.isDirectory() ? sourceFiles(path) : /\.(?:tsx?|mts|mjs)$/.test(path) ? [path] : [];
   });
@@ -30,22 +42,48 @@ export function check(file) {
    * @returns {void} 结果写入当前文件的违规列表。
    */
   function visit(node) {
-    const functionNode = ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node) || ts.isConstructorDeclaration(node) || ts.isGetAccessorDeclaration(node) || ts.isSetAccessorDeclaration(node) || ts.isMethodSignature(node) ? node
-      : (ts.isVariableDeclaration(node) || ts.isPropertyDeclaration(node)) && node.initializer && (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer)) ? node.initializer : undefined;
+    const functionNode =
+      ts.isFunctionDeclaration(node) ||
+      ts.isMethodDeclaration(node) ||
+      ts.isConstructorDeclaration(node) ||
+      ts.isGetAccessorDeclaration(node) ||
+      ts.isSetAccessorDeclaration(node) ||
+      ts.isMethodSignature(node)
+        ? node
+        : (ts.isVariableDeclaration(node) || ts.isPropertyDeclaration(node)) &&
+            node.initializer &&
+            (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))
+          ? node.initializer
+          : undefined;
     const owner = ts.isVariableDeclaration(node) ? node.parent.parent : node;
-    const declaration = functionNode || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isClassDeclaration(node) || ts.isEnumDeclaration(node) || ts.isPropertySignature(node);
+    const declaration =
+      functionNode ||
+      ts.isInterfaceDeclaration(node) ||
+      ts.isTypeAliasDeclaration(node) ||
+      ts.isClassDeclaration(node) ||
+      ts.isEnumDeclaration(node) ||
+      ts.isPropertySignature(node);
     if (declaration) {
       const comments = ts.getLeadingCommentRanges(file.text, owner.getFullStart()) ?? [];
-      const doc = comments.map((range) => file.text.slice(range.pos, range.end)).findLast((text) => text.startsWith('/**')) ?? '';
+      const doc =
+        comments
+          .map((range) => file.text.slice(range.pos, range.end))
+          .findLast((text) => text.startsWith('/**')) ?? '';
       const line = file.getLineAndCharacterOfPosition(node.getStart()).line + 1;
       if (!/[\u4e00-\u9fff]/.test(doc)) failures.push(`${file.fileName}:${line} 缺少中文文档说明`);
       if (functionNode) {
         const tags = ts.getJSDocTags(owner);
         for (const parameter of functionNode.parameters) {
           const name = parameter.name.getText(file);
-          if (!tags.some((tag) => ts.isJSDocParameterTag(tag) && tag.name.getText(file) === name)) failures.push(`${file.fileName}:${line} 缺少参数文档 ${name}`);
+          if (!tags.some((tag) => ts.isJSDocParameterTag(tag) && tag.name.getText(file) === name))
+            failures.push(`${file.fileName}:${line} 缺少参数文档 ${name}`);
         }
-        if (!ts.isConstructorDeclaration(functionNode) && !ts.isSetAccessorDeclaration(functionNode) && !doc.includes('@returns')) failures.push(`${file.fileName}:${line} 缺少返回约定`);
+        if (
+          !ts.isConstructorDeclaration(functionNode) &&
+          !ts.isSetAccessorDeclaration(functionNode) &&
+          !doc.includes('@returns')
+        )
+          failures.push(`${file.fileName}:${line} 缺少返回约定`);
       }
     }
     ts.forEachChild(node, visit);
@@ -56,7 +94,11 @@ export function check(file) {
   return failures;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const failures = sourceFiles('.').flatMap((path) => check(ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true)));
-  if (failures.length) { console.error(failures.join('\n')); process.exitCode = 1; }
-  else console.log('手写 TS/JS 声明中文说明静态检查通过；语义一致性另行 review。');
+  const failures = sourceFiles('.').flatMap((path) =>
+    check(ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true)),
+  );
+  if (failures.length) {
+    console.error(failures.join('\n'));
+    process.exitCode = 1;
+  } else console.log('手写 TS/JS 声明中文说明静态检查通过；语义一致性另行 review。');
 }

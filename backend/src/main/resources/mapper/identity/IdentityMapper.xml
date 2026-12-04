@@ -5,14 +5,14 @@
     <select id="findByUsername" resultType="com.code2knowledge.identity.domain.entity.AccountDO">
         SELECT id, tenant_id, username, display_name, password_hash, role, enabled, auth_version
         FROM c2k_account
-        WHERE username = #{username}
+        WHERE username = #{username} AND deleted_at IS NULL
     </select>
 
     <!-- 每次请求重读，禁用成员对已有会话立即生效。 -->
     <select id="findById" resultType="com.code2knowledge.identity.domain.entity.AccountDO">
         SELECT id, tenant_id, username, display_name, password_hash, role, enabled, auth_version
         FROM c2k_account
-        WHERE id = #{id}
+        WHERE id = #{id} AND deleted_at IS NULL
     </select>
 
     <!-- 仅按可信身份所指向的企业查询。 -->
@@ -40,14 +40,14 @@
     <select id="listMembers" resultType="com.code2knowledge.identity.domain.vo.MemberVO">
         SELECT id, username, display_name, role, enabled
         FROM c2k_account
-        WHERE tenant_id = #{tenantId}
+        WHERE tenant_id = #{tenantId} AND deleted_at IS NULL
         ORDER BY username
     </select>
 
     <!-- 不允许经普通成员接口禁用管理员，避免本轮引导账户被锁死。 -->
     <update id="setEnabled">
         UPDATE c2k_account SET enabled = #{enabled}, auth_version = auth_version + 1
-        WHERE tenant_id = #{tenantId} AND id = #{id} AND role = 'MEMBER'
+        WHERE tenant_id = #{tenantId} AND id = #{id} AND role = 'MEMBER' AND deleted_at IS NULL
     </update>
 
     <!-- 审计只记录身份与目标标识，禁止密码及知识正文进入事件。 -->
@@ -65,6 +65,34 @@
     <!-- 设备事务先锁所有者，保证与成员启停串行并维持统一账户→设备锁顺序。 -->
     <select id="lockById" resultType="com.code2knowledge.identity.domain.entity.AccountDO">
         SELECT id, tenant_id, username, display_name, password_hash, role, enabled, auth_version
-        FROM c2k_account WHERE id = #{id} FOR UPDATE
+        FROM c2k_account WHERE id = #{id} AND deleted_at IS NULL FOR UPDATE
     </select>
+
+    <!-- 只设置墓碑，不级联清除执行、审核、对象或审计；删除前由同一企业锁事务校验引用。 -->
+    <update id="markDeleted">
+        UPDATE c2k_account
+        SET deleted_at = current_timestamp, enabled = false, auth_version = auth_version + 1
+        WHERE tenant_id = #{tenant} AND id = #{id} AND deleted_at IS NULL AND role = 'MEMBER' AND deleted_at IS NULL
+    </update>
+
+    <!-- 仅计数拒绝删除所需引用，不向调用方泄露关联对象详情。 -->
+    <select id="deletionBlockers" resultType="int">
+        SELECT (SELECT count(*) FROM c2k_task t JOIN c2k_task_attempt a ON a.task_id = t.id
+            WHERE t.tenant_id = #{tenant} AND t.owner_id = #{id} AND a.state IN ('QUEUED','RUNNING'))
+            + (SELECT count(*) FROM c2k_review r WHERE r.tenant_id = #{tenant} AND r.state = 'PENDING'
+                AND (r.submitter_id = #{id} OR r.reviewer_id = #{id}))
+    </select>
+
+    <!-- 逻辑删除成员后清除当前分配，防止失效成员阻止角色或部门维护；历史审计保留。 -->
+    <delete id="clearDeletedRoles">
+        DELETE FROM c2k_member_role
+        WHERE tenant_id = #{tenant} AND member_id = #{id}
+    </delete>
+
+    <!-- 逻辑删除成员后清除当前分配，防止失效成员阻止角色或部门维护；历史审计保留。 -->
+    <delete id="clearDeletedDepartment">
+        DELETE FROM c2k_member_department
+        WHERE tenant_id = #{tenant} AND member_id = #{id}
+    </delete>
+
 </mapper>

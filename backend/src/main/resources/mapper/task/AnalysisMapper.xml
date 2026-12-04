@@ -3,31 +3,86 @@
 <mapper namespace="com.code2knowledge.task.mapper.AnalysisMapper">
     <!-- 权限由服务在使用前核对，定义不能从HTTP任意读取。 -->
     <select id="spec" resultType="com.code2knowledge.task.domain.entity.AnalysisSpecDO">
-        SELECT task_id, product, domain_name AS domain, scope, documents_choice
+        SELECT task_id, product, domain_name AS domain, scope, documents_choice, agent_id
         FROM c2k_analysis_spec WHERE task_id = #{id}
     </select>
 
     <!-- 与任务和全部来源原子创建。 -->
     <insert id="insert">
-        INSERT INTO c2k_analysis_spec (task_id, product, domain_name, scope, documents_choice)
-        VALUES (#{spec.taskId}, #{spec.product}, #{spec.domain}, #{spec.scope}, #{spec.documentsChoice})
+        INSERT INTO c2k_analysis_spec (task_id, product, domain_name, scope, documents_choice, agent_id)
+        VALUES (#{spec.taskId}, #{spec.product}, #{spec.domain}, #{spec.scope}, #{spec.documentsChoice}, #{spec.agentId})
     </insert>
 
     <!-- 仅来源引用、版本及明确分支，不保存本机路径。 -->
     <insert id="source">
-        INSERT INTO c2k_task_source (task_id, source_id, source_revision, alias, kind, branch, locator)
-        VALUES (#{id}, #{source.sourceId}, #{source.revision}, #{source.alias}, #{source.kind}, #{source.branch}, #{source.locator})
+        INSERT INTO c2k_task_source (task_id, source_id, source_revision, alias, kind, branch, locator, paths, directory_selection_id)
+        VALUES (#{id}, #{source.sourceId}, #{source.revision}, #{source.alias}, #{source.kind}, #{source.branch}, #{source.locator}, CAST(#{source.paths,typeHandler=com.code2knowledge.common.persistence.typehandler.StringListTypeHandler} AS jsonb), NULLIF(#{source.directorySelectionId}, ''))
     </insert>
 
     <!-- 顺序稳定用于契约、幂等及重试，当前授权另外重查。 -->
-    <select id="sources" resultType="com.code2knowledge.task.domain.vo.AnalysisSourceVO">
-        SELECT source_id, source_revision AS revision, alias, kind, branch, locator
+    <resultMap id="sourceView" type="com.code2knowledge.task.domain.vo.AnalysisSourceVO">
+        <constructor>
+            <arg column="source_id" javaType="string"/>
+            <arg column="revision" javaType="java.lang.Integer"/>
+            <arg column="alias" javaType="string"/>
+            <arg column="kind" javaType="string"/>
+            <arg column="branch" javaType="string"/>
+            <arg column="locator" javaType="string"/>
+            <arg column="paths" javaType="java.util.List" typeHandler="com.code2knowledge.common.persistence.typehandler.StringListTypeHandler"/>
+            <arg column="directory_selection_id" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <!-- 显式构造器映射JSON路径数组，不依赖驱动自动转换。 -->
+    <select id="sources" resultMap="sourceView">
+        SELECT source_id, source_revision AS revision, alias, kind, branch, locator, paths, COALESCE(directory_selection_id, '') AS directory_selection_id
         FROM c2k_task_source WHERE task_id = #{id}
         ORDER BY alias
     </select>
 
     <!-- 每尝试至多一个候选，由数据库唯一约束保证。 -->
     <select id="candidate" resultType="String">
-        SELECT id FROM c2k_candidate WHERE attempt_id = #{id}
+        SELECT id FROM c2k_candidate WHERE attempt_id = #{id} AND deleted_at IS NULL
+    </select>
+
+    <!-- 已有效续租后同事务写入；按尝试和片段序号幂等，不设任务累计片数或字节门禁。 -->
+    <insert id="appendEvent">
+        WITH budget AS (
+            UPDATE c2k_task_attempt
+            SET execution_log_bytes = execution_log_bytes + #{bytes}
+            WHERE id = #{attemptId}
+              AND ((state = 'RUNNING' AND lease_until > clock_timestamp())
+                   OR state IN ('SUCCEEDED', 'FAILED'))
+              AND NOT EXISTS (
+                  SELECT 1 FROM c2k_agent_output
+                  WHERE attempt_id = #{attemptId} AND sequence = #{sequence}
+              )
+            RETURNING id
+        )
+        INSERT INTO c2k_agent_output (attempt_id, sequence, stream, data)
+        SELECT id, #{sequence}, #{stream}, #{data}
+        FROM budget
+        ON CONFLICT (attempt_id, sequence) DO NOTHING
+    </insert>
+
+    <!-- 只允许同管道同字节重放；持有主体锁，检查与后续预算更新同事务串行。 -->
+    <select id="sameEvent" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM c2k_agent_output
+            WHERE attempt_id = #{attemptId}
+              AND sequence = #{sequence}
+              AND stream = #{stream}
+              AND data = #{data}
+        )
+    </select>
+
+    <!-- 按设备片段序号增量读取，每页最多200片；接收时间由数据库产生。 -->
+    <select id="events" resultType="com.code2knowledge.task.domain.vo.ExecutionEventVO">
+        SELECT CAST(id AS text) AS id, attempt_id, sequence, stream, data,
+               to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at
+        FROM c2k_agent_output
+        WHERE attempt_id = #{attemptId} AND sequence > #{after}
+        ORDER BY sequence
+        LIMIT 200
     </select>
 </mapper>

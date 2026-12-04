@@ -1,0 +1,417 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.code2knowledge.knowledge.mapper.KnowledgeSnapshotMapper">
+
+    <!-- 仅从完整快照成员追溯原始发布；继承包不能误读本次更新包或最新候选。 -->
+    <select id="publishedCandidate" resultType="com.code2knowledge.candidate.domain.entity.CandidateDO">
+        SELECT a.*
+        FROM c2k_knowledge_snapshot_package s
+        JOIN c2k_knowledge_release r ON r.id = s.origin_release_id AND r.state = 'READY'
+        JOIN c2k_knowledge_release current ON current.id = s.release_id
+          AND current.collection_id = r.collection_id AND current.tenant_id = r.tenant_id
+          AND r.package_id = s.package_id
+        JOIN c2k_candidate a ON a.id = r.candidate_id AND a.tenant_id = r.tenant_id AND a.digest = r.digest
+        WHERE s.release_id = #{release}
+          AND s.package_id = #{pack}
+    </select>
+
+    <!-- 全部包身份及当前快照内版本，不读取正文。 -->
+    <select id="packages" resultType="com.code2knowledge.knowledge.domain.entity.KnowledgePackageDO">
+        SELECT p.*,COALESCE(s.origin_release_id,'') AS origin_release_id
+        FROM c2k_knowledge_package p
+        JOIN c2k_knowledge_collection c ON c.id=p.collection_id
+        LEFT JOIN c2k_knowledge_snapshot_package s ON s.release_id=c.active_release_id
+          AND s.package_id=p.id
+        WHERE p.tenant_id=#{tenant}
+          AND p.collection_id=#{collection}
+          AND c.deleted_at IS NULL
+        ORDER BY p.name,p.id
+    </select>
+
+    <!-- 导出固定快照的成员，禁止复读活动版本指针造成快速切换时丢文件。 -->
+    <select id="snapshotPackages" resultType="com.code2knowledge.knowledge.domain.entity.KnowledgePackageDO">
+        SELECT p.*,s.origin_release_id
+        FROM c2k_knowledge_snapshot_package s
+        JOIN c2k_knowledge_package p ON p.id = s.package_id
+        JOIN c2k_knowledge_release r ON r.id = s.release_id
+          AND r.collection_id = p.collection_id AND r.tenant_id = p.tenant_id
+        WHERE s.release_id = #{release}
+          AND p.tenant_id = #{tenant}
+          AND p.collection_id = #{collection}
+          AND r.state = 'READY'
+        ORDER BY p.name,p.id
+    </select>
+
+    <!-- 所属工单UUID；无工单为null。 -->
+    <select id="lineage" resultType="string">
+        SELECT w.id FROM c2k_workorder w JOIN c2k_workorder_execution a ON a.workorder_id=w.id WHERE a.task_id=#{task} AND w.tenant_id=#{tenant}
+    </select>
+
+    <!-- 创建已核集合的稳定包身份；企业锁事务内创建，不按名称覆盖。 -->
+    <insert id="createPackage">
+        INSERT INTO c2k_knowledge_package(id,tenant_id,collection_id,name,lineage_key)
+        VALUES(#{row.id},#{row.tenantId},#{row.collectionId},#{row.name},#{row.lineageKey})
+    </insert>
+
+    <!-- 继承基线中其他包的条目；与新包写入及激活处于同一事务。 -->
+    <insert id="inheritEntries">
+        INSERT INTO c2k_knowledge_entry(release_id,entry_key,knowledge_id,kind,title,asset_path,body,evidence,package_id,origin_release_id,search_text,content_hash) SELECT #{target},entry_key,knowledge_id,kind,title,asset_path,body,evidence,package_id,origin_release_id,search_text,content_hash
+        FROM c2k_knowledge_entry
+        WHERE release_id=#{base}
+          AND package_id != #{excluded}
+    </insert>
+
+    <!-- 继承基线包成员引用，排除本次替换包。 -->
+    <insert id="inheritMembers">
+        INSERT INTO c2k_knowledge_snapshot_package SELECT #{target},package_id,origin_release_id
+        FROM c2k_knowledge_snapshot_package
+        WHERE release_id=#{base}
+          AND package_id != #{excluded}
+    </insert>
+
+    <!-- 将本次更新的包记录为当前快照成员；版本指向本次发布。 -->
+    <insert id="ownMember">
+        INSERT INTO c2k_knowledge_snapshot_package VALUES(#{release},#{pack},#{release})
+    </insert>
+
+    <!-- 全部已发布业务文本，无证据；供流式分批嵌入。 -->
+    <select id="allEntries" resultType="com.code2knowledge.knowledge.domain.entity.KnowledgeEntryDO">
+        SELECT release_id,entry_key,knowledge_id,kind,title,asset_path,body,'' AS evidence,package_id,origin_release_id,search_text,content_hash
+        FROM c2k_knowledge_entry
+        WHERE release_id=#{release}
+        ORDER BY entry_key
+    </select>
+
+    <!-- 创建独立索引排队记录；同发布最多一个在途任务，冲突不重复排队。 -->
+    <insert id="queueIndex">
+        INSERT INTO c2k_knowledge_vector_index(id,tenant_id,release_id,actor_id,model_key,state)
+        VALUES(#{row.id},#{row.tenantId},#{row.releaseId},#{row.actorId},#{row.modelKey},'QUEUED')
+        ON CONFLICT DO NOTHING
+    </insert>
+
+    <!-- 最早排队或过期索引，FOR UPDATE SKIP LOCKED；无记录为null。 -->
+    <select id="nextIndex" resultType="com.code2knowledge.knowledge.domain.entity.KnowledgeIndexDO">
+        SELECT *
+        FROM c2k_knowledge_vector_index
+        WHERE state='QUEUED' OR (state='BUILDING'
+          AND lease_until &lt; now())
+        ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
+    </select>
+
+    <!-- 在持有行锁后分配租约，过期任务可由其他实例接管。 -->
+    <update id="claimIndex">
+        UPDATE c2k_knowledge_vector_index SET state='BUILDING',lease_id=#{lease},lease_until=now()+interval '3 minutes' WHERE id=#{id}
+    </update>
+
+    <!-- 续租条数，0表示失效，不允许复活。 -->
+    <update id="renewIndex">
+        UPDATE c2k_knowledge_vector_index
+        SET lease_until=now()+interval '3 minutes'
+        WHERE id=#{id}
+          AND state='BUILDING'
+          AND lease_id=#{lease}
+          AND lease_until &gt; now()
+    </update>
+
+    <!-- 向量批写、接管和完成共用行锁；旧租约与READY状态均不能获得写资格。 -->
+    <select id="lockIndex" resultType="java.lang.Integer">
+        SELECT 1
+        FROM c2k_knowledge_vector_index
+        WHERE id = #{id}
+          AND state = 'BUILDING'
+          AND lease_id = #{lease}
+          AND lease_until &gt; now()
+        FOR UPDATE
+    </select>
+
+    <!-- 当前成员启用、发布动作及知识范围全部有效为1，否则0。 -->
+    <select id="indexEligible" resultType="int">
+        SELECT CASE WHEN EXISTS(SELECT 1
+        FROM c2k_account a
+        JOIN c2k_knowledge_release r ON r.tenant_id=a.tenant_id
+        JOIN c2k_knowledge_collection c ON c.id=r.collection_id
+        WHERE a.id=#{row.actorId}
+          AND a.tenant_id=#{row.tenantId}
+          AND a.enabled=true
+          AND a.deleted_at IS NULL
+          AND c.deleted_at IS NULL
+          AND r.id=#{row.releaseId}
+          AND r.state='READY' AND
+        EXISTS(SELECT 1 FROM (<include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.effectivePermissions"><property name="tenantExpression" value="#{row.tenantId}"/><property name="memberExpression" value="#{row.actorId}"/></include>) actions WHERE actions.permission_code='knowledge.publish')) THEN 1 ELSE 0 END
+    </select>
+
+    <!-- 完成条数，0租约过期；与指针切换同事务。 -->
+    <update id="finishIndex">
+        UPDATE c2k_knowledge_vector_index
+        SET state=#{row.state},message=#{row.message},lease_until=NULL,updated_at=now()
+        WHERE id=#{row.id}
+          AND state='BUILDING'
+          AND lease_id=#{row.leaseId}
+          AND lease_until &gt; now()
+    </update>
+
+    <!-- 完整向量构建成功后切换索引指针，与完成状态同事务。 -->
+    <update id="activateIndex">
+        UPDATE c2k_knowledge_release SET active_index_id=#{index} WHERE id=#{release}
+    </update>
+
+    <!-- 最新索引元数据，未排队为null；不得直接序列化租约。 -->
+    <select id="indexStatus" resultType="com.code2knowledge.knowledge.domain.entity.KnowledgeIndexDO">
+        SELECT * FROM c2k_knowledge_vector_index WHERE release_id=#{release} ORDER BY created_at DESC,id DESC LIMIT 1
+    </select>
+
+    <!-- 当前完整同模型索引UUID，无则null。 -->
+    <select id="activeIndex" resultType="string">
+        SELECT i.id
+        FROM c2k_knowledge_release r
+        JOIN c2k_knowledge_vector_index i ON i.id=r.active_index_id
+        WHERE r.id=#{release}
+          AND i.state='READY'
+          AND i.model_key=#{model}
+    </select>
+
+    <!-- 企业内同配置已有向量，未命中null，不跨企业复用。 -->
+    <select id="cached" resultType="string">
+        SELECT embedding FROM c2k_knowledge_vector_cache WHERE tenant_id=#{tenant} AND model_key=#{model} AND content_hash=#{hash}
+    </select>
+
+    <!-- 缓存按企业、配置摘要与文本摘要隔离，重放不覆盖已有值。 -->
+    <insert id="cache">
+        INSERT INTO c2k_knowledge_vector_cache VALUES(#{tenant},#{model},#{hash},#{vector}) ON CONFLICT DO NOTHING
+    </insert>
+
+    <!-- 调用者须持当前租约行锁，批次重放按索引与条目键幂等。 -->
+    <insert id="indexValue">
+        INSERT INTO c2k_knowledge_index_value(index_id,entry_key,fragment,embedding)
+        VALUES(#{index},#{key},#{fragment},CAST(#{vector} AS vector))
+        ON CONFLICT(index_id,entry_key,fragment) DO UPDATE
+        SET embedding=EXCLUDED.embedding
+    </insert>
+
+    <!-- 调用者先持租约行锁；进度与该批向量同事务提交，刷新不丢失。 -->
+    <update id="indexProgress">
+        UPDATE c2k_knowledge_vector_index
+        SET processed_entries = #{row.processedEntries}, total_entries = #{row.totalEntries},
+            fragment_count = #{row.fragmentCount}, updated_at = now()
+        WHERE id = #{row.id} AND state = 'BUILDING' AND lease_id = #{row.leaseId}
+    </update>
+
+    <!-- 调用方持BUILDING租约行锁；SQL再次排除已激活完整索引，接管不残留旧高位片段。 -->
+    <delete id="clearIndexValues">
+        DELETE FROM c2k_knowledge_index_value
+        WHERE index_id = #{index}
+          AND EXISTS (SELECT 1 FROM c2k_knowledge_vector_index WHERE id = #{index} AND state = 'BUILDING')
+    </delete>
+
+    <!-- 标题精确、标题命中及正文词覆盖排序，无证据。 -->
+    <select id="ranked" resultType="com.code2knowledge.knowledge.domain.entity.KnowledgeEntryDO">
+        SELECT e.release_id,e.entry_key,e.knowledge_id,e.kind,e.title,e.asset_path,e.body,'' AS evidence,e.package_id,e.origin_release_id
+        FROM c2k_knowledge_entry e
+        WHERE e.release_id=#{release} AND (#{kind}='' OR e.kind=#{kind}) AND (#{pack}='' OR e.package_id=#{pack})
+        AND (#{query}='' OR EXISTS(SELECT 1 FROM regexp_split_to_table(lower(#{query}),E'\\s+') t WHERE t != '' AND (strpos(lower(e.title),t)&gt;0 OR strpos(lower(e.search_text),t)&gt;0)))
+        ORDER BY CASE WHEN lower(e.title)=lower(#{query}) THEN 0 ELSE 1 END,
+        (SELECT count(*) FROM regexp_split_to_table(lower(#{query}),E'\\s+') t WHERE t != '' AND strpos(lower(e.title),t)&gt;0) DESC,
+        (SELECT count(*) FROM regexp_split_to_table(lower(#{query}),E'\\s+') t WHERE t != '' AND strpos(lower(e.search_text),t)&gt;0) DESC,e.kind,e.title,e.entry_key
+        LIMIT #{limit}
+    </select>
+
+    <!-- 余弦距离排序，不加载证据。 -->
+    <select id="vectorRanked" resultType="com.code2knowledge.knowledge.domain.entity.KnowledgeEntryDO">
+        SELECT e.release_id,e.entry_key,e.knowledge_id,e.kind,e.title,e.asset_path,e.body,'' AS evidence,e.package_id,e.origin_release_id
+        FROM c2k_knowledge_entry e
+        JOIN LATERAL (
+            SELECT min(embedding &lt;=&gt; CAST(#{vector} AS vector)) AS distance
+            FROM c2k_knowledge_index_value
+            WHERE entry_key=e.entry_key AND index_id=#{index}
+        ) v ON v.distance IS NOT NULL
+        WHERE e.release_id=#{release} AND (#{kind}='' OR e.kind=#{kind}) AND (#{pack}='' OR e.package_id=#{pack})
+        ORDER BY v.distance,e.entry_key LIMIT #{limit}
+    </select>
+
+    <!-- 只沿已登记标识补全同包引用：业务对象、映射、图节点及边；不以名称相似推断跨包关系。 -->
+    <select id="related" resultType="com.code2knowledge.knowledge.domain.entity.KnowledgeEntryDO">
+        WITH refs AS MATERIALIZED (
+            SELECT e.entry_key, e.knowledge_id AS reference
+            FROM c2k_knowledge_entry e
+            WHERE e.release_id = #{release} AND e.package_id = #{pack}
+            UNION
+            SELECT e.entry_key, value #&gt;&gt; '{}'
+            FROM c2k_knowledge_entry e
+            CROSS JOIN LATERAL jsonb_each(COALESCE(e.body::jsonb -&gt; 'item', '{}'::jsonb)) field
+            WHERE e.release_id = #{release} AND e.package_id = #{pack}
+              AND field.key IN ('knowledge_id', 'capability_id', 'rule_id', 'flow_id', 'node_id', 'source', 'target')
+              AND jsonb_typeof(value) = 'string'
+            UNION
+            SELECT e.entry_key, member #&gt;&gt; '{}'
+            FROM c2k_knowledge_entry e
+            CROSS JOIN LATERAL jsonb_each(COALESCE(e.body::jsonb -&gt; 'item', '{}'::jsonb)) field
+            CROSS JOIN LATERAL jsonb_array_elements(
+                CASE WHEN jsonb_typeof(value) = 'array' THEN value ELSE '[]'::jsonb END) member
+            WHERE e.release_id = #{release} AND e.package_id = #{pack}
+              AND field.key IN ('knowledge_ids', 'graph_nodes', 'node_ids', 'rule_ids', 'flow_ids', 'capability_ids')
+              AND jsonb_typeof(member) = 'string'
+        ), seed AS (
+            SELECT DISTINCT reference
+            FROM refs
+            WHERE entry_key IN (
+                SELECT entry_key FROM c2k_knowledge_entry
+                WHERE release_id = #{release} AND package_id = #{pack} AND knowledge_id = #{id}
+            )
+            UNION SELECT CAST(#{id} AS text)
+        )
+        SELECT e.release_id, e.entry_key, e.knowledge_id, e.kind, e.title, e.asset_path,
+               e.body, '' AS evidence, e.package_id, e.origin_release_id
+        FROM c2k_knowledge_entry e
+        WHERE e.release_id = #{release} AND e.package_id = #{pack}
+          AND e.entry_key IN (SELECT entry_key FROM refs WHERE reference IN (SELECT reference FROM seed))
+        ORDER BY e.kind, e.entry_key
+        LIMIT 20
+    </select>
+
+    <!-- 先复用集合ACL再召回，管理员元数据管理动作不扩大普通正文权限。 -->
+    <select id="globalRanked" resultType="com.code2knowledge.knowledge.domain.entity.KnowledgeEntryDO">
+        SELECT e.release_id,e.entry_key,e.knowledge_id,e.kind,e.title,e.asset_path,e.body,'' AS evidence,e.package_id,e.origin_release_id,c.id AS collection_id,c.name AS collection_name
+        FROM c2k_knowledge_collection c JOIN c2k_knowledge_entry e ON e.release_id=c.active_release_id
+        WHERE c.tenant_id=#{tenant} AND c.deleted_at IS NULL AND <include refid="com.code2knowledge.knowledge.mapper.KnowledgeMapper.acl"/>
+          AND (#{kind}='' OR e.kind=#{kind})
+          AND (#{query}='' OR EXISTS(SELECT 1 FROM regexp_split_to_table(lower(#{query}),E'\\s+') t WHERE t!='' AND (strpos(lower(e.title),t)&gt;0 OR strpos(lower(e.search_text),t)&gt;0)))
+        ORDER BY CASE WHEN lower(e.title)=lower(#{query}) THEN 0 ELSE 1 END,
+          (SELECT count(*) FROM regexp_split_to_table(lower(#{query}),E'\\s+') t WHERE t!='' AND strpos(lower(e.title),t)&gt;0) DESC,
+          e.title,c.id,e.entry_key LIMIT #{limit}
+    </select>
+
+    <!-- 相同查询向量仅用于同配置已完成索引；ACL在数据库层先约束候选。 -->
+    <select id="globalVectorRanked" resultType="com.code2knowledge.knowledge.domain.entity.KnowledgeEntryDO">
+        SELECT e.release_id,e.entry_key,e.knowledge_id,e.kind,e.title,e.asset_path,e.body,'' AS evidence,e.package_id,e.origin_release_id,c.id AS collection_id,c.name AS collection_name
+        FROM c2k_knowledge_collection c JOIN c2k_knowledge_release r ON r.id=c.active_release_id
+        JOIN c2k_knowledge_vector_index i ON i.id=r.active_index_id AND i.state='READY' AND i.model_key=#{model}
+        JOIN c2k_knowledge_entry e ON e.release_id=r.id
+        JOIN LATERAL (
+            SELECT min(embedding &lt;=&gt; CAST(#{vector} AS vector)) AS distance
+            FROM c2k_knowledge_index_value WHERE index_id=i.id AND entry_key=e.entry_key
+        ) v ON v.distance IS NOT NULL
+        WHERE c.tenant_id=#{tenant} AND c.deleted_at IS NULL AND <include refid="com.code2knowledge.knowledge.mapper.KnowledgeMapper.acl"/> AND (#{kind}='' OR e.kind=#{kind})
+        ORDER BY v.distance,c.id,e.entry_key LIMIT #{limit}
+    </select>
+
+    <!-- 完整授权集合先过滤并排名，RRF常数60；最后分页并取正文，避免随页码改变召回窗口。 -->
+    <select id="fused" resultType="com.code2knowledge.knowledge.domain.entity.KnowledgeEntryDO">
+        WITH eligible AS MATERIALIZED (
+            SELECT e.release_id, e.entry_key, e.kind, e.title, e.search_text,
+                   c.id AS collection_id, c.name AS collection_name, r.active_index_id
+            FROM c2k_knowledge_collection c
+            JOIN c2k_knowledge_release r ON r.id = c.active_release_id AND r.state = 'READY'
+            JOIN c2k_knowledge_entry e ON e.release_id = r.id
+            WHERE c.tenant_id = #{tenant}
+              AND c.deleted_at IS NULL
+              AND (#{kind} = '' OR e.kind = #{kind})
+              AND (#{pack} = '' OR e.package_id = #{pack})
+            <choose>
+                <when test="release != ''">
+                    AND r.id = #{release}
+                </when>
+                <when test="actor != ''">
+                    <bind name="manage" value="false"/>
+                    <bind name="capability" value="'KNOWLEDGE'"/>
+                    AND <include refid="com.code2knowledge.knowledge.mapper.KnowledgeMapper.acl"/>
+                </when>
+                <when test="scopes != null and scopes.size() > 0">
+                    AND c.id IN
+                    <foreach collection="scopes" item="scope" open="(" separator="," close=")">#{scope}</foreach>
+                </when>
+                <otherwise>AND false</otherwise>
+            </choose>
+        ), literal_rank AS (
+            SELECT release_id, entry_key,
+                   row_number() OVER (ORDER BY
+                       CASE WHEN lower(title) = lower(#{query}) THEN 0 ELSE 1 END,
+                       (SELECT count(*) FROM regexp_split_to_table(lower(#{query}), E'\\s+') t
+                        WHERE t != '' AND strpos(lower(title), t) &gt; 0) DESC,
+                       (SELECT count(*) FROM regexp_split_to_table(lower(#{query}), E'\\s+') t
+                        WHERE t != '' AND strpos(lower(search_text), t) &gt; 0) DESC,
+                       title, collection_id, entry_key) AS position
+            FROM eligible
+            WHERE #{query} = '' OR EXISTS (
+                SELECT 1 FROM regexp_split_to_table(lower(#{query}), E'\\s+') t
+                WHERE t != '' AND (strpos(lower(title), t) &gt; 0 OR strpos(lower(search_text), t) &gt; 0)
+            )
+        ), ranks AS (
+            SELECT release_id, entry_key, 1.0 / (60 + position) AS score
+            FROM literal_rank
+            <if test="vector != null">
+                UNION ALL
+                SELECT e.release_id, e.entry_key,
+                       1.0 / (60 + row_number() OVER (ORDER BY
+                           v.distance, e.collection_id, e.entry_key)) AS score
+                FROM eligible e
+                JOIN c2k_knowledge_vector_index i
+                  ON i.id = e.active_index_id AND i.state = 'READY' AND i.model_key = #{model}
+                JOIN LATERAL (
+                    SELECT min(embedding &lt;=&gt; CAST(#{vector} AS vector)) AS distance
+                    FROM c2k_knowledge_index_value WHERE index_id = i.id AND entry_key = e.entry_key
+                ) v ON v.distance IS NOT NULL
+            </if>
+        ), page AS (
+            SELECT release_id, entry_key, sum(score) AS score
+            FROM ranks
+            GROUP BY release_id, entry_key
+            ORDER BY score DESC, release_id, entry_key
+            LIMIT 20 OFFSET #{offset}
+        )
+        SELECT e.release_id, e.entry_key, e.knowledge_id, e.kind, e.title, e.asset_path,
+               e.body, '' AS evidence, e.package_id, e.origin_release_id,
+               c.id AS collection_id, c.name AS collection_name
+        FROM page p
+        JOIN c2k_knowledge_entry e ON e.release_id = p.release_id AND e.entry_key = p.entry_key
+        JOIN c2k_knowledge_release r ON r.id = p.release_id
+        JOIN c2k_knowledge_collection c ON c.id = r.collection_id
+        ORDER BY p.score DESC, e.release_id, e.entry_key
+    </select>
+
+    <!-- 精确知识映射与其直接图节点；不沿共享节点扩散到其他业务映射，额外一行用于识别下一页。 -->
+    <select id="traceExact" resultType="com.code2knowledge.knowledge.domain.entity.KnowledgeEntryDO">
+        WITH mappings AS MATERIALIZED (
+            SELECT e.entry_key, e.body
+            FROM c2k_knowledge_entry e
+            WHERE e.release_id = #{release} AND e.package_id = #{pack}
+              AND (e.kind LIKE '%\_mappings' ESCAPE '\' OR e.kind = 'entry_points')
+              AND (e.knowledge_id = #{id}
+                   OR e.body::jsonb #&gt;&gt; '{item,knowledge_id}' = #{id}
+                   OR e.body::jsonb #&gt;&gt; '{item,capability_id}' = #{id}
+                   OR e.body::jsonb #&gt;&gt; '{item,rule_id}' = #{id}
+                   OR e.body::jsonb #&gt;&gt; '{item,flow_id}' = #{id}
+                   OR (e.body::jsonb #&gt; '{item,knowledge_ids}') @&gt; jsonb_build_array(CAST(#{id} AS text)))
+        ), nodes AS (
+            SELECT member #&gt;&gt; '{}' AS id
+            FROM mappings m
+            CROSS JOIN LATERAL jsonb_array_elements(
+                CASE WHEN jsonb_typeof(m.body::jsonb #&gt; '{item,graph_nodes}') = 'array'
+                     THEN m.body::jsonb #&gt; '{item,graph_nodes}' ELSE '[]'::jsonb END) member
+            UNION
+            SELECT m.body::jsonb #&gt;&gt; '{item,node_id}' FROM mappings m
+        )
+        SELECT e.release_id, e.entry_key, e.knowledge_id, e.kind, e.title, e.asset_path,
+               e.body, '' AS evidence, e.package_id, e.origin_release_id
+        FROM c2k_knowledge_entry e
+        WHERE e.release_id = #{release} AND e.package_id = #{pack}
+          AND (e.entry_key IN (SELECT entry_key FROM mappings)
+               OR (e.kind = 'nodes' AND e.knowledge_id IN (SELECT id FROM nodes)))
+        ORDER BY CASE WHEN e.kind = 'nodes' THEN 1 ELSE 0 END, e.entry_key
+        LIMIT 21 OFFSET #{offset}
+    </select>
+
+    <!-- 先识别定义或引用知识ID的命名空间，不从不同包的相同局部ID推断跨包关系。 -->
+    <select id="traceNamespaces" resultType="java.lang.String">
+        SELECT DISTINCT package_id
+        FROM c2k_knowledge_entry
+        WHERE release_id = #{release}
+          AND (knowledge_id = #{id}
+               OR body::jsonb #&gt;&gt; '{item,knowledge_id}' = #{id}
+               OR body::jsonb #&gt;&gt; '{item,capability_id}' = #{id}
+               OR body::jsonb #&gt;&gt; '{item,rule_id}' = #{id}
+               OR body::jsonb #&gt;&gt; '{item,flow_id}' = #{id}
+               OR (body::jsonb #&gt; '{item,knowledge_ids}') @&gt; jsonb_build_array(CAST(#{id} AS text)))
+        ORDER BY package_id
+    </select>
+
+</mapper>

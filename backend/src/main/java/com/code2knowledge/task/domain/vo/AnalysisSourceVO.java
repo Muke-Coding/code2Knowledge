@@ -7,14 +7,25 @@ import lombok.Value;
 public class AnalysisSourceVO {
     /** 平台来源UUID。 */
     String sourceId;
+
     /** 创建时来源配置版本。 */
-    int revision;
+    Integer revision;
+
     /** 本次唯一材料标识。 */
     String alias;
+
     /** REPOSITORY或DOCUMENT，取服务器来源事实。 */
     String kind;
+
     /** 创建时明确分支；资料为空。 */
     String branch;
-    /** 资料根内相对定位；代码为空，不上传远端凭证或本机绝对路径。 */
+
+    /** 资料相对定位或无凭证远端URL；不上传设备绝对路径。 */
     String locator;
+
+    /** 明确仓库内相对路径，空数组表示整个提交；资料目录选择时为空数组。 */
+    java.util.List<String> paths;
+
+    /** 资料来源的设备目录选择UUID；代码或旧资料为空串。 */
+    String directorySelectionId;
 }

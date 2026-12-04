@@ -7,6 +7,7 @@ import lombok.Data;
 public class SourceStatusDTO {
     /** 最新配置版本，必须显式提交，null非法。 */
     private Integer revision;
+
     /** true启用false停用，null非法。 */
     private Boolean enabled;
 }

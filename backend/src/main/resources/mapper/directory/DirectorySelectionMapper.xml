@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.code2knowledge.directory.mapper.DirectorySelectionMapper">
+    <!-- 请求只存选择事实元数据，绝对路径由设备运行时保存。 -->
+    <insert id="insert">
+        INSERT INTO c2k_directory_selection
+            (id, tenant_id, owner_id, device_id, source_id, source_revision, state, expires_at)
+        VALUES
+            (#{selection.id}, #{selection.tenantId}, #{selection.ownerId}, #{selection.deviceId},
+             #{selection.sourceId}, #{selection.sourceRevision}, 'PENDING', CAST(#{expiresAt} AS timestamptz))
+    </insert>
+
+    <!-- 同一设备与资料的旧待领取请求不再触发多个对话框。 -->
+    <update id="cancelPending">
+        UPDATE c2k_directory_selection
+        SET state = 'CANCELLED', message = '已由新的目录选择请求替代', completed_at = clock_timestamp()
+        WHERE tenant_id = #{tenantId}
+          AND owner_id = #{ownerId}
+          AND device_id = #{deviceId}
+          AND source_id = #{sourceId}
+          AND state = 'PENDING'
+    </update>
+
+    <!-- 浏览器只能查看本人请求；完成事实不读取运行时路径。 -->
+    <select id="owned" resultType="com.code2knowledge.directory.domain.vo.DirectorySelectionVO">
+        SELECT id,
+               device_id AS deviceId,
+               source_id AS sourceId,
+               source_revision AS sourceRevision,
+               CASE WHEN state IN ('PENDING', 'CLAIMED') AND expires_at &lt;= clock_timestamp() THEN 'EXPIRED' ELSE state END AS state,
+               file_count AS fileCount,
+               CASE WHEN state IN ('PENDING', 'CLAIMED') AND expires_at &lt;= clock_timestamp() THEN '目录选择已过期' ELSE message END AS message,
+               to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS expiresAt,
+               to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS createdAt,
+               COALESCE(to_char(completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), '') AS completedAt
+        FROM c2k_directory_selection
+        WHERE tenant_id = #{tenantId}
+          AND owner_id = #{ownerId}
+          AND id = #{id}
+    </select>
+
+    <!-- 领取前由数据库时钟关闭超时且未完成请求。 -->
+    <update id="expire">
+        UPDATE c2k_directory_selection
+        SET state = 'EXPIRED', message = '目录选择已过期', completed_at = clock_timestamp()
+        WHERE device_id = #{deviceId}
+          AND expires_at &lt;= clock_timestamp()
+          AND state IN ('PENDING', 'CLAIMED')
+    </update>
+
+    <!-- 单设备只领取最早一条，SKIP LOCKED保证多进程不会重复弹窗。 -->
+    <select id="candidate" resultType="com.code2knowledge.directory.domain.vo.DirectorySelectionLeaseVO">
+        SELECT TRUE AS available,
+               ds.id,
+               ds.source_id AS sourceId,
+               ds.source_revision AS sourceRevision,
+               s.name AS sourceName,
+               to_char(ds.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS expiresAt
+        FROM c2k_directory_selection ds
+        JOIN c2k_source s ON s.id = ds.source_id
+        WHERE ds.device_id = #{deviceId}
+          AND ds.state = 'PENDING'
+          AND ds.expires_at > clock_timestamp()
+        ORDER BY ds.created_at, ds.id
+        LIMIT 1
+        FOR UPDATE OF ds SKIP LOCKED
+    </select>
+
+    <!-- 行锁下仅允许一次领取。 -->
+    <update id="claim">
+        UPDATE c2k_directory_selection
+        SET state = 'CLAIMED', claimed_at = clock_timestamp()
+        WHERE id = #{id}
+          AND state = 'PENDING'
+          AND expires_at > clock_timestamp()
+    </update>
+
+    <!-- 完成方必须仍是同一设备且尚未过期。 -->
+    <select id="lockClaimed" resultType="com.code2knowledge.directory.domain.entity.DirectorySelectionDO">
+        SELECT id,
+               tenant_id AS tenantId,
+               owner_id AS ownerId,
+               device_id AS deviceId,
+               source_id AS sourceId,
+               source_revision AS sourceRevision,
+               state,
+               file_count AS fileCount,
+               message
+        FROM c2k_directory_selection
+        WHERE id = #{id}
+          AND device_id = #{deviceId}
+          AND state = 'CLAIMED'
+          AND expires_at > clock_timestamp()
+        FOR UPDATE
+    </select>
+
+    <!-- 工单执行时复核选择仍属于同一设备、资料和版本。 -->
+    <select id="completed" resultType="int">
+        SELECT count(*)
+        FROM c2k_directory_selection
+        WHERE tenant_id = #{tenantId}
+          AND owner_id = #{ownerId}
+          AND device_id = #{deviceId}
+          AND source_id = #{sourceId}
+          AND source_revision = #{revision}
+          AND id = #{id}
+          AND state = 'COMPLETED'
+    </select>
+
+    <!-- 设备完成响应只读取本设备事实，不退化为浏览器会话。 -->
+    <select id="deviceView" resultType="com.code2knowledge.directory.domain.vo.DirectorySelectionVO">
+        SELECT id,
+               device_id AS deviceId,
+               source_id AS sourceId,
+               source_revision AS sourceRevision,
+               state,
+               file_count AS fileCount,
+               message,
+               to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS expiresAt,
+               to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS createdAt,
+               COALESCE(to_char(completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), '') AS completedAt
+        FROM c2k_directory_selection
+        WHERE id = #{id} AND device_id = #{deviceId}
+    </select>
+
+    <!-- 完成状态只接受固定枚举，finished_at由数据库生成。 -->
+    <update id="finish">
+        UPDATE c2k_directory_selection
+        SET state = #{state},
+            file_count = #{fileCount},
+            message = #{message},
+            completed_at = clock_timestamp()
+        WHERE id = #{id}
+          AND state = 'CLAIMED'
+    </update>
+</mapper>

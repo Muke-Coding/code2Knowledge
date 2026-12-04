@@ -8,11 +8,27 @@ const source = process.env.C2K_BACKEND_JAR ?? 'backend/target/platform-backend-0
 if (!existsSync(source)) throw new Error('请先构建后端');
 const directory = process.env.C2K_BACKEND_JAR ? null : mkdtempSync(join(tmpdir(), 'c2k-backend-'));
 const jar = directory ? join(directory, 'platform.jar') : source;
-if (directory) { chmodSync(directory, 0o700); copyFileSync(source, jar); chmodSync(jar, 0o600); }
+if (directory) {
+  chmodSync(directory, 0o700);
+  copyFileSync(source, jar);
+  chmodSync(jar, 0o600);
+}
 /** @returns 回收本入口拥有的Jar快照；不删除外部调度器的文件，SIGKILL残留不承诺自动清理。 */
-function cleanup() { if (directory) rmSync(directory, { recursive: true, force: true }); }
-const child = spawn('java', ['-jar', jar, '--spring.profiles.active=platform'], { stdio: 'inherit', env: process.env });
-child.once('error', () => { cleanup(); console.error('Java启动失败，请检查JDK21'); process.exitCode = 1; });
-child.once('exit', (code) => { cleanup(); process.exitCode = code ?? 1; });
+function cleanup() {
+  if (directory) rmSync(directory, { recursive: true, force: true });
+}
+const child = spawn('java', ['-jar', jar, '--spring.profiles.active=platform'], {
+  stdio: 'inherit',
+  env: process.env,
+});
+child.once('error', () => {
+  cleanup();
+  console.error('Java启动失败，请检查JDK21');
+  process.exitCode = 1;
+});
+child.once('exit', (code) => {
+  cleanup();
+  process.exitCode = code ?? 1;
+});
 process.once('SIGTERM', () => child.kill('SIGTERM'));
 process.once('SIGINT', () => child.kill('SIGTERM'));

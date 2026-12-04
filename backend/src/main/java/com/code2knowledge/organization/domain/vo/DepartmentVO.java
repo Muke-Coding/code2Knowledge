@@ -7,14 +7,19 @@ import lombok.Value;
 public class DepartmentVO {
     /** 部门UUID，不为空。 */
     String id;
+
     /** 上级UUID，根为空字符串。 */
     String parentId;
+
     /** 同级唯一名称。 */
     String name;
+
     /** 升序显示顺序。 */
     int sortOrder;
+
     /** 当前部门启用状态，停用不授予部门资源。 */
     boolean enabled;
+
     /** 当前乐观版本。 */
     int revision;
 }

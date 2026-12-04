@@ -43,3 +43,14 @@ c2k:
     node: ${C2K_CANDIDATE_NODE:node}
     validator: ${C2K_CANDIDATE_VALIDATOR:apps/runtime/dist/skill-inspect.js}
     objects: ${C2K_CANDIDATE_OBJECTS:.local/candidate-objects}
+  embedding:
+    provider: ${C2K_EMBEDDING_PROVIDER:openai-compatible}
+    external-authorized: ${C2K_EMBEDDING_EXTERNAL_AUTHORIZED:false}
+    authentication-required: ${C2K_EMBEDDING_AUTHENTICATION_REQUIRED:true}
+    send-dimensions: ${C2K_EMBEDDING_SEND_DIMENSIONS:false}
+    text-version: ${C2K_EMBEDDING_TEXT_VERSION:business-v3}
+    enabled: ${C2K_EMBEDDING_ENABLED:false}
+    endpoint: ${C2K_EMBEDDING_ENDPOINT:}
+    model: ${C2K_EMBEDDING_MODEL:}
+    dimensions: ${C2K_EMBEDDING_DIMENSIONS:0}
+    secret-file: ${C2K_EMBEDDING_SECRET_FILE:}

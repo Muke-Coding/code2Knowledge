@@ -1,0 +1,280 @@
+/** 远程来源实测：隔离Git HTTP远端和自动拉取；验证设备凭证助手可用，不连接客户托管商或个人Git账号。 */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, chmodSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { once } from 'node:events';
+import { saveDevice } from './store.js';
+import {
+  bindRemote,
+  remoteBinding,
+  fetchRemote,
+  fetchSource,
+  unbindRemote,
+  remoteUrl,
+} from './remote-sources.js';
+
+await test('设备专用HTTP凭证拉取main固定提交，不修改原工作区，错URL/鉴权/取消失败且不继承全局helper', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'c2k-remote-'));
+  const repo = join(root, 'origin.git'),
+    home = join(root, 'device');
+  mkdirSync(repo);
+  execFileSync('git', ['init', '-q', '-b', 'main', repo]);
+  writeFileSync(
+    join(repo, 'flow.ts'),
+    '/** 合成业务，无客户代码。 */\nexport const refund = true;',
+  );
+  execFileSync('git', ['-C', repo, 'add', '.']);
+  execFileSync('git', [
+    '-C',
+    repo,
+    '-c',
+    'user.name=Test',
+    '-c',
+    'user.email=test@example.invalid',
+    'commit',
+    '-qm',
+    '合成提交',
+  ]);
+  const expected = execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], {
+    encoding: 'utf8',
+  }).trim();
+  execFileSync('git', ['-C', repo, 'config', 'http.receivepack', 'false']);
+  const backend = join(
+    execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim(),
+    'git-http-backend',
+  );
+  const children = new Set<ReturnType<typeof spawn>>();
+  // 测试CGI只服务私有合成根；专用Basic身份独立于平台Bearer，错误请求不打印鉴权头。
+  const server = createServer((request, response) => {
+    if (
+      request.headers.authorization !==
+      'Basic ' + Buffer.from('device:synthetic-secret').toString('base64')
+    ) {
+      response.writeHead(401, { 'WWW-Authenticate': 'Basic realm="fixture"' });
+      response.end();
+      return;
+    }
+    const url = new URL(request.url!, 'http://127.0.0.1');
+    const child = spawn(backend, [], {
+      env: {
+        PATH: process.env.PATH,
+        GIT_PROJECT_ROOT: root,
+        GIT_HTTP_EXPORT_ALL: '1',
+        PATH_INFO: url.pathname,
+        QUERY_STRING: url.search.slice(1),
+        REQUEST_METHOD: request.method,
+        CONTENT_TYPE: request.headers['content-type'] ?? '',
+        REMOTE_USER: 'device',
+        SERVER_PROTOCOL: 'HTTP/1.1',
+      },
+      stdio: ['pipe', 'pipe', 'ignore'],
+    });
+    children.add(child);
+    child.once('close', () => children.delete(child));
+    request.pipe(child.stdin!);
+    let head = Buffer.alloc(0),
+      started = false;
+    child.stdout!.on('data', (part: Buffer) => {
+      if (started) {
+        response.write(part);
+        return;
+      }
+      head = Buffer.concat([head, part]);
+      const index = head.indexOf('\r\n\r\n');
+      if (index < 0) return;
+      const headers = head.subarray(0, index).toString().split('\r\n');
+      for (const header of headers) {
+        const colon = header.indexOf(':');
+        if (colon > 0) {
+          const name = header.slice(0, colon),
+            value = header.slice(colon + 1).trim();
+          if (name.toLowerCase() === 'status') response.statusCode = Number(value.split(' ')[0]);
+          else response.setHeader(name, value);
+        }
+      }
+      started = true;
+      response.write(head.subarray(index + 4));
+    });
+    child.stdout!.once('end', () => response.end());
+    child.once('error', () => {
+      response.statusCode = 500;
+      response.end();
+    });
+  });
+  try {
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('测试端口不可用');
+    const url = `http://127.0.0.1:${address.port}/origin.git`;
+    saveDevice(home, {
+      id: '11111111-1111-1111-1111-111111111111',
+      server: 'http://127.0.0.1:18080',
+      token: 'T'.repeat(43),
+      expiresAt: '2099-01-01T00:00:00Z',
+    });
+    const credentials = join(root, 'credential.json');
+    writeFileSync(
+      credentials,
+      JSON.stringify({ username: 'device', password: 'synthetic-secret' }),
+      { mode: 0o600 },
+    );
+    const sourceId = '22222222-2222-2222-2222-222222222222';
+    bindRemote(home, sourceId, 1, url, credentials);
+    const binding = remoteBinding(home, sourceId)!;
+    const job = join(root, 'job');
+    mkdirSync(job, { mode: 0o700 });
+    const fetched = await fetchRemote(binding, 'main', job, new AbortController().signal, url);
+    assert.equal(
+      execFileSync('git', ['-C', fetched, 'rev-parse', 'refs/heads/main'], {
+        encoding: 'utf8',
+      }).trim(),
+      expected,
+    );
+    assert.equal(existsSync(join(fetched, 'flow.ts')), false);
+    assert.equal(
+      execFileSync('git', ['-C', repo, 'branch', '--show-current'], { encoding: 'utf8' }).trim(),
+      'main',
+    );
+    execFileSync('git', ['-C', repo, 'branch', 'master']);
+    const masterJob = join(root, 'master-job');
+    mkdirSync(masterJob, { mode: 0o700 });
+    const master = await fetchRemote(
+      binding,
+      'master',
+      masterJob,
+      new AbortController().signal,
+      url,
+    );
+    assert.equal(
+      execFileSync('git', ['-C', master, 'rev-parse', 'refs/heads/master'], {
+        encoding: 'utf8',
+      }).trim(),
+      expected,
+    );
+    // 自动来源不读取平台凭证，仅使用当前设备 HOME 下的 Git credential helper。
+    const gitHome = join(root, 'git-home');
+    mkdirSync(gitHome);
+    const credentialHelper = join(gitHome, 'credential-helper.sh');
+    writeFileSync(
+      credentialHelper,
+      '#!/bin/sh\nprintf "username=device\npassword=synthetic-secret\n"\n',
+      { mode: 0o700 },
+    );
+    chmodSync(credentialHelper, 0o700);
+    writeFileSync(join(gitHome, '.gitconfig'), `[credential]\n\thelper = !${credentialHelper}\n`);
+    const autoJob = join(root, 'auto-job');
+    mkdirSync(autoJob, { mode: 0o700 });
+    const auto = await fetchSource(sourceId, url, 'main', autoJob, new AbortController().signal, {
+      ...process.env,
+      HOME: gitHome,
+      GIT_CONFIG_GLOBAL: join(gitHome, '.gitconfig'),
+      GIT_CONFIG_NOSYSTEM: '1',
+    });
+    assert.equal(
+      execFileSync('git', ['-C', auto, 'rev-parse', 'refs/heads/main'], {
+        encoding: 'utf8',
+      }).trim(),
+      expected,
+    );
+    // 真实Git通过合成HTTP服务验证分支与认证错误，凭证不得出现在异常中。
+    const branchJob = join(root, 'missing-branch');
+    mkdirSync(branchJob, { mode: 0o700 });
+    await assert.rejects(
+      fetchSource(sourceId, url, 'missing', branchJob, new AbortController().signal, {
+        ...process.env,
+        HOME: gitHome,
+        GIT_CONFIG_GLOBAL: join(gitHome, '.gitconfig'),
+        GIT_CONFIG_NOSYSTEM: '1',
+      }),
+      { code: 'SOURCE_FETCH_BRANCH' },
+    );
+    const authJob = join(root, 'missing-auth');
+    mkdirSync(authJob, { mode: 0o700 });
+    await assert.rejects(
+      fetchSource(sourceId, url, 'main', authJob, new AbortController().signal, {
+        ...process.env,
+        HOME: gitHome,
+        GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_CONFIG_NOSYSTEM: '1',
+      }),
+      { code: 'SOURCE_FETCH_AUTH' },
+    );
+    await assert.rejects(
+      fetchRemote(
+        binding,
+        'main',
+        job,
+        new AbortController().signal,
+        url.replace('origin.git', 'other.git'),
+      ),
+    );
+    const abort = new AbortController();
+    abort.abort();
+    const cancelled = join(root, 'cancel');
+    mkdirSync(cancelled, { mode: 0o700 });
+    await assert.rejects(fetchRemote(binding, 'main', cancelled, abort.signal, url));
+    writeFileSync(credentials, JSON.stringify({ username: 'device', password: 'wrong' }), {
+      mode: 0o600,
+    });
+    const denied = join(root, 'denied');
+    mkdirSync(denied, { mode: 0o700 });
+    await assert.rejects(fetchRemote(binding, 'main', denied, new AbortController().signal, url));
+    assert.throws(() => remoteUrl('https://user:secret@example.invalid/repo.git'));
+    assert.throws(() => remoteUrl('file:///tmp/repo.git'));
+    assert.throws(() => remoteUrl('http://example.invalid/repo.git'));
+    // 凭证已删除时也要能撤销；后续凭证恢复不得复活旧许可，重复撤销保持幂等。
+    rmSync(credentials);
+    unbindRemote(home, sourceId);
+    writeFileSync(
+      credentials,
+      JSON.stringify({ username: 'device', password: 'restored-fixture' }),
+      { mode: 0o600 },
+    );
+    assert.equal(remoteBinding(home, sourceId), null);
+    unbindRemote(home, sourceId);
+  } finally {
+    for (const child of children) child.kill('SIGKILL');
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+await test('缺少Git可控返回工具错误，预先取消不启动Git', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'c2k-no-git-'));
+  try {
+    await assert.rejects(
+      fetchSource(
+        '11111111-1111-4111-8111-111111111111',
+        'https://example.invalid/a.git',
+        'main',
+        root,
+        new AbortController().signal,
+        { PATH: root },
+      ),
+      { code: 'SOURCE_FETCH_TOOL' },
+    );
+    const signal = new AbortController();
+    signal.abort();
+    const cancelled = join(root, 'cancelled');
+    mkdirSync(cancelled);
+    await assert.rejects(
+      fetchSource(
+        '11111111-1111-4111-8111-111111111111',
+        'https://example.invalid/a.git',
+        'main',
+        cancelled,
+        signal.signal,
+        { PATH: root },
+      ),
+      { name: 'AbortError' },
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -5,8 +5,8 @@
     <select id="list" resultType="com.code2knowledge.catalog.domain.vo.SystemVO">
         SELECT s.id, s.name, s.description
         FROM c2k_system s
-        WHERE s.tenant_id = #{tenantId}
-          AND (#{admin} OR EXISTS (
+        WHERE s.deleted_at IS NULL AND s.tenant_id = #{tenantId}
+          AND (#{admin} OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.allResources"><property name="tenantExpression" value="#{tenantId}"/><property name="memberExpression" value="#{userId}"/></include> OR EXISTS (
               SELECT 1 FROM c2k_system_grant g
               WHERE g.tenant_id = s.tenant_id AND g.system_id = s.id
                 AND g.member_id = #{userId} AND g.action = 'catalog.read'
@@ -20,8 +20,8 @@
     <select id="find" resultType="com.code2knowledge.catalog.domain.vo.SystemVO">
         SELECT s.id, s.name, s.description
         FROM c2k_system s
-        WHERE s.tenant_id = #{tenantId} AND s.id = #{id}
-          AND (#{admin} OR EXISTS (
+        WHERE s.deleted_at IS NULL AND s.tenant_id = #{tenantId} AND s.id = #{id}
+          AND (#{admin} OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.allResources"><property name="tenantExpression" value="#{tenantId}"/><property name="memberExpression" value="#{userId}"/></include> OR EXISTS (
               SELECT 1 FROM c2k_system_grant g
               WHERE g.tenant_id = s.tenant_id AND g.system_id = s.id
                 AND g.member_id = #{userId} AND g.action = 'catalog.read'
@@ -40,7 +40,7 @@
     <select id="grants" resultType="com.code2knowledge.catalog.domain.vo.GrantVO">
         SELECT a.id AS member_id, a.display_name, g.action
         FROM c2k_system_grant g
-        JOIN c2k_account a ON a.id = g.member_id AND a.tenant_id = g.tenant_id
+        JOIN c2k_account a ON a.deleted_at IS NULL AND a.id = g.member_id AND a.tenant_id = g.tenant_id
         WHERE g.tenant_id = #{tenantId} AND g.system_id = #{systemId}
         ORDER BY a.username
     </select>
@@ -58,4 +58,19 @@
         WHERE tenant_id = #{tenantId} AND system_id = #{systemId}
           AND member_id = #{memberId} AND action = 'catalog.read'
     </delete>
+
+    <!-- 只设置墓碑，不级联清除执行、审核、对象或审计；删除前由同一企业锁事务校验引用。 -->
+    <update id="markDeleted">
+        UPDATE c2k_system
+        SET deleted_at = current_timestamp
+        WHERE tenant_id = #{tenant} AND id = #{id} AND deleted_at IS NULL
+    </update>
+
+    <!-- 仅计数拒绝删除所需引用，不向调用方泄露关联对象详情。 -->
+    <select id="deletionBlockers" resultType="int">
+        SELECT count(*) FROM c2k_source_system b
+        JOIN c2k_source s ON s.tenant_id = b.tenant_id AND s.id = b.source_id
+        WHERE b.tenant_id = #{tenant} AND b.system_id = #{id} AND s.deleted_at IS NULL
+    </select>
+
 </mapper>

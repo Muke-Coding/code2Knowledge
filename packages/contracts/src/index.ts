@@ -45,7 +45,10 @@ export async function readHealthResponse(response: Response): Promise<HealthResp
   }
   const bytes = new Uint8Array(length);
   let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
   return parseHealthResponse(JSON.parse(new TextDecoder().decode(bytes)));
 }
 export * from './platform.js';

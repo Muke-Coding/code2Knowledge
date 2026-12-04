@@ -6,34 +6,65 @@
         SELECT id FROM c2k_tenant WHERE id = #{tenantId} FOR NO KEY UPDATE
     </select>
 
-    <!-- 基础身份映射受保护内置角色，附加角色必须通过同企业复合外键；每次调用重查，不信任会话权限快照。 -->
-    <select id="effective" resultType="string">
+    <!-- 静态include参数只由仓库XML提供：当前企业内置/显式角色并集，初始管理员仅保留管理动作恢复权。 -->
+    <sql id="effectivePermissions">
         SELECT DISTINCT p.permission_code
-        FROM c2k_account a
-        JOIN c2k_role_permission p ON p.role_id = a.role OR EXISTS (
-            SELECT 1 FROM c2k_member_role m
-            WHERE m.tenant_id = a.tenant_id AND m.member_id = a.id AND m.role_id = p.role_id
-        )
-        WHERE a.tenant_id = #{tenantId} AND a.id = #{memberId} AND a.enabled
-        ORDER BY p.permission_code
+        FROM c2k_account account_scope
+        JOIN c2k_role role_scope ON role_scope.tenant_id = account_scope.tenant_id
+          AND ((account_scope.role = 'ADMIN' AND role_scope.builtin_key = 'ADMIN') OR EXISTS (
+              SELECT 1 FROM c2k_member_role mr
+              WHERE mr.tenant_id = account_scope.tenant_id AND mr.member_id = account_scope.id AND mr.role_id = role_scope.id
+          ))
+        JOIN c2k_role_permission p ON p.role_id = role_scope.id
+        WHERE account_scope.tenant_id = ${tenantExpression} AND account_scope.id = ${memberExpression} AND account_scope.deleted_at IS NULL AND account_scope.enabled
+        UNION
+        SELECT recovery.code FROM c2k_permission recovery
+        WHERE recovery.code != 'member.delete' AND (recovery.code LIKE 'member.%' OR recovery.code LIKE 'role.%' OR recovery.code LIKE 'department.%' OR recovery.code LIKE 'menu.%')
+          AND EXISTS (SELECT 1 FROM c2k_account recovery_account
+              WHERE recovery_account.tenant_id = ${tenantExpression} AND recovery_account.id = ${memberExpression}
+                AND recovery_account.deleted_at IS NULL AND recovery_account.enabled AND recovery_account.role = 'ADMIN')
+    </sql>
+
+    <!-- 全资源能力是可撤销动作，始终以当前企业和启用身份计算，不按角色名称或客户端标记判断。 -->
+    <sql id="allResources">
+        EXISTS (SELECT 1 FROM (<include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.effectivePermissions" />) resource_actions
+            WHERE resource_actions.permission_code = 'resource.read.all')
+    </sql>
+
+    <!-- 每次请求重查当前动作，角色变更对既有会话立即生效。 -->
+    <select id="effective" resultType="string">
+        SELECT permission_code FROM (<include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.effectivePermissions"><property name="tenantExpression" value="#{tenantId}"/><property name="memberExpression" value="#{memberId}"/></include>) actions
+        ORDER BY permission_code
     </select>
+
+    <!-- 新企业与默认角色同事务初始化；模板只读，不会把其他企业编辑结果复制到新企业。 -->
+    <insert id="initializeRoles">
+        WITH created AS (
+            INSERT INTO c2k_role(id,tenant_id,name,description,built_in,builtin_key)
+            SELECT gen_random_uuid()::varchar(36),#{tenantId},name,description,true,id
+            FROM c2k_role WHERE tenant_id IS NULL AND id IN ('ADMIN','OPERATOR','REVIEWER')
+            RETURNING id,builtin_key
+        )
+        INSERT INTO c2k_role_permission(role_id,permission_code)
+        SELECT created.id,p.permission_code FROM created JOIN c2k_role_permission p ON p.role_id=created.builtin_key
+    </insert>
 
     <!-- 只暴露已实现动作，知识和任务动作后续迁移增加。 -->
     <select id="permissions" resultType="com.code2knowledge.authorization.domain.vo.PermissionVO">
         SELECT code, name, description FROM c2k_permission ORDER BY code
     </select>
 
-    <!-- 内置角色只读，全企业一致；自定义角色严格企业过滤。 -->
+    <!-- 内置角色和自定义角色均严格企业过滤；隐藏历史全局身份模板。 -->
     <select id="roles" resultType="com.code2knowledge.authorization.domain.entity.RoleDO">
         SELECT id, tenant_id, name, description, built_in, revision FROM c2k_role
-        WHERE tenant_id = #{tenantId} OR built_in
+        WHERE tenant_id = #{tenantId}
         ORDER BY built_in DESC, name, id
     </select>
 
     <!-- 外企业ID和不存在均不可见。 -->
     <select id="role" resultType="com.code2knowledge.authorization.domain.entity.RoleDO">
         SELECT id, tenant_id, name, description, built_in, revision FROM c2k_role
-        WHERE id = #{id} AND (tenant_id = #{tenantId} OR built_in)
+        WHERE id = #{id} AND tenant_id = #{tenantId}
     </select>
 
     <!-- 调用前服务已校验角色归属。 -->
@@ -47,10 +78,10 @@
         VALUES (#{role.id}, #{role.tenantId}, #{role.name}, #{role.description})
     </insert>
 
-    <!-- 企业与版本双重限制防止越权和覆盖；内置角色数据库层再次拒绝。 -->
+    <!-- 企业与版本双重限制防止越权和覆盖；企业内置角色允许编辑权限。 -->
     <update id="updateRole">
         UPDATE c2k_role SET name = #{role.name}, description = #{role.description}, revision = revision + 1
-        WHERE id = #{role.id} AND tenant_id = #{role.tenantId} AND NOT built_in AND revision = #{role.revision}
+        WHERE id = #{role.id} AND tenant_id = #{role.tenantId} AND revision = #{role.revision}
     </update>
 
     <!-- 与角色更新同事务，失败回滚全部动作变更。 -->

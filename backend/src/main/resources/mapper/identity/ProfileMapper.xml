@@ -16,7 +16,7 @@
         SELECT r.name
         FROM c2k_role r
         JOIN c2k_account a ON a.tenant_id=#{tenant} AND a.id=#{member}
-        WHERE r.id=a.role OR (r.tenant_id=a.tenant_id AND EXISTS (
+        WHERE r.tenant_id=a.tenant_id AND ((a.role='ADMIN' AND r.builtin_key='ADMIN') OR EXISTS (
             SELECT 1 FROM c2k_member_role m
             WHERE m.tenant_id=a.tenant_id AND m.member_id=a.id AND m.role_id=r.id
         ))

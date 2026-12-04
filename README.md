@@ -1,76 +1,62 @@
 # Code2Knowledge
 
-面向企业私有化部署的代码业务知识逆向平台。通过独立设备运行时读取获准的仓库与资料，生成可追溯的业务知识、图谱和代码映射，回传平台进行版本化管理与审核。
+## 项目简介
 
-## 当前能力
+面向企业私有化部署的代码业务知识逆向平台，将多个系统的代码与资料转化为可追溯、可审核、可检索的业务知识库。
 
-- 成员、部门、角色与细分动作权限，系统和来源资源授权。
-- 私有设备配对、心跳、显式本机来源绑定及隔离预检。
-- 多仓库与资料逆向、任务租约、取消、重试及候选回传。
-- 候选知识查看、导入、自审或指定审核人审核。
-
-真实内网模型的内容质量及Office/PDF转换仍待专项验收；知识发布、检索与MCP尚未实现。审核通过不会自动发布知识。
+平台下发逆向任务，接入设备使用本机 Git 权限和 Agent CLI 执行，结果回传后审核、发布，再通过 Web 或 MCP 提供知识服务。平台不拉取和存储完整源码仓库，保存知识产物、映射、必要证据片段及 Agent 执行输出。
 
 ## 技术架构
 
-| 部分 | 技术 |
-|---|---|
-| Web | React、TypeScript、Ant Design |
-| 后端 | Java 21、Spring Boot 3、MyBatis XML、Flyway |
-| 运行时 | TypeScript、Node.js 22、Claude Code CLI |
-| 存储 | PostgreSQL；候选原包支持本地目录或S3兼容存储 |
-| 共享内核 | 固定依赖 `@code2knowledge/kernel@0.1.0`，知识契约2.0 |
+| 层级 | 技术与职责 |
+| --- | --- |
+| Web | React、TypeScript、Ant Design；任务操作、审核和知识检索 |
+| 后端 | Java 21、Spring Boot 3、MyBatis XML、Flyway；权限、任务调度、版本与发布管理 |
+| 设备运行时 | TypeScript、内置 Node.js 22；拉取代码、处理资料、调用 CLI、校验与回传产物 |
+| 共享逆向内核 | `@code2knowledge/kernel@0.1.0`；与独立 Skill 共用知识契约和产物校验能力 |
+| 数据存储 | PostgreSQL 17、可选 pgvector；知识原包使用本地目录或 S3 兼容存储 |
+| 对外服务 | Web 检索、MCP Streamable HTTP；按发布版本和消费权限访问 |
 
-内核源码在[Skill仓库](https://github.com/Muke-Coding/code2knowledge-skill/tree/main/packages/reverse-kernel)维护。平台仅调用公开API，不执行Skill选择向导；模型配置与凭证仅保存在运行时。
+设备通过任务领取、心跳和租约与平台交互。Git 凭证和模型配置留在设备，浏览器刷新不影响后台任务；平台按权限展示可读的 Agent 流式事件并支持刷新恢复；原始协议诊断保留在设备。
 
-## 本地启动
+## 项目目录结构
 
-需要Docker、JDK 21、Maven 3.8.8+、Node.js 22.16+（22.x）及pnpm 10.28.2。
-
-```sh
-pnpm install --frozen-lockfile
-pnpm dev:platform
+```text
+apps/
+  web/              Web 界面
+  runtime/          独立设备 CLI、后台服务及任务执行器
+backend/            Java 后端、MyBatis XML 与 Flyway 迁移
+deploy/             Docker部署、持久化与可选向量模型服务
+packages/
+  contracts/        平台与运行时共享契约
+scripts/            开发、构建、分发与质量检查脚本
+verification/       工程检查、契约测试和浏览器验收
+AGENTS.md           开发约定
+CONTRIBUTING.md     贡献与验证说明
+SECURITY.md         安全说明
 ```
 
-打开 http://127.0.0.1:15173，登录名为 `admin`，首次随机密码保存在 `.local/admin-password`。重启不重置密码。可用 `C2K_JAVA_HOME` 指定JDK 21。
+共享内核源码在独立 Skill 仓库维护，平台通过固定版本的 npm 包依赖，不包含 Skill 交互向导。
 
-本地启动使用专属PostgreSQL容器 `c2k-platform-local-postgres`（端口16432），后端端口18080。Ctrl+C停止Java/Web，数据库和数据保留；不要删除数据卷或凭证文件来重置密码。此入口仅供回环开发，不是生产部署方案。
+## 支持的能力
 
-## 接入设备
+- **私有化部署**：[Docker Compose 部署](deploy/platform/README.md)，支持初始化、健康检查、持久化、可选内置向量服务和本地一致性备份。
+- **权限管理**：成员、部门、角色、动作权限、菜单配置，以及来源、知识和证据的独立授权。
+- **设备接入**：配对、CLI 自动发现、系统服务、撤销与删除；提供 macOS、Linux、Windows 分发包。
+- **逆向工单**：多仓库与资料、分支和可选路径范围、草稿、就绪检查、执行、取消与失败重试。
+- **设备执行**：使用本机 Git 权限拉取代码，选择本机资料目录；支持 Claude Code、Codex 通过 ACP 执行，OpenCode、CodeBuddy 目前仅支持发现。
+- **Agent 会话**：选择设备与 Claude/Codex 后统一使用 ACP v1，无需选择协议；旧驱动已移除，失败不自动切换。ACP 实现覆盖 macOS/Linux/Windows，Windows/Linux 实机待验；Keychain-only 身份需配置受支持的文件身份或专用模型配置。
+- **知识治理**：候选查看与导入、自己审核或指定审核人、多包快照发布、包内更新、回滚及停止提供；已发布知识按目录导出 ZIP。
+- **检索服务**：关键词与向量混合检索、跨库搜索、结构化关联；向量索引独立构建，支持内网兼容端点及主流官方适配。MCP 支持范围内跨库搜索、知识读取、业务流程与包内代码映射查询。
 
-在“设备管理”创建一次性配对码，再执行：
+真实模型质量、嵌入召回和 Office/PDF 转换仍需专项验收；Windows、Linux 尚未完成实机验收。未配置嵌入服务时使用关键词与结构化检索。
 
-```sh
-node apps/runtime/dist/cli.js connect --server http://127.0.0.1:15173 --name "我的设备"
-node apps/runtime/dist/cli.js start
-```
+## 未来扩展
 
-按提示输入配对码，不要将凭证写入命令参数。凭证默认保存在 `~/.code2knowledge/runtime`；可用 `C2K_RUNTIME_HOME` 隔离设备配置。其他命令见 `node apps/runtime/dist/cli.js --help`。
+- 完善企业身份集成、共享设备治理与规模化任务调度。
+- 增强跨系统业务关联、增量逆向和知识变更影响分析。
+- 扩展 Agent CLI 与资料解析适配，提升多平台兼容性和模型质量验证。
+- 基于现有知识权限与检索接口增加在线问答。
+- 完善私有化部署、监控、备份恢复及独立企业扩展边界。
 
-来源须逐项获准，并通过 `bind-source` / `bind-documents` 显式绑定本机路径。模型需在运行时单独配置；不会回退使用个人Claude账号。本机执行只读取选定分支的已提交版本，不自动fetch或切换分支。
-
-## 验证
-
-先停止占用测试端口的手动应用，并确保Docker与JDK 21可用：
-
-```sh
-pnpm verify
-mvn -f backend/pom.xml verify
-pnpm exec playwright install chromium
-pnpm test:e2e
-pnpm test:integration
-pnpm test:platform
-pnpm test:platform-ui
-```
-
-`pnpm verify`覆盖契约生成一致性、中文注释、构建、类型和单测。平台测试使用独立临时数据库；S3测试启动独立MinIO，可用 `C2K_MINIO_TEST_IMAGE` 指定可信兼容镜像。模拟Agent测试不代表真实模型质量验收。
-
-## 维护边界
-
-- 开发约定见 [AGENTS.md](AGENTS.md)。业务SQL放Mapper XML，数据库变更追加Flyway迁移，生成契约不手改。
-- 内核升级须显式更新Runtime依赖与锁文件，回归Java隔离Node校验器；部署须包含Runtime生产依赖，不能只复制dist。
-- 管理动作权限不自动授予知识或源码阅读权；来源授权与设备许可分别校验。
-- 数据库与候选对象需配套备份；本地对象目录默认 `.local/candidate-objects`。生产须配置TLS、Secure Cookie、私有存储和密钥注入，相关部署能力仍需专项验收。
-- 当前运行时实机验收范围为macOS ARM64；Linux尚未实机验收，Windows文件权限实现不支持。
-
-平台整体许可证尚未确定；独立Skill与内核的MIT及历史许可声明保持不变。
+以上为后续方向，不代表已交付能力。平台许可证尚未确定，独立 Skill 与共享内核保留各自许可。

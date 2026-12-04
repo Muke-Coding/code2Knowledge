@@ -7,6 +7,7 @@ import lombok.Value;
 public class MemberDirectoryVO {
     /** 当前企业成员UUID，不为空。 */
     String memberId;
+
     /** 主部门UUID；未分配为空串，不隐式建立部门。 */
     String departmentId;
 }

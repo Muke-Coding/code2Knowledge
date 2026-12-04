@@ -7,8 +7,13 @@ import lombok.Data;
 public class ReadinessCreateDTO {
     /** 本人设备UUID，不为空。 */
     private String deviceId;
+
     /** 明确INCLUDE或NONE。 */
     private String documentsChoice;
+
     /** 1至16个当前来源，至少一个仓库。 */
     private java.util.List<com.code2knowledge.task.domain.dto.AnalysisSourceDTO> sources;
+
+    /** 选定执行CLI：claude、codex或opencode；未指定的兼容请求按legacy沿用设备原配置，草稿可为空。 */
+    private String agentId;
 }

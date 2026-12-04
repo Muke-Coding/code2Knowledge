@@ -1,0 +1,72 @@
+[
+  {
+    "code": "department.read",
+    "name": "查看部门",
+    "description": "查看部门，仅限当前企业；不自动授予来源或知识读取权。",
+    "module": "department",
+    "moduleName": "部门管理",
+    "group": "enterprise",
+    "groupName": "系统设置",
+    "order": 100
+  },
+  {
+    "code": "department.create",
+    "name": "新增部门",
+    "description": "新增部门，仅限当前企业；不自动授予来源或知识读取权。",
+    "module": "department",
+    "moduleName": "部门管理",
+    "group": "enterprise",
+    "groupName": "系统设置",
+    "order": 101
+  },
+  {
+    "code": "department.update",
+    "name": "编辑部门",
+    "description": "编辑部门，仅限当前企业；不自动授予来源或知识读取权。",
+    "module": "department",
+    "moduleName": "部门管理",
+    "group": "enterprise",
+    "groupName": "系统设置",
+    "order": 102
+  },
+  {
+    "code": "department.delete",
+    "name": "删除部门",
+    "description": "删除部门，仅限当前企业；不自动授予来源或知识读取权。",
+    "module": "department",
+    "moduleName": "部门管理",
+    "group": "enterprise",
+    "groupName": "系统设置",
+    "order": 103
+  },
+  {
+    "code": "department.assign",
+    "name": "分配成员部门",
+    "description": "分配成员部门，仅限当前企业；不自动授予来源或知识读取权。",
+    "module": "department",
+    "moduleName": "部门管理",
+    "group": "enterprise",
+    "groupName": "系统设置",
+    "order": 104
+  },
+  {
+    "code": "menu.read",
+    "name": "查看菜单",
+    "description": "查看菜单，仅限当前企业；不自动授予来源或知识读取权。",
+    "module": "menu",
+    "moduleName": "菜单管理",
+    "group": "enterprise",
+    "groupName": "系统设置",
+    "order": 105
+  },
+  {
+    "code": "menu.update",
+    "name": "配置菜单",
+    "description": "配置菜单，仅限当前企业；不自动授予来源或知识读取权。",
+    "module": "menu",
+    "moduleName": "菜单管理",
+    "group": "enterprise",
+    "groupName": "系统设置",
+    "order": 106
+  }
+]

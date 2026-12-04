@@ -3,13 +3,13 @@
 <mapper namespace="com.code2knowledge.runtime.mapper.ReadinessMapper">
     <!-- 数据库控制期限，设备不能延长或选择其他设备。 -->
     <insert id="insert">
-        INSERT INTO c2k_runtime_readiness(id,tenant_id,owner_id,device_id,state,sources_json)
-        VALUES(#{row.id},#{row.tenantId},#{row.ownerId},#{row.deviceId},'PENDING',#{row.sourcesJson})
+        INSERT INTO c2k_runtime_readiness(id,tenant_id,owner_id,device_id,state,sources_json,agent_id)
+        VALUES(#{row.id},#{row.tenantId},#{row.ownerId},#{row.deviceId},'PENDING',#{row.sourcesJson},#{row.agentId})
     </insert>
 
     <!-- 双重主体过滤和数据库期限，包含过期对象供本人看到过期状态。 -->
     <select id="find" resultType="com.code2knowledge.runtime.domain.entity.ReadinessDO">
-        SELECT id, tenant_id, owner_id, device_id, state, sources_json, checks_json, expires_at &lt;= clock_timestamp() AS expired,
+        SELECT id, tenant_id, owner_id, device_id, agent_id, state, sources_json, checks_json, expires_at &lt;= clock_timestamp() AS expired,
                to_char(expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS expires_at
         FROM c2k_runtime_readiness
         WHERE tenant_id=#{tenantId}
@@ -19,7 +19,7 @@
 
     <!-- 企业锁内一次只允许该设备存在一项有效检查，CHECKING不重复领取。 -->
     <select id="pending" resultType="com.code2knowledge.runtime.domain.entity.ReadinessDO">
-        SELECT id, tenant_id, owner_id, device_id, state, sources_json, checks_json, false AS expired,
+        SELECT id, tenant_id, owner_id, device_id, agent_id, state, sources_json, checks_json, false AS expired,
                to_char(expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS expires_at
         FROM c2k_runtime_readiness
         WHERE tenant_id=#{tenantId}

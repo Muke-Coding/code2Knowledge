@@ -1,0 +1,16 @@
+{
+  "all": true,
+  "src": ["apps/runtime/dist", "packages/contracts/dist"],
+  "include": ["apps/runtime/**", "packages/contracts/**"],
+  "exclude": [
+    "**/*.test.*",
+    "**/*.d.ts",
+    "**/test-http-server.*",
+    "**/node_modules/**",
+    "**/*.generated.*"
+  ],
+  "extension": [".js", ".ts"],
+  "exclude-after-remap": true,
+  "reporter": ["text-summary", "html", "json-summary", "lcov"],
+  "reports-dir": "coverage/node"
+}

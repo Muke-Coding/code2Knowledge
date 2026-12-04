@@ -1,0 +1,26 @@
+{
+  "name": "LoopForge 已发布知识检索冒烟集；非供应链领域质量认证",
+  "cases": [
+    {
+      "query": "任务执行",
+      "expectedTitles": ["执行任务模型", "运行到任务状态映射"],
+      "modes": ["semantic", "hybrid"]
+    },
+    {
+      "query": "权限",
+      "expectedTitles": ["访问角色与权限", "项目与权限管理"],
+      "modes": ["keyword", "semantic", "hybrid"]
+    },
+    {
+      "query": "会话",
+      "expectedTitles": ["AI 工作台对话", "AI 对话登录与会话约束"],
+      "modes": ["keyword", "semantic", "hybrid"]
+    },
+    {
+      "query": "仓库",
+      "expectedTitles": ["MR 与交付状态", "交付与 MR"],
+      "modes": ["semantic", "hybrid"]
+    },
+    { "query": "火星矿石运输许可证", "expectedTitles": [], "modes": ["keyword"] }
+  ]
+}

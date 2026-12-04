@@ -7,6 +7,7 @@ import lombok.Value;
 public class TaskAckVO {
     /** 当前租约与策略是否仍有效。 */
     boolean valid;
+
     /** 本次服务端确认状态，无可见任务时REJECTED。 */
     String state;
 }

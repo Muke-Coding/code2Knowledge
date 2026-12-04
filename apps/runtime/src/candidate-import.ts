@@ -31,26 +31,71 @@ interface ImportBinding {
  * @returns 接收成功后仅输出候选ID，不输出正文/路径/凭证
  * @throws {Error} 许可、输入或HTTP失败固定提示，不打印原始响应
  */
-export async function importCandidate(home: string, archive: string, mapping: string, requestId: string = randomUUID()): Promise<void> {
-  const device = readDevice(home); const raw = await boundedFile(mapping, 131072);
+export async function importCandidate(
+  home: string,
+  archive: string,
+  mapping: string,
+  requestId: string = randomUUID(),
+): Promise<void> {
+  const device = readDevice(home);
+  const raw = await boundedFile(mapping, 131072);
   const bindings = JSON.parse(raw.toString('utf8')) as ImportBinding[];
-  if (!Array.isArray(bindings) || !bindings.length || bindings.length > 128) throw new Error('bindings');
-  for (const value of bindings) { const permit = value.kind === 'document' ? documentBinding(home, value.sourceId) : sourceBinding(home, value.sourceId); if (!permit || permit.revision !== value.revision) throw new Error('permit'); }
+  if (!Array.isArray(bindings) || !bindings.length || bindings.length > 128)
+    throw new Error('bindings');
+  for (const value of bindings) {
+    const permit =
+      value.kind === 'document'
+        ? documentBinding(home, value.sourceId)
+        : sourceBinding(home, value.sourceId);
+    if (!permit || permit.revision !== value.revision) throw new Error('permit');
+  }
   // 先运行固定纯契约内核；服务端不会信任本地成功，而是对收到的原包再次校验。
   const bytes = await boundedFile(archive, 8388608);
   await readSkillBytes(bytes);
-  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(requestId)) throw new Error('request');
+  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(requestId))
+    throw new Error('request');
   // 校验可能耗时；提交前再次核对本机许可，已撤销或版本变化不继续上传。
-  for (const value of bindings) { const permit = value.kind === 'document' ? documentBinding(home, value.sourceId) : sourceBinding(home, value.sourceId); if (!permit || permit.revision !== value.revision) throw new Error('permit'); }
+  for (const value of bindings) {
+    const permit =
+      value.kind === 'document'
+        ? documentBinding(home, value.sourceId)
+        : sourceBinding(home, value.sourceId);
+    if (!permit || permit.revision !== value.revision) throw new Error('permit');
+  }
   console.log(`导入请求ID：${requestId}；失败重试请沿用此ID`);
-  const form = new FormData(); form.set('requestId', requestId); form.set('bindings', JSON.stringify(bindings)); form.set('archive', new Blob([new Uint8Array(bytes)]), 'knowledge.zip');
-  const response = await fetch(serverOrigin(device.server) + '/runtime/v1/candidates', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(45000), headers: { Authorization: `Bearer ${device.token}` }, body: form });
-  if (response.status !== 201) { await response.body?.cancel(); throw new Error('rejected'); }
-  const reader = response.body?.getReader(); if (!reader) throw new Error('response');
-  const chunks: Uint8Array[] = []; let length = 0;
-  try { while (true) { const next = await reader.read(); if (next.done) break; length += next.value.length; if (length > 4096) throw new Error('response'); chunks.push(next.value); } } finally { await reader.cancel(); }
+  const form = new FormData();
+  form.set('requestId', requestId);
+  form.set('bindings', JSON.stringify(bindings));
+  form.set('archive', new Blob([new Uint8Array(bytes)]), 'knowledge.zip');
+  const response = await fetch(serverOrigin(device.server) + '/runtime/v1/candidates', {
+    method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.timeout(45000),
+    headers: { Authorization: `Bearer ${device.token}` },
+    body: form,
+  });
+  if (response.status !== 201) {
+    await response.body?.cancel();
+    throw new Error('rejected');
+  }
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error('response');
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  try {
+    while (true) {
+      const next = await reader.read();
+      if (next.done) break;
+      length += next.value.length;
+      if (length > 4096) throw new Error('response');
+      chunks.push(next.value);
+    }
+  } finally {
+    await reader.cancel();
+  }
   const result = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
-  if (typeof result.id !== 'string' || !/^[a-f0-9-]{36}$/.test(result.id)) throw new Error('response');
+  if (typeof result.id !== 'string' || !/^[a-f0-9-]{36}$/.test(result.id))
+    throw new Error('response');
   console.log(`候选已导入：${result.id}；仅本人可读，未审核、未发布`);
 }
 
@@ -62,11 +107,20 @@ export async function importCandidate(home: string, archive: string, mapping: st
  * @throws {Error} 文件类型、长度或读取期间变化时拒绝
  */
 async function boundedFile(path: string, limit: number): Promise<Buffer> {
-  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
-    const stat = await handle.stat(); if (!stat.isFile() || stat.size > limit) throw new Error('file');
-    const bytes = Buffer.alloc(stat.size + 1); let offset = 0;
-    while (offset < bytes.length) { const value = await handle.read(bytes, offset, bytes.length - offset, offset); if (!value.bytesRead) break; offset += value.bytesRead; }
-    if (offset !== stat.size) throw new Error('changed'); return bytes.subarray(0, offset);
-  } finally { await handle.close(); }
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size > limit) throw new Error('file');
+    const bytes = Buffer.alloc(stat.size + 1);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const value = await handle.read(bytes, offset, bytes.length - offset, offset);
+      if (!value.bytesRead) break;
+      offset += value.bytesRead;
+    }
+    if (offset !== stat.size) throw new Error('changed');
+    return bytes.subarray(0, offset);
+  } finally {
+    await handle.close();
+  }
 }

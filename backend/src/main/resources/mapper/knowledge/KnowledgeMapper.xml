@@ -1,0 +1,305 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.code2knowledge.knowledge.mapper.KnowledgeMapper">
+    <!-- 仅授权管理动作可调用；类别只控制固定分支，名称使用参数绑定字面包含。 -->
+    <select id="subjects" resultType="com.code2knowledge.knowledge.domain.vo.KnowledgeSubjectVO">
+        SELECT id,name FROM (
+            SELECT id,display_name AS name FROM c2k_account WHERE deleted_at IS NULL AND tenant_id = #{tenant} AND enabled AND #{kind} = 'MEMBER'
+            UNION ALL
+            SELECT id,name FROM c2k_role WHERE tenant_id = #{tenant} AND #{kind} = 'ROLE'
+            UNION ALL
+            SELECT id,name FROM c2k_department WHERE tenant_id = #{tenant} AND enabled AND #{kind} = 'DEPARTMENT'
+        ) candidates
+        WHERE #{keyword} = '' OR name ILIKE '%' || #{keyword} || '%' ESCAPE '\'
+        ORDER BY name,id LIMIT 20 OFFSET #{offset}
+    </select>
+
+    <!-- 资源授权列表不包含主体的其他权限或私有数据。 -->
+    <select id="grants" resultType="com.code2knowledge.knowledge.domain.vo.KnowledgeGrantVO">
+        SELECT g.subject_kind,g.subject_id,COALESCE(a.display_name,r.name,d.name,'主体已失效') AS subject_name,g.capability,g.include_children
+        FROM c2k_knowledge_grant g
+        LEFT JOIN c2k_account a ON g.subject_kind = 'MEMBER' AND a.tenant_id = g.tenant_id AND a.id = g.subject_id
+        LEFT JOIN c2k_role r ON g.subject_kind = 'ROLE' AND r.tenant_id = g.tenant_id AND r.id = g.subject_id
+        LEFT JOIN c2k_department d ON g.subject_kind = 'DEPARTMENT' AND d.tenant_id = g.tenant_id AND d.id = g.subject_id
+        WHERE g.tenant_id = #{tenant} AND g.collection_id = #{id}
+        ORDER BY g.subject_kind,g.subject_id,g.capability LIMIT 20 OFFSET #{offset}
+    </select>
+
+    <!-- 当前主体重查；部门祖先链完整启用才有效，移动撤权无需重建索引。 -->
+    <sql id="acl">
+        (<include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.allResources">
+            <property name="tenantExpression" value="#{tenant}"/>
+            <property name="memberExpression" value="#{actor}"/>
+        </include>
+        OR EXISTS (
+            SELECT 1 FROM c2k_knowledge_grant g
+            WHERE g.tenant_id = #{tenant} AND g.collection_id = c.id AND g.capability = #{capability}
+              AND ((g.subject_kind = 'MEMBER' AND g.subject_id = #{actor})
+                OR (g.subject_kind = 'ROLE' AND EXISTS (
+                    SELECT 1 FROM c2k_member_role mr
+                    JOIN c2k_role r ON r.id = mr.role_id AND r.tenant_id = mr.tenant_id
+                    WHERE mr.tenant_id = #{tenant} AND mr.member_id = #{actor} AND mr.role_id = g.subject_id
+                ))
+                OR (g.subject_kind = 'DEPARTMENT' AND EXISTS (
+                    WITH RECURSIVE lineage(id,parent_id,depth,path,valid) AS (
+                        SELECT d.id,d.parent_id,1,ARRAY[d.id::text],d.enabled
+                        FROM c2k_member_department m
+                        JOIN c2k_department d ON d.tenant_id = m.tenant_id AND d.id = m.department_id
+                        WHERE m.tenant_id = #{tenant} AND m.member_id = #{actor}
+                        UNION ALL
+                        SELECT d.id,d.parent_id,l.depth+1,l.path || d.id::text,l.valid AND d.enabled
+                        FROM lineage l
+                        JOIN c2k_department d ON d.tenant_id = #{tenant} AND d.id = l.parent_id
+                        WHERE l.depth &lt; 16 AND NOT d.id = ANY(l.path)
+                    )
+                    SELECT 1 FROM lineage l
+                    WHERE l.id = g.subject_id AND l.valid AND (l.depth = 1 OR g.include_children)
+                      AND NOT EXISTS(SELECT 1 FROM lineage bad WHERE NOT bad.valid)
+                      AND EXISTS(SELECT 1 FROM lineage root WHERE root.parent_id IS NULL)
+                )))
+        ))
+    </sql>
+
+    <!-- 管理动作只扩大集合元数据范围，正文另核ACL。 -->
+    <select id="list" resultType="com.code2knowledge.knowledge.domain.vo.KnowledgeCollectionVO">
+        SELECT c.id,c.name,COALESCE(c.active_release_id,'') AS active_release_id,c.revision
+        FROM c2k_knowledge_collection c
+        WHERE c.deleted_at IS NULL AND c.tenant_id = #{tenant} AND (#{manage} OR <include refid="acl"/>)
+          AND (#{keyword} = '' OR c.name ILIKE '%' || #{keyword} || '%' ESCAPE '\')
+        ORDER BY c.name,c.id LIMIT 20 OFFSET #{offset}
+    </select>
+
+    <!-- 总数与列表完全相同过滤。 -->
+    <select id="count" resultType="long">
+        SELECT count(*) FROM c2k_knowledge_collection c
+        WHERE c.deleted_at IS NULL AND c.tenant_id = #{tenant} AND (#{manage} OR <include refid="acl"/>)
+          AND (#{keyword} = '' OR c.name ILIKE '%' || #{keyword} || '%' ESCAPE '\')
+    </select>
+
+    <!-- 仅同企业元数据，不返回知识。 -->
+    <select id="collection" resultType="com.code2knowledge.knowledge.domain.vo.KnowledgeCollectionVO">
+        SELECT id,name,COALESCE(active_release_id,'') AS active_release_id,revision
+        FROM c2k_knowledge_collection WHERE deleted_at IS NULL AND tenant_id = #{tenant} AND id = #{id}
+    </select>
+
+    <!-- 发布知识ACL与来源分析无JOIN关系。 -->
+    <select id="allowed" resultType="int">
+        SELECT count(*) FROM c2k_knowledge_collection c
+        WHERE c.deleted_at IS NULL AND c.tenant_id = #{tenant} AND c.id = #{id} AND <include refid="acl"/>
+    </select>
+
+    <!-- 同企业重名返回0，由服务输出409。 -->
+    <insert id="create">
+        INSERT INTO c2k_knowledge_collection(id,tenant_id,name) VALUES(#{id},#{tenant},#{name})
+        ON CONFLICT(tenant_id,name) WHERE deleted_at IS NULL DO NOTHING
+    </insert>
+
+    <!-- 每类主体均限定企业，禁止跨企业UUID授权。 -->
+    <select id="subject" resultType="int">
+        SELECT CASE
+            WHEN #{input.subjectKind} = 'MEMBER' THEN (SELECT count(*) FROM c2k_account WHERE deleted_at IS NULL AND tenant_id = #{tenant} AND id = #{input.subjectId} AND enabled)
+            WHEN #{input.subjectKind} = 'ROLE' THEN (SELECT count(*) FROM c2k_role WHERE tenant_id = #{tenant} AND id = #{input.subjectId})
+            WHEN #{input.subjectKind} = 'DEPARTMENT' THEN (SELECT count(*) FROM c2k_department WHERE tenant_id = #{tenant} AND id = #{input.subjectId} AND enabled)
+            ELSE 0 END
+    </select>
+
+    <!-- 幂等授权仅改变资源范围，不增加角色动作。 -->
+    <insert id="grant">
+        INSERT INTO c2k_knowledge_grant(tenant_id,collection_id,subject_kind,subject_id,capability,include_children)
+        VALUES(#{tenant},#{id},#{input.subjectKind},#{input.subjectId},#{input.capability},#{input.includeChildren})
+        ON CONFLICT(collection_id,subject_kind,subject_id,capability)
+        DO UPDATE SET include_children = EXCLUDED.include_children
+    </insert>
+
+    <!-- 精确撤销一项能力，不联动另一能力。 -->
+    <delete id="revoke">
+        DELETE FROM c2k_knowledge_grant
+        WHERE tenant_id = #{tenant} AND collection_id = #{id}
+          AND subject_kind = #{input.subjectKind} AND subject_id = #{input.subjectId} AND capability = #{input.capability}
+    </delete>
+
+    <!-- 集合版本阻止并发管理覆盖；授权撤销不需重建。 -->
+    <update id="touch">
+        UPDATE c2k_knowledge_collection SET revision = revision + 1
+        WHERE tenant_id = #{tenant} AND id = #{id} AND revision = #{revision}
+    </update>
+
+    <!-- 排队记录持久化；部分唯一索引兜底每集合一个构建。 -->
+    <insert id="publish">
+        INSERT INTO c2k_knowledge_release(id,tenant_id,collection_id,candidate_id,review_id,digest,state,expected_revision,actor_id,package_id,base_release_id)
+        VALUES(#{row.id},#{row.tenantId},#{row.collectionId},#{row.candidateId},#{row.reviewId},#{row.digest},'QUEUED',#{row.expectedRevision},#{row.actorId},#{row.packageId},#{row.baseReleaseId})
+    </insert>
+
+    <!-- 仅有限历史元数据，不透传候选内容。 -->
+    <select id="releases" resultType="com.code2knowledge.knowledge.domain.entity.KnowledgeReleaseDO">
+        SELECT * FROM c2k_knowledge_release WHERE tenant_id = #{tenant} AND collection_id = #{id}
+        ORDER BY created_at DESC,id DESC LIMIT 100
+    </select>
+
+    <!-- 服务另核集合内容资格。 -->
+    <select id="release" resultType="com.code2knowledge.knowledge.domain.entity.KnowledgeReleaseDO">
+        SELECT * FROM c2k_knowledge_release WHERE tenant_id = #{tenant} AND id = #{id}
+    </select>
+
+    <!-- 幂等按唯一业务键精确查询，不能以有限历史列表代替。 -->
+    <select id="existing" resultType="com.code2knowledge.knowledge.domain.entity.KnowledgeReleaseDO">
+        SELECT * FROM c2k_knowledge_release
+        WHERE tenant_id = #{tenant} AND collection_id = #{id} AND candidate_id = #{candidate} AND review_id = #{review}
+    </select>
+
+    <!-- 企业写锁内与发布插入串行检查，避免同一工单跨集合重复排队；独立导入候选不改变原发布语义。 -->
+    <select id="workorderPublicationState" resultType="String">
+        SELECT COALESCE((SELECT <include refid="com.code2knowledge.workorder.mapper.WorkorderMapper.publicationState"/>
+            FROM c2k_workorder w
+            JOIN c2k_candidate c ON c.task_id = w.current_task_id AND c.tenant_id = w.tenant_id
+            WHERE w.tenant_id = #{tenant} AND c.id = #{candidate}
+            LIMIT 1), 'NONE')
+    </select>
+
+    <!-- 跨实例互斥领取；过期构建可重领，IO不在锁内。 -->
+    <select id="next" resultType="com.code2knowledge.knowledge.domain.entity.KnowledgeReleaseDO">
+        SELECT * FROM c2k_knowledge_release
+        WHERE state = 'QUEUED' OR (state = 'BUILDING' AND lease_until &lt; now())
+        ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
+    </select>
+
+    <!-- 新租约fence旧进程。 -->
+    <update id="claim">
+        UPDATE c2k_knowledge_release SET state = 'BUILDING',lease_id = #{lease},lease_until = now() + interval '3 minutes'
+        WHERE id = #{id}
+    </update>
+
+    <!-- 每批嵌入前续租；旧租约不能在接管后复活。 -->
+    <update id="renew">
+        UPDATE c2k_knowledge_release SET lease_until = now() + interval '3 minutes'
+        WHERE id = #{id} AND state = 'BUILDING' AND lease_id = #{lease} AND lease_until &gt; now()
+    </update>
+
+    <!-- 后台只读同企业绑定，不面向用户暴露。 -->
+    <select id="candidate" resultType="com.code2knowledge.candidate.domain.entity.CandidateDO">
+        SELECT c.* FROM c2k_candidate c
+        JOIN c2k_knowledge_release r ON r.candidate_id = c.id AND r.tenant_id = c.tenant_id
+        WHERE r.id = #{id}
+    </select>
+
+    <!-- 租约有效才可结算。 -->
+    <select id="leased" resultType="int">
+        SELECT count(*) FROM c2k_knowledge_release
+        WHERE id = #{id} AND state = 'BUILDING' AND lease_id = #{lease} AND lease_until &gt; now()
+    </select>
+
+    <!-- 激活前重核发起者有效权限和当前来源，撤权不会在慢IO期间被绕过。 -->
+    <select id="eligible" resultType="int">
+        SELECT count(*) FROM c2k_knowledge_release p
+        JOIN c2k_candidate c ON c.id = p.candidate_id AND c.tenant_id = p.tenant_id
+        JOIN c2k_review review ON review.id = p.review_id AND review.tenant_id = p.tenant_id
+        JOIN c2k_account a ON a.id = #{owner} AND a.tenant_id = p.tenant_id AND a.enabled
+        WHERE p.tenant_id = #{tenant} AND p.id = #{id}
+          AND review.state = 'CONFIRMED' AND review.candidate_id = c.id AND review.digest = c.digest AND p.digest = c.digest
+          AND (SELECT count(DISTINCT actions.permission_code) FROM (<include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.effectivePermissions">
+              <property name="tenantExpression" value="#{tenant}"/>
+              <property name="memberExpression" value="#{owner}"/>
+          </include>) actions WHERE actions.permission_code IN ('knowledge.publish','candidate.read','source.analyze')) = 3
+          AND ((c.owner_id = #{owner} AND <include refid="com.code2knowledge.candidate.mapper.CandidateMapper.eligible"/>) OR
+              <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.allResources">
+                  <property name="tenantExpression" value="#{tenant}"/>
+                  <property name="memberExpression" value="#{owner}"/>
+              </include>)
+    </select>
+
+    <!-- 仅失败记录可重排；服务已重新验证候选、审核和当前集合版本。 -->
+    <update id="requeue">
+        UPDATE c2k_knowledge_release SET state = 'QUEUED',expected_revision = #{revision},actor_id = #{actor},lease_id = NULL,lease_until = NULL,message = '',base_release_id=(SELECT active_release_id FROM c2k_knowledge_collection WHERE id=c2k_knowledge_release.collection_id)
+        WHERE id = #{id} AND state = 'FAILED'
+    </update>
+
+    <!-- 证据独立列，普通查询不读取。 -->
+    <insert id="entry">
+        INSERT INTO c2k_knowledge_entry(release_id,entry_key,knowledge_id,kind,title,asset_path,body,evidence,package_id,origin_release_id,search_text,content_hash)
+        VALUES(#{row.releaseId},#{row.entryKey},#{row.knowledgeId},#{row.kind},#{row.title},#{row.assetPath},#{row.body},#{row.evidence},COALESCE(#{row.packageId},''),COALESCE(#{row.originReleaseId},''),COALESCE(#{row.searchText},''),COALESCE(#{row.contentHash},''))
+    </insert>
+
+    <!-- CAS结算，不允许过期构建覆盖。 -->
+    <update id="finish">
+        UPDATE c2k_knowledge_release SET state = #{state},message = #{message},lease_until = NULL
+        WHERE id = #{id} AND state = 'BUILDING' AND lease_id = #{lease} AND lease_until &gt; now()
+    </update>
+
+    <!-- 复合外键保证版本属于同集合，READY由服务同事务校验。 -->
+    <update id="activate">
+        UPDATE c2k_knowledge_collection SET active_release_id = #{release},revision = revision + 1
+        WHERE tenant_id = #{tenant} AND id = #{id} AND revision = #{revision}
+    </update>
+
+    <!-- 中文字面包含而非语义搜索；所有结果固定同一已授权版本。 -->
+    <select id="entries" resultType="com.code2knowledge.knowledge.domain.entity.KnowledgeEntryDO">
+        SELECT release_id,entry_key,knowledge_id,kind,title,asset_path,body,'' AS evidence
+        FROM c2k_knowledge_entry
+        WHERE release_id = #{release} AND (#{kind} = '' OR kind = #{kind})
+          AND (#{keyword} = '' OR title ILIKE '%' || #{keyword} || '%' ESCAPE '\' OR body ILIKE '%' || #{keyword} || '%' ESCAPE '\')
+        ORDER BY kind,title,entry_key LIMIT 20 OFFSET #{offset}
+    </select>
+
+    <!-- 精确键，独立证据授权通过后才允许加载证据列。 -->
+    <select id="one" resultType="com.code2knowledge.knowledge.domain.entity.KnowledgeEntryDO">
+        SELECT release_id,entry_key,knowledge_id,kind,title,asset_path,body,
+            CASE WHEN #{evidence} THEN evidence ELSE '' END AS evidence,package_id,origin_release_id
+        FROM c2k_knowledge_entry WHERE release_id = #{release} AND entry_key = #{key}
+    </select>
+
+    <!-- 结构化映射精确命中知识ID，不用正文子串冒充代码关联。 -->
+    <select id="trace" resultType="com.code2knowledge.knowledge.domain.entity.KnowledgeEntryDO">
+        SELECT release_id,entry_key,knowledge_id,kind,title,asset_path,body,'' AS evidence
+        FROM c2k_knowledge_entry
+        WHERE release_id = #{release} AND kind LIKE '%mapping%'
+          AND (knowledge_id = #{id} OR body::jsonb #&gt;&gt; '{item,knowledge_id}' = #{id}
+              OR body::jsonb #&gt;&gt; '{item,capability_id}' = #{id}
+              OR body::jsonb #&gt;&gt; '{item,rule_id}' = #{id}
+              OR body::jsonb #&gt;&gt; '{item,flow_id}' = #{id}
+              OR (body::jsonb #&gt; '{item,knowledge_ids}') @&gt; jsonb_build_array(CAST(#{id} AS text)))
+        ORDER BY entry_key LIMIT 20
+    </select>
+
+    <!-- 普通PG明确能力不足，不偷偷切换伪向量。 -->
+    <select id="vectorAvailable" resultType="int">
+        SELECT CASE WHEN EXISTS(SELECT 1 FROM pg_extension WHERE extname = 'vector')
+            AND to_regclass('c2k_knowledge_embedding') IS NOT NULL
+            AND to_regclass('c2k_knowledge_index_value') IS NOT NULL THEN 1 ELSE 0 END
+    </select>
+
+    <!-- 缺少当前模型索引必须明确不可用，避免旧关键词版本被当作语义零命中。 -->
+    <select id="indexed" resultType="int">
+        SELECT CASE WHEN EXISTS(SELECT 1 FROM c2k_knowledge_embedding WHERE release_id = #{release} AND model_key = #{modelKey}) THEN 1 ELSE 0 END
+    </select>
+
+    <!-- 绑定经过校验的向量，投影与正文引用同版本，禁止字符串拼接SQL。 -->
+    <insert id="embedding">
+        INSERT INTO c2k_knowledge_embedding(release_id,entry_key,model_key,embedding)
+        VALUES(#{row.releaseId},#{row.entryKey},#{modelKey},CAST(#{vector} AS vector))
+    </insert>
+
+    <!-- 先约束授权集合的固定激活版本、模型和类别，再精确余弦排序；没有ANN索引导致授权后不足的问题。 -->
+    <select id="semantic" resultType="com.code2knowledge.knowledge.domain.entity.KnowledgeEntryDO">
+        SELECT e.release_id,e.entry_key,e.knowledge_id,e.kind,e.title,e.asset_path,e.body,'' AS evidence
+        FROM c2k_knowledge_entry e
+        JOIN c2k_knowledge_embedding v ON v.release_id = e.release_id AND v.entry_key = e.entry_key
+        WHERE e.release_id = #{release} AND v.model_key = #{modelKey} AND (#{kind} = '' OR e.kind = #{kind})
+          AND vector_dims(v.embedding) = vector_dims(CAST(#{vector} AS vector))
+        ORDER BY v.embedding &lt;=&gt; CAST(#{vector} AS vector),e.entry_key LIMIT 20 OFFSET #{offset}
+    </select>
+
+    <!-- 只设置墓碑，不级联清除执行、审核、对象或审计；删除前由同一企业锁事务校验引用。 -->
+    <update id="markDeleted">
+        UPDATE c2k_knowledge_collection
+        SET deleted_at = current_timestamp, revision = revision + 1
+        WHERE tenant_id = #{tenant} AND id = #{id} AND deleted_at IS NULL AND revision = #{revision}
+    </update>
+
+    <!-- 仅计数拒绝删除所需引用，不向调用方泄露关联对象详情。 -->
+    <select id="deletionBlockers" resultType="int">
+        SELECT count(*) FROM c2k_knowledge_collection c WHERE c.deleted_at IS NULL AND c.tenant_id = #{tenant} AND c.id = #{id}
+          AND (c.active_release_id IS NOT NULL OR EXISTS (SELECT 1 FROM c2k_knowledge_release r
+            WHERE r.collection_id = c.id AND r.state IN ('QUEUED','BUILDING')))
+    </select>
+
+</mapper>

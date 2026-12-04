@@ -1,16 +1,28 @@
-/** 前台常驻心跳进程；不安装OS服务；仅领取显式本机来源许可的预检任务，Git在独立子进程执行。 */
-import { mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
-import { randomUUID, createHash } from 'node:crypto';
+/** 交互与系统服务共用的常驻心跳循环；OS安装由service模块负责；仅领取显式许可任务，Git及Agent在隔离子进程执行。 */
+import { replayResults } from './result-outbox.js';
+import { replayExecutionOutboxes } from './execution-outbox.js';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
-import { realpathSync } from 'node:fs';
+import { join } from 'node:path';
+import { discoverExecutionAgents } from './agent-profile.js';
 import { executeAnalysis } from './analysis-runner.js';
-import { readAgentProfile } from './agent-profile.js';
-import { claimAnalysis, claimReadiness, reportReadiness } from './connection.js';
+import {
+  claimAnalysis,
+  claimDirectorySelection,
+  claimReadiness,
+  claimTask,
+  ConnectionFailure,
+  heartbeat,
+  reportAgentInventory,
+  reportDirectorySelection,
+  reportReadiness,
+} from './connection.js';
+import { chooseDirectory } from './directory-picker.js';
+import { bindDocuments, documentBinding } from './document-bindings.js';
 import { checkReadiness } from './readiness.js';
+import { privateDirectory, readDevice, readPrivate } from './store.js';
 import { executeTask } from './task-runner.js';
-import { readDevice, readPrivate, privateDirectory } from './store.js';
-import { heartbeat, claimTask, ConnectionFailure } from './connection.js';
 /** 本地运行状态，不含凭证或宿主目录列表。 */
 export interface RuntimeStatus {
   /** 本地凭证是否存在，不代表服务端仍授权。 */
@@ -25,6 +37,13 @@ interface ProcessLock {
   /** 本次启动随机标识，停止请求必须匹配它。 */
   instance: string;
 }
+/** 启动器的进程内协调接口；不进入平台契约，不承载设备凭证。 */
+export interface StartOptions {
+  /** 首次真实心跳成功后调用一次；后台启动器据此确认接入，不把写锁当作在线。 */
+  onReady?: () => void | Promise<void>;
+  /** 启动握手丢失或取消时终止本实例；不影响同目录其他实例。 */
+  signal?: AbortSignal;
+}
 /**
  * 读取运行锁并验证基础格式，不执行文件内容。
  * @param home 私有设备目录，不为空。
@@ -38,17 +57,38 @@ function lock(home: string): ProcessLock | null {
   const value: unknown = JSON.parse(readPrivate(file));
   if (!value || typeof value !== 'object') throw new Error('运行锁不合法');
   const candidate = value as Record<string, unknown>;
-  if (typeof candidate.pid !== 'number' || !Number.isInteger(candidate.pid) || candidate.pid <= 0 || typeof candidate.instance !== 'string' || !/^[a-f0-9-]{36}$/.test(candidate.instance)) throw new Error('运行锁不合法');
+  if (
+    typeof candidate.pid !== 'number' ||
+    !Number.isInteger(candidate.pid) ||
+    candidate.pid <= 0 ||
+    typeof candidate.instance !== 'string' ||
+    !/^[a-f0-9-]{36}$/.test(candidate.instance)
+  )
+    throw new Error('运行锁不合法');
   return candidate as unknown as ProcessLock;
 }
 /** @param pid 进程号，正整数。 @returns 进程是否存在；拒绝权限时保守认作存活，不杀其他进程。 */
-function alive(pid: number): boolean { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code !== 'ESRCH'; } }
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+  }
+}
 /**
  * 本地状态不联网，不让status本身伪造在线心跳。
  * @param home 设备私有目录，不为空。
  * @returns 本地配置和进程活性，不含凭证；平台在线需看平台。
  */
-export function status(home: string): RuntimeStatus { privateDirectory(home); const running = lock(home); return { configured: existsSync(join(home, 'device.json')), running: running !== null && alive(running.pid) }; }
+export function status(home: string): RuntimeStatus {
+  privateDirectory(home);
+  const running = lock(home);
+  return {
+    configured: existsSync(join(home, 'device.json')),
+    running: running !== null && alive(running.pid),
+  };
+}
 /**
  * 请求当前实例停止，不向PID发信号；进程每秒检查请求，网络阻塞最多5秒后可处理。
  * @param home 设备私有目录，不为空。
@@ -56,9 +96,12 @@ export function status(home: string): RuntimeStatus { privateDirectory(home); co
  * @throws {Error} 本地文件权限不合法时拒绝。
  */
 export function stop(home: string): boolean {
-  privateDirectory(home); const current = lock(home); if (!current || !alive(current.pid)) return false;
+  privateDirectory(home);
+  const current = lock(home);
+  if (!current || !alive(current.pid)) return false;
   const marker = join(home, 'running', `stop-${current.instance}`);
-  if (!existsSync(marker)) writeFileSync(marker, '', { mode: 0o600, flag: 'wx' }); return true;
+  if (!existsSync(marker)) writeFileSync(marker, '', { mode: 0o600, flag: 'wx' });
+  return true;
 }
 /**
  * 使用内核回环端口的独占绑定作为本机进程互斥；崩溃时内核自动释放，避免恢复文件锁的删除竞态。
@@ -68,87 +111,248 @@ export function stop(home: string): boolean {
  * @throws {Error} 另一个实例或其他程序占用同端口时拒绝，不杀原进程。
  */
 async function exclusive(home: string): Promise<Server> {
-  const port = 20000 + createHash('sha256').update(realpathSync(home)).digest().readUInt32BE(0) % 40000;
+  const port =
+    20000 + (createHash('sha256').update(realpathSync(home)).digest().readUInt32BE(0) % 40000);
   const server = createServer((socket) => socket.destroy());
-  await new Promise<void>((done, reject) => { server.once('error', reject); server.listen({ port, host: '127.0.0.1', exclusive: true }, done); });
+  await new Promise<void>((done, reject) => {
+    server.once('error', reject);
+    server.listen({ port, host: '127.0.0.1', exclusive: true }, done);
+  });
   return server;
 }
 
 /**
- * 启动唯一前台心跳实例；断网有限间隔重试，401/409永久失败退出，SIGINT/SIGTERM清理本次锁。
+ * 启动前后台共用的唯一心跳实例；断网有限间隔重试，401/409永久失败退出，SIGINT/SIGTERM清理本次锁。
  * @param home 设备私有目录，不为空。
  * @param once true仅发送一次真实心跳，诊断后退出；false常驻，每10秒一次。
+ * @param options 可选启动握手和取消信号；缺省保持前台行为。
  * @returns 进程处理完成，无业务返回；停止不撤销持久化设备。
  * @throws {Error} 重复启动、凭证失效或本地安全检查失败时拒绝。
  */
-export async function start(home: string, once = false): Promise<void> {
+export async function start(home: string, once = false, options: StartOptions = {}): Promise<void> {
+  options.signal?.throwIfAborted();
   const device = readDevice(home);
-  if (Date.parse(device.expiresAt) <= Date.now()) throw new Error('本地设备凭证已过期，请在平台重新配对');
+  if (Date.parse(device.expiresAt) <= Date.now())
+    throw new Error('本地设备凭证已过期，请在平台重新配对');
   const directory = join(home, 'running');
   const mutex = await exclusive(home);
   // 内核互斥已取得，旧目录即使空白或PID重用也不会与另一个实例竞争恢复。
   try {
-    if (existsSync(directory)) { privateDirectory(directory); rmSync(directory, { recursive: true }); }
+    if (existsSync(directory)) {
+      privateDirectory(directory);
+      rmSync(directory, { recursive: true });
+    }
     mkdirSync(directory, { mode: 0o700 });
-  } catch (error) { mutex.close(); throw error; }
+  } catch (error) {
+    mutex.close();
+    throw error;
+  }
   const current = { pid: process.pid, instance: randomUUID() };
   let quitting = false;
   let taskController: AbortController | null = null;
   /** @returns 标记本次实例停止，等待当前有界请求完成，无业务返回。 */
-  function quit(): void { quitting = true; taskController?.abort(); }
-  process.once('SIGINT', quit); process.once('SIGTERM', quit);
+  function quit(): void {
+    quitting = true;
+    taskController?.abort();
+  }
+  process.once('SIGINT', quit);
+  process.once('SIGTERM', quit);
+  options.signal?.addEventListener('abort', quit, { once: true });
+  if (options.signal?.aborted) quit();
   let reportedFailure = false;
   let announced = false;
+  let lastScan = 0;
+  let replaying = false;
   try {
-    writeFileSync(join(directory, 'process.json'), JSON.stringify(current), { mode: 0o600, flag: 'wx' });
+    writeFileSync(join(directory, 'process.json'), JSON.stringify(current), {
+      mode: 0o600,
+      flag: 'wx',
+    });
     while (!quitting) {
       try {
         const result = await heartbeat(device.server, device.token);
         if (result.id !== device.id) throw new ConnectionFailure(401);
-        if (!reportedFailure) { if (!announced) console.log('设备连接已确认；仅执行本机显式许可任务；逆向需专用模型配置'); }
-        else console.log('平台连接已恢复');
-        reportedFailure = false; announced = true;
+        if (!replaying) {
+          replaying = true;
+          void Promise.all([replayExecutionOutboxes(home, device), replayResults(home, device)])
+            .catch(() => {
+              console.error('日志补传暂不可用；设备继续运行。');
+            })
+            .finally(() => {
+              replaying = false;
+            });
+        }
+        if (Date.now() - lastScan > 60000) {
+          const agents = await discoverExecutionAgents(home);
+          try {
+            const confirmation = await reportAgentInventory(
+              device.server,
+              device.token,
+              agents.map(({ id, state, version }) => ({ id, state, version })),
+            );
+            if (confirmation.id !== device.id) throw new ConnectionFailure(401);
+            lastScan = Date.now();
+          } catch (error) {
+            if (error instanceof ConnectionFailure && [401, 409].includes(error.status))
+              throw error; /* 辅助发现暂不可用不伪报任务失败，下轮继续探测。 */
+          }
+        }
+
+        if (quitting) break;
+        if (!announced) await options.onReady?.();
+        if (quitting) break;
+        if (!reportedFailure) {
+          if (!announced)
+            console.log(
+              '设备连接已确认；代码使用设备 Git 权限自动拉取，资料目录由 Web 任务触发本机选择；逆向按任务选定 CLI 使用本机已有登录或模型设置',
+            );
+        } else console.log('平台连接已恢复');
+        reportedFailure = false;
+        announced = true;
         if (!once) {
           const diagnostic = await claimReadiness(device.server, device.token);
+          if (quitting) break;
           if (diagnostic?.id) {
-            const controller = new AbortController(); taskController = controller;
-            const pulse = setInterval(() => { void heartbeat(device.server, device.token).catch(() => controller.abort()); }, 10000);
-            const stopping = setInterval(() => { if (existsSync(join(directory, `stop-${current.instance}`))) quit(); }, 1000);
-            try { const checks = await checkReadiness(home, diagnostic, controller.signal); controller.signal.throwIfAborted(); await reportReadiness(device.server, device.token, diagnostic.id, checks); }
-            catch (error) { if (error instanceof ConnectionFailure && [401, 409].includes(error.status)) { if (error.status === 401) throw error; } else if (!controller.signal.aborted && !(error instanceof ConnectionFailure)) console.error('本次就绪检查未完成，请重新检查'); }
-            finally { taskController = null; clearInterval(pulse); clearInterval(stopping); }
+            const controller = new AbortController();
+            taskController = controller;
+            const pulse = setInterval(() => {
+              void heartbeat(device.server, device.token).catch(() => controller.abort());
+            }, 10000);
+            const stopping = setInterval(() => {
+              if (existsSync(join(directory, `stop-${current.instance}`))) quit();
+            }, 1000);
+            try {
+              const checks = await checkReadiness(home, diagnostic, controller.signal);
+              controller.signal.throwIfAborted();
+              await reportReadiness(device.server, device.token, diagnostic.id, checks);
+            } catch (error) {
+              if (error instanceof ConnectionFailure && [401, 409].includes(error.status)) {
+                if (error.status === 401) throw error;
+              } else if (!controller.signal.aborted && !(error instanceof ConnectionFailure))
+                console.error('本次就绪检查未完成，请重新检查');
+            } finally {
+              taskController = null;
+              clearInterval(pulse);
+              clearInterval(stopping);
+            }
+          }
+          if (quitting) break;
+          const selectionRequest = await claimDirectorySelection(device.server, device.token);
+          if (quitting) break;
+          if (selectionRequest.available) {
+            const controller = new AbortController();
+            taskController = controller;
+            const pulse = setInterval(() => {
+              void heartbeat(device.server, device.token).catch(() => controller.abort());
+            }, 10000);
+            const stopping = setInterval(() => {
+              if (existsSync(join(home, 'running', `stop-${current.instance}`))) quit();
+            }, 1000);
+            try {
+              const selected = await chooseDirectory(controller.signal);
+              controller.signal.throwIfAborted();
+              if (!selected)
+                await reportDirectorySelection(
+                  device.server,
+                  device.token,
+                  selectionRequest.id,
+                  'CANCELLED',
+                  0,
+                );
+              else {
+                bindDocuments(home, selectionRequest.id, selectionRequest.sourceRevision, selected);
+                const binding = documentBinding(home, selectionRequest.id);
+                if (!binding) throw new Error('资料目录未保存');
+                await reportDirectorySelection(
+                  device.server,
+                  device.token,
+                  selectionRequest.id,
+                  'COMPLETED',
+                  binding.files.length,
+                );
+              }
+            } catch (error) {
+              if (!controller.signal.aborted && !(error instanceof ConnectionFailure)) {
+                try {
+                  await reportDirectorySelection(
+                    device.server,
+                    device.token,
+                    selectionRequest.id,
+                    'FAILED',
+                    0,
+                  );
+                } catch {
+                  /* 设备失联时由请求自行过期。 */
+                }
+              }
+              if (error instanceof ConnectionFailure && error.status === 401) throw error;
+            } finally {
+              taskController = null;
+              clearInterval(pulse);
+              clearInterval(stopping);
+            }
           }
           if (quitting) break;
           const preflightLease = await claimTask(device.server, device.token);
-          const analysisLease = !preflightLease.available && readAgentProfile(home) ? await claimAnalysis(device.server, device.token) : null;
+          if (quitting) break;
+          const analysisLease = !preflightLease.available
+            ? await claimAnalysis(device.server, device.token)
+            : null;
+          if (quitting) break;
           const lease = analysisLease?.available ? analysisLease : preflightLease;
-          if (lease.available) {
-            // 心跳独立于重Git子进程；任务续租由协调器处理，设备停止每秒检查并取消进程组。
-            const controller = new AbortController(); taskController = controller;
+          if (lease?.available) {
+            // 心跳独立于长任务；逆向和预检共享设备容量1，停止或失联均取消子进程组。
+            const controller = new AbortController();
+            taskController = controller;
             let pulseFailure: unknown = null;
-            const pulse = setInterval(() => { void heartbeat(device.server, device.token).catch((error) => { pulseFailure = error; controller.abort(); }); }, 10000);
-            const stopping = setInterval(() => { if (existsSync(join(directory, `stop-${current.instance}`))) quit(); }, 1000);
-            try { if (analysisLease?.available) await executeAnalysis(home, device, analysisLease, controller.signal); else await executeTask(home, device, lease, controller.signal); if (pulseFailure) throw pulseFailure; }
-            finally { taskController = null; clearInterval(pulse); clearInterval(stopping); }
+            const pulse = setInterval(() => {
+              void heartbeat(device.server, device.token).catch((error) => {
+                pulseFailure = error;
+                controller.abort();
+              });
+            }, 10000);
+            const stopping = setInterval(() => {
+              if (existsSync(join(directory, `stop-${current.instance}`))) quit();
+            }, 1000);
+            try {
+              if (analysisLease?.available)
+                await executeAnalysis(home, device, analysisLease, controller.signal);
+              else await executeTask(home, device, preflightLease!, controller.signal);
+              if (pulseFailure) throw pulseFailure;
+            } finally {
+              taskController = null;
+              clearInterval(pulse);
+              clearInterval(stopping);
+            }
           }
         }
       } catch (error) {
-        if (once || !(error instanceof ConnectionFailure) || [401, 409].includes(error.status)) throw error;
+        if (once || !(error instanceof ConnectionFailure) || [401, 409].includes(error.status))
+          throw error;
         if (!reportedFailure) console.error('平台暂时不可达；当前任务已停止，连接将重试');
         reportedFailure = true;
       }
       if (once) break;
       for (let second = 0; second < 10 && !quitting; second++) {
-        if (existsSync(join(directory, `stop-${current.instance}`))) { quit(); break; }
+        if (existsSync(join(directory, `stop-${current.instance}`))) {
+          quit();
+          break;
+        }
         await new Promise((done) => setTimeout(done, 1000));
       }
     }
   } finally {
-    process.removeListener('SIGINT', quit); process.removeListener('SIGTERM', quit);
+    process.removeListener('SIGINT', quit);
+    process.removeListener('SIGTERM', quit);
+    options.signal?.removeEventListener('abort', quit);
     // 仅回收本次独占创建的锁目录，凭证与其他设备目录保留；不按任意PID杀进程。
     try {
       const owned = lock(home);
       if (owned?.instance === current.instance) rmSync(directory, { recursive: true });
-    } finally { await new Promise<void>((done, reject) => mutex.close((error) => error ? reject(error) : done())); }
+    } finally {
+      await new Promise<void>((done, reject) =>
+        mutex.close((error) => (error ? reject(error) : done())),
+      );
+    }
   }
 }

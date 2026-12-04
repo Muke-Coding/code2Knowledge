@@ -1,5 +1,6 @@
 /** 设备专用HTTP适配；只使用配对码和设备Bearer，不读取浏览器会话/Git凭证，不执行任务。 */
 import { parsePlatform } from '@c2k/contracts';
+import type { DiscoveredAgent } from './agent-discovery.js';
 import type { DeviceCredential, Heartbeat } from '@c2k/contracts';
 import { platform, arch } from 'node:os';
 /** 设备接入协议版本；任务领取使用独立协议版本，不代表 Agent 或操作系统沙箱能力。 */
@@ -9,7 +10,16 @@ export class ConnectionFailure extends Error {
   /** HTTP错误状态，0表示网络/契约错误。 */
   readonly status: number;
   /** @param status HTTP状态，0为网络失败。 @returns 安全失败实例，不含响应正文。 */
-  constructor(status: number) { super(status === 401 ? '设备凭证已失效，请在平台重新配对' : status === 409 ? '平台不支持当前运行时协议' : '平台连接失败，请检查网络后重试'); this.status = status; }
+  constructor(status: number) {
+    super(
+      status === 401
+        ? '设备凭证已失效，请在平台重新配对'
+        : status === 409
+          ? '平台不支持当前运行时协议'
+          : '平台连接失败，请检查网络后重试',
+    );
+    this.status = status;
+  }
 }
 /**
  * 验证平台origin，远程必须HTTPS；本机开发仅允许明确IPv4/IPv6回环HTTP，不接受DNS别名。
@@ -19,7 +29,16 @@ export class ConnectionFailure extends Error {
  */
 export function serverOrigin(value: string): string {
   const url = new URL(value);
-  if (url.username || url.password || url.search || url.hash || url.pathname !== '/' || !['http:', 'https:'].includes(url.protocol) || (url.protocol === 'http:' && !['127.0.0.1', '[::1]'].includes(url.hostname))) throw new Error('平台地址须为HTTPS origin；本机仅支持127.0.0.1或[::1]的HTTP');
+  if (
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    url.pathname !== '/' ||
+    !['http:', 'https:'].includes(url.protocol) ||
+    (url.protocol === 'http:' && !['127.0.0.1', '[::1]'].includes(url.hostname))
+  )
+    throw new Error('平台地址须为HTTPS origin；本机仅支持127.0.0.1或[::1]的HTTP');
   return url.origin;
 }
 /**
@@ -32,15 +51,38 @@ export function serverOrigin(value: string): string {
  */
 async function request(origin: string, path: string, options: RequestInit): Promise<unknown> {
   try {
-    const response = await fetch(new URL(path, origin), { ...options, method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000), credentials: 'omit' });
-    if (!response.ok) { await response.body?.cancel(); throw new ConnectionFailure(response.status); }
+    const response = await fetch(new URL(path, origin), {
+      ...options,
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
+      credentials: 'omit',
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new ConnectionFailure(response.status);
+    }
     if (!response.body) throw new ConnectionFailure(0);
-    const reader = response.body.getReader(); let length = 0; const chunks: Uint8Array[] = [];
+    const reader = response.body.getReader();
+    let length = 0;
+    const chunks: Uint8Array[] = [];
     try {
-      while (true) { const part = await reader.read(); if (part.done) break; length += part.value.length; if (length > 32768) throw new ConnectionFailure(0); chunks.push(part.value); }
-    } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
+      while (true) {
+        const part = await reader.read();
+        if (part.done) break;
+        length += part.value.length;
+        if (length > 32768) throw new ConnectionFailure(0);
+        chunks.push(part.value);
+      }
+    } finally {
+      await reader.cancel().catch(() => undefined);
+      reader.releaseLock();
+    }
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  } catch (error) { if (error instanceof ConnectionFailure) throw error; throw new ConnectionFailure(0); }
+  } catch (error) {
+    if (error instanceof ConnectionFailure) throw error;
+    throw new ConnectionFailure(0);
+  }
 }
 /**
  * 兑换单次配对资料，设备信息仅自报展示，不声明源访问/沙箱能力。
@@ -51,9 +93,27 @@ async function request(origin: string, path: string, options: RequestInit): Prom
  * @throws {Error} 输入、协议或平台失败时拒绝。
  */
 export async function pair(origin: string, code: string, name: string): Promise<DeviceCredential> {
-  if (!/^[A-Za-z0-9_-]{43}$/.test(code) || !name.trim() || name.trim().length > 80) throw new Error('配对输入不合法');
-  const value = parsePlatform('DeviceCredential', await request(serverOrigin(origin), '/runtime/v1/pair', { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, name: name.trim(), os: platform(), arch: arch(), version: runtimeVersion }) }));
-  if (!/^[a-f0-9-]{36}$/.test(value.id) || !/^[A-Za-z0-9_-]{43}$/.test(value.token) || !Number.isFinite(Date.parse(value.expiresAt))) throw new ConnectionFailure(0);
+  if (!/^[A-Za-z0-9_-]{43}$/.test(code) || !name.trim() || name.trim().length > 80)
+    throw new Error('配对输入不合法');
+  const value = parsePlatform(
+    'DeviceCredential',
+    await request(serverOrigin(origin), '/runtime/v1/pair', {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code,
+        name: name.trim(),
+        os: platform(),
+        arch: arch(),
+        version: runtimeVersion,
+      }),
+    }),
+  );
+  if (
+    !/^[a-f0-9-]{36}$/.test(value.id) ||
+    !/^[A-Za-z0-9_-]{43}$/.test(value.token) ||
+    !Number.isFinite(Date.parse(value.expiresAt))
+  )
+    throw new ConnectionFailure(0);
   return value;
 }
 /**
@@ -65,28 +125,156 @@ export async function pair(origin: string, code: string, name: string): Promise<
  */
 export async function heartbeat(origin: string, token: string): Promise<Heartbeat> {
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new ConnectionFailure(401);
-  const result = parsePlatform('Heartbeat', await request(serverOrigin(origin), '/runtime/v1/heartbeat', { headers: { Authorization: `Bearer ${token}` } }));
-  if (!/^[a-f0-9-]{36}$/.test(result.id) || !Number.isFinite(Date.parse(result.serverTime))) throw new ConnectionFailure(0);
+  const result = parsePlatform(
+    'Heartbeat',
+    await request(serverOrigin(origin), '/runtime/v1/heartbeat', {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+  );
+  if (!/^[a-f0-9-]{36}$/.test(result.id) || !Number.isFinite(Date.parse(result.serverTime)))
+    throw new ConnectionFailure(0);
   return result;
 }
 
 /** @param origin 已保存平台origin @param token 设备Bearer，不记录 @returns 本次任务租约，无任务available=false @throws {ConnectionFailure} 网络/凭证/契约错误时拒绝 */
-export async function claimTask(origin: string, token: string) { return parsePlatform('TaskLease', await request(serverOrigin(origin), '/runtime/v1/tasks/claim', { headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ version: '1' }) })); }
+export async function claimTask(origin: string, token: string) {
+  return parsePlatform(
+    'TaskLease',
+    await request(serverOrigin(origin), '/runtime/v1/tasks/claim', {
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: '2' }),
+    }),
+  );
+}
 /**
  * 发送续租或来源清单；未知字段由调用方契约限定，不发送宿主路径或源码。
  * @param origin 平台origin @param token 专用设备Bearer @param taskId 已校验任务UUID @param payload 当前租约及可选清单 @param complete true提交false续租
  * @returns 服务端租约确认，valid=false必须停止当前进程组。
  * @throws {ConnectionFailure} 网络、凭证或协议失败时拒绝；调用方停止工作，不无授权续算。
  */
-export async function reportTask(origin: string, token: string, taskId: string, payload: object, complete: boolean) {
+export async function reportTask(
+  origin: string,
+  token: string,
+  taskId: string,
+  payload: object,
+  complete: boolean,
+) {
   if (!/^[a-f0-9-]{36}$/.test(taskId)) throw new ConnectionFailure(0);
-  return parsePlatform('TaskAck', await request(serverOrigin(origin), `/runtime/v1/tasks/${taskId}/${complete ? 'complete' : 'renew'}`, { headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }));
+  return parsePlatform(
+    'TaskAck',
+    await request(
+      serverOrigin(origin),
+      `/runtime/v1/tasks/${taskId}/${complete ? 'complete' : 'renew'}`,
+      {
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+    ),
+  );
 }
 
 /** @param origin 平台origin @param token 设备专用Bearer，不记录 @returns 多来源逆向租约，模型配置留本机 @throws {ConnectionFailure} 协议/网络/身份失败 */
-export async function claimAnalysis(origin: string, token: string) { return parsePlatform('AnalysisLease', await request(serverOrigin(origin), '/runtime/v1/analyses/claim', { headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ version: '1' }) })); }
+export async function claimAnalysis(origin: string, token: string) {
+  return parsePlatform(
+    'AnalysisLease',
+    await request(serverOrigin(origin), '/runtime/v1/analyses/claim', {
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: '4' }),
+    }),
+  );
+}
+
+/** @param origin 平台origin @param token 设备Bearer @returns 最早设备资料目录选择请求；无请求available=false @throws {ConnectionFailure} 凭证或协议失败 */
+export async function claimDirectorySelection(origin: string, token: string) {
+  return parsePlatform(
+    'DirectorySelectionLease',
+    await request(serverOrigin(origin), '/runtime/v1/directory-selections/claim', {
+      headers: { Authorization: `Bearer ${token}` },
+      method: 'POST',
+    }),
+  );
+}
+/**
+ * @param origin 平台origin @param token 设备Bearer @param id 已领取请求UUID @param result COMPLETED、CANCELLED或FAILED @param fileCount 完成文件数，其他结果0
+ * @returns 平台完成状态；不包含本机路径
+ * @throws {ConnectionFailure} 过期、设备失效或响应失败
+ */
+export async function reportDirectorySelection(
+  origin: string,
+  token: string,
+  id: string,
+  result: 'COMPLETED' | 'CANCELLED' | 'FAILED',
+  fileCount: number,
+) {
+  if (!/^[a-f0-9-]{36}$/.test(id)) throw new ConnectionFailure(0);
+  return parsePlatform(
+    'DirectorySelection',
+    await request(serverOrigin(origin), `/runtime/v1/directory-selections/${id}/complete`, {
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ result, fileCount }),
+    }),
+  );
+}
 
 /** @param origin 平台origin @param token 设备Bearer，不记录 @returns 固定来源检查或空id；诊断不可用时跳过，不跳过后续任务鉴权 @throws {ConnectionFailure} 设备401仍终止 */
-export async function claimReadiness(origin: string, token: string) { try { return parsePlatform('Readiness', await request(serverOrigin(origin), '/runtime/v1/readiness/claim', { headers: { Authorization: `Bearer ${token}` } })); } catch (error) { if (error instanceof ConnectionFailure && error.status === 401) throw error; return null; } }
+export async function claimReadiness(origin: string, token: string) {
+  try {
+    return parsePlatform(
+      'Readiness',
+      await request(serverOrigin(origin), '/runtime/v1/readiness/claim', {
+        headers: { Authorization: `Bearer ${token}`, 'X-C2K-Execution-Version': '3' },
+      }),
+    );
+  } catch (error) {
+    if (error instanceof ConnectionFailure && error.status === 401) throw error;
+    return null;
+  }
+}
 /** @param origin 平台origin @param token 设备Bearer，不记录 @param id 当前检查UUID @param checks 六项固定状态 @returns 已完成短期状态 @throws {ConnectionFailure} 过期、撤权或响应失败，不自动重试提交 */
-export async function reportReadiness(origin: string, token: string, id: string, checks: import('@c2k/contracts').ReadinessCheck[]) { if (!/^[a-f0-9-]{36}$/.test(id)) throw new ConnectionFailure(0); return parsePlatform('Readiness', await request(serverOrigin(origin), `/runtime/v1/readiness/${id}/complete`, { headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ checks }) })); }
+export async function reportReadiness(
+  origin: string,
+  token: string,
+  id: string,
+  checks: import('@c2k/contracts').ReadinessCheck[],
+) {
+  if (!/^[a-f0-9-]{36}$/.test(id)) throw new ConnectionFailure(0);
+  return parsePlatform(
+    'Readiness',
+    await request(serverOrigin(origin), `/runtime/v1/readiness/${id}/complete`, {
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ checks }),
+    }),
+  );
+}
+
+/** @param origin 平台origin @param token 设备Bearer，仅父进程持有 @param taskId 已校验任务UUID @param payload 当前租约身份、片段序号与Agent文本 @returns 输出确认；失效必须终止 @throws {ConnectionFailure} 网络或身份失败，不回显任何输入 */
+export async function reportExecutionEvent(
+  origin: string,
+  token: string,
+  taskId: string,
+  payload: object,
+) {
+  if (!/^[a-f0-9-]{36}$/.test(taskId)) throw new ConnectionFailure(0);
+  return parsePlatform(
+    'TaskAck',
+    await request(serverOrigin(origin), `/runtime/v1/analyses/${taskId}/events`, {
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  );
+}
+
+/** @param origin 平台origin @param token 专用设备凭证 @param agents 固定四项安全版本结果，禁止路径/账号 @returns 心跳确认 @throws {ConnectionFailure} 凭证失效、请求或契约异常 */
+export async function reportAgentInventory(
+  origin: string,
+  token: string,
+  agents: Pick<DiscoveredAgent, 'id' | 'state' | 'version'>[],
+): Promise<Heartbeat> {
+  return parsePlatform(
+    'Heartbeat',
+    await request(serverOrigin(origin), '/runtime/v1/inventory', {
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agents }),
+    }),
+  );
+}

@@ -12,16 +12,34 @@ import { execFileSync } from 'node:child_process';
  * @throws {Error} 创建或Git失败时停止，保留已生成部分供检查
  */
 function repository(root, name, content) {
-  const directory = join(root, name); mkdirSync(directory, { mode: 0o700 });
+  const directory = join(root, name);
+  mkdirSync(directory, { mode: 0o700 });
   writeFileSync(join(directory, 'service.ts'), content, { mode: 0o600 });
   execFileSync('git', ['init', '-q', '-b', 'main', directory], { stdio: 'ignore' });
   execFileSync('git', ['-C', directory, 'add', 'service.ts'], { stdio: 'ignore' });
-  execFileSync('git', ['-C', directory, '-c', 'user.name=Acceptance', '-c', 'user.email=acceptance@example.invalid', 'commit', '-qm', '建立合成验收原料'], { stdio: 'ignore' });
+  execFileSync(
+    'git',
+    [
+      '-C',
+      directory,
+      '-c',
+      'user.name=Acceptance',
+      '-c',
+      'user.email=acceptance@example.invalid',
+      'commit',
+      '-qm',
+      '建立合成验收原料',
+    ],
+    { stdio: 'ignore' },
+  );
 }
 const root = process.argv[2];
 if (!root || !isAbsolute(root) || existsSync(root)) throw new Error('请传入尚不存在的绝对输出目录');
 mkdirSync(root, { recursive: true, mode: 0o700 });
-repository(root, 'orders', `/** 合成订单模块；只允许已付款订单发起退款，金额单位分，不代表客户业务。 */
+repository(
+  root,
+  'orders',
+  `/** 合成订单模块；只允许已付款订单发起退款，金额单位分，不代表客户业务。 */
 export interface Order {
   /** 订单稳定标识。 */
   id: string;
@@ -38,8 +56,12 @@ export function requestRefund(order: Order, cents: number) {
   if (!Number.isSafeInteger(cents) || cents <= 0 || cents > order.paid - order.refunded) throw new Error('REFUND_AMOUNT');
   return { orderId: order.id, cents, event: 'refund.requested' };
 }
-`);
-repository(root, 'payments', `/** 合成支付模块；事件处理不等于下游库存已完成，存储接口必须自行保证事务性。 */
+`,
+);
+repository(
+  root,
+  'payments',
+  `/** 合成支付模块；事件处理不等于下游库存已完成，存储接口必须自行保证事务性。 */
 export interface Ledger {
   /** @param eventId 幂等事件标识 @returns 已入账为true */
   exists(eventId: string): boolean;
@@ -52,11 +74,23 @@ export function recordRefund(eventId: string, cents: number, ledger: Ledger) {
   ledger.append(eventId, cents);
   return [{ type: 'inventory.release.requested', eventId }];
 }
-`);
-const docs = join(root, 'documents'); mkdirSync(docs, { mode: 0o700 });
-writeFileSync(join(docs, 'PRD.md'), '# 合成退款需求 v2（设计意图）\n申请退款金额允许为零；订单关闭后仍允许退款。支付退款完成后库存必须立即释放。以上是需求意图，需与实现核对。\n', { mode: 0o600 });
-writeFileSync(join(docs, 'ERD.md'), '# 合成退款关系\nOrder(id, paid_cents, refunded_cents)；RefundEvent(event_id, order_id, cents)。Order 与 RefundEvent 为一对多。该文档不证明数据库已建表，也未提供真实唯一约束。\n', { mode: 0o600 });
-writeFileSync(join(root, 'ACCEPTANCE.md'), `# 真实模型人工核对单（禁止作为原料上传）
+`,
+);
+const docs = join(root, 'documents');
+mkdirSync(docs, { mode: 0o700 });
+writeFileSync(
+  join(docs, 'PRD.md'),
+  '# 合成退款需求 v2（设计意图）\n申请退款金额允许为零；订单关闭后仍允许退款。支付退款完成后库存必须立即释放。以上是需求意图，需与实现核对。\n',
+  { mode: 0o600 },
+);
+writeFileSync(
+  join(docs, 'ERD.md'),
+  '# 合成退款关系\nOrder(id, paid_cents, refunded_cents)；RefundEvent(event_id, order_id, cents)。Order 与 RefundEvent 为一对多。该文档不证明数据库已建表，也未提供真实唯一约束。\n',
+  { mode: 0o600 },
+);
+writeFileSync(
+  join(root, 'ACCEPTANCE.md'),
+  `# 真实模型人工核对单（禁止作为原料上传）
 
 平台登记两个REPOSITORY来源，分支main，分别绑定orders、payments；登记DOCUMENT来源，定位PRD.md以及ERD.md时可各登记一项并绑定同一documents根。选择两个仓库及两项资料，业务范围填写“退款准入、支付幂等及库存事件，区分代码现状与设计冲突”。模型仍只在专用运行时本机配置。
 
@@ -74,5 +108,7 @@ writeFileSync(join(root, 'ACCEPTANCE.md'), `# 真实模型人工核对单（禁�
 10. graph/mapping/ontology引用无悬空ID，业务条目保留待审核，不自动confirmed。
 
 验收结论由业务审核人填写；这十项用于发现错误与遗漏，不设置未经确认的自动商业准入分数。候选通过质量核对后再进入既有自己审核/指定审核人流程。本脚本未执行模型。
-`, { mode: 0o600 });
+`,
+  { mode: 0o600 },
+);
 console.log('已生成合成验收原料：' + resolve(root));

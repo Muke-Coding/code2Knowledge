@@ -1,0 +1,26 @@
+[
+  {
+    "id": "granite-embedding-97m-multilingual-r2",
+    "name": "Granite 多语言 · 轻量",
+    "hubModel": "ibm-granite/granite-embedding-97m-multilingual-r2",
+    "dimensions": 384,
+    "queryPrefix": "",
+    "documentPrefix": ""
+  },
+  {
+    "id": "bge-small-zh-v1.5",
+    "name": "BGE Small · 中文",
+    "hubModel": "BAAI/bge-small-zh-v1.5",
+    "dimensions": 512,
+    "queryPrefix": "为这个句子生成表示以用于检索相关文章：",
+    "documentPrefix": ""
+  },
+  {
+    "id": "multilingual-e5-small",
+    "name": "E5 Small · 多语言",
+    "hubModel": "intfloat/multilingual-e5-small",
+    "dimensions": 384,
+    "queryPrefix": "query: ",
+    "documentPrefix": "passage: "
+  }
+]

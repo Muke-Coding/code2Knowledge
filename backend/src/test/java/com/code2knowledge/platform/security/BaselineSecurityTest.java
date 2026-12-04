@@ -1,12 +1,5 @@
 package com.code2knowledge.platform.security;
 
-import com.code2knowledge.platform.config.PlatformApplication;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.web.servlet.MockMvc;
-
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -14,16 +7,20 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/**
- * 平台安全基线验收，仅证明健康状态与默认拒绝，不代表企业身份和对象权限已实现。
- */
+import com.code2knowledge.platform.config.PlatformApplication;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.web.servlet.MockMvc;
+
+/** 平台安全基线验收，仅证明健康状态与默认拒绝，不代表企业身份和对象权限已实现。 */
 @SpringBootTest(classes = PlatformApplication.class)
 @AutoConfigureMockMvc
 class BaselineSecurityTest {
 
     /** Spring 注入的隔离 HTTP 测试入口，不连接外部网络。 */
-    @Autowired
-    private MockMvc mvc;
+    @Autowired private MockMvc mvc;
 
     /**
      * 验证匿名健康读取仅返回公开状态，不包含组件或数据库细节。
@@ -32,7 +29,8 @@ class BaselineSecurityTest {
      */
     @Test
     void anonymousHealthContainsOnlyStatus() throws Exception {
-        mvc.perform(get("/actuator/health")).andExpect(status().isOk())
+        mvc.perform(get("/actuator/health"))
+                .andExpect(status().isOk())
                 .andExpect(content().json("{\"status\":\"UP\"}", true));
     }
 

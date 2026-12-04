@@ -7,6 +7,7 @@ import lombok.Data;
 public class MemberDepartmentDTO {
     /** 主部门UUID，空串移除。 */
     private String departmentId;
+
     /** 当前分配版本，不可为空。 */
     private Integer revision;
 }

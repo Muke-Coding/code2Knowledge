@@ -1,4 +1,4 @@
-/** 系统设置共用编辑对话框；复用Ant Design的焦点圈定、Esc和遮罩行为，脏草稿关闭前明确确认。 */
+/** 平台共用编辑对话框；复用Ant Design的焦点圈定、Esc和遮罩行为，脏草稿关闭前明确确认。 */
 import { useRef } from 'react';
 import { Button, Modal } from 'antd';
 import type { ReactNode } from 'react';
@@ -6,6 +6,8 @@ import type { ReactNode } from 'react';
 interface SettingsDialogProps {
   /** 视觉标题，不得为空。 */
   title: string;
+  /** 独立的可访问名称；省略时跟随视觉标题。 */
+  ariaLabel?: string;
   /** 当前是否展示。 */
   open: boolean;
   /** 保存请求中禁止关闭，避免结果不确定。 */
@@ -27,7 +29,7 @@ interface SettingsDialogProps {
   /** 编辑表单及明确的保存和取消动作。 */
   children: ReactNode;
 }
-/** @param props 当前业务草稿与保存状态 @returns 统一的企业设置弹窗，不接管业务写入或权限 */
+/** @param props 当前业务草稿与保存状态 @returns 统一的企业业务弹窗，不接管业务写入或权限 */
 export default function SettingsDialog(props: SettingsDialogProps) {
   const { title, open, busy, width = 640, isDirty, onClose, children } = props;
   const [modal, context] = Modal.useModal();
@@ -35,9 +37,58 @@ export default function SettingsDialog(props: SettingsDialogProps) {
   /** @returns 写入中保持弹窗；脏草稿明确确认后关闭，不覆盖其他打开的确认框 */
   function close(): void {
     if (busy || confirming.current) return;
-    if (!isDirty?.()) { onClose(); return; }
+    if (!isDirty?.()) {
+      onClose();
+      return;
+    }
     confirming.current = true;
-    modal.confirm({ title: '放弃未保存的修改？', content: '关闭后，未保存的输入将丢失。', okText: '放弃', cancelText: '继续编辑', onOk: onClose, afterClose: () => { confirming.current = false; } });
+    modal.confirm({
+      title: '放弃未保存的修改？',
+      content: '关闭后，未保存的输入将丢失。',
+      okText: '放弃',
+      cancelText: '继续编辑',
+      onOk: onClose,
+      afterClose: () => {
+        confirming.current = false;
+      },
+    });
   }
-  return <>{context}<Modal className="settings-dialog" title={title} open={open} width={width} footer={props.onSave ? <><Button disabled={busy} onClick={close}>取消</Button><Button type="primary" loading={busy} disabled={props.saveDisabled ?? false} onClick={props.onSave}>{props.saveText ?? '保存'}</Button></> : null} afterOpenChange={(visible) => props.onOpened?.(visible)} onCancel={close} maskClosable={false} closable={!busy} keyboard={!busy} destroyOnHidden>{children}</Modal></>;
+  return (
+    <>
+      {context}
+      <Modal
+        centered
+        className="settings-dialog"
+        title={title}
+        aria-label={props.ariaLabel ?? title}
+        open={open}
+        width={width}
+        footer={
+          props.onSave ? (
+            <>
+              <Button disabled={busy} onClick={close}>
+                取消
+              </Button>
+              <Button
+                type="primary"
+                loading={busy}
+                disabled={props.saveDisabled ?? false}
+                onClick={props.onSave}
+              >
+                {props.saveText ?? '保存'}
+              </Button>
+            </>
+          ) : null
+        }
+        afterOpenChange={(visible) => props.onOpened?.(visible)}
+        onCancel={close}
+        maskClosable={false}
+        closable={!busy}
+        keyboard={!busy}
+        destroyOnHidden
+      >
+        {children}
+      </Modal>
+    </>
+  );
 }

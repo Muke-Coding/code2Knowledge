@@ -17,4 +17,22 @@
         SET title=EXCLUDED.title,group_key=EXCLUDED.group_key,group_title=EXCLUDED.group_title,
             sort_order=EXCLUDED.sort_order,visible=EXCLUDED.visible,revision=EXCLUDED.revision
     </insert>
+
+
+    <!-- 当前企业目录显示覆盖；目录白名单仍来自随制品分发的permission-catalog。 -->
+    <select id="listGroups" resultType="com.code2knowledge.authorization.domain.vo.MenuGroupSettingVO">
+        SELECT group_key AS "group",title,sort_order,visible,revision
+        FROM c2k_menu_group_setting
+        WHERE tenant_id=#{tenant}
+        ORDER BY sort_order,group_key
+    </select>
+
+    <!-- 目录配置按版本覆盖，不创建新目录，也不改变页面动作。 -->
+    <insert id="saveGroup">
+        INSERT INTO c2k_menu_group_setting(tenant_id,group_key,title,sort_order,visible,revision)
+        VALUES(#{tenant},#{row.group},#{row.title},#{row.sortOrder},#{row.visible},#{row.revision})
+        ON CONFLICT(tenant_id,group_key) DO UPDATE
+        SET title=EXCLUDED.title,sort_order=EXCLUDED.sort_order,visible=EXCLUDED.visible,revision=EXCLUDED.revision
+    </insert>
+
 </mapper>

@@ -7,8 +7,9 @@ import lombok.Setter;
 @Getter
 @Setter
 public class SetMemberRolesDTO {
-    /** 必须显式提交同企业自定义角色数组；空数组撤销全部附加角色。 */
+    /** 必须显式提交同企业内置或自定义角色数组；空数组撤销全部附加角色。 */
     private java.util.List<String> roleIds;
+
     /** 必须提交当前角色分配版本，防止并发覆盖。 */
     private Integer revision;
 }

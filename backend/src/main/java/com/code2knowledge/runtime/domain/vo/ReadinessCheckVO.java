@@ -7,6 +7,7 @@ import lombok.Value;
 public class ReadinessCheckVO {
     /** 固定NODE/GIT/SKILL/AGENT/CREDENTIAL/MATERIALS。 */
     String code;
+
     /** PASS/FAIL/NOT_CHECKED；不允许任意日志。 */
     String status;
 }

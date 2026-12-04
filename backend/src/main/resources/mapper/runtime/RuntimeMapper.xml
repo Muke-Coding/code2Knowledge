@@ -36,13 +36,13 @@
     <select id="lockCredential" resultType="com.code2knowledge.runtime.domain.entity.DeviceDO">
         SELECT d.id, d.tenant_id, d.owner_id, d.owner_version, d.name, d.os, d.arch, d.version, d.token_hash, d.revoked
         FROM c2k_device d
-        WHERE d.token_hash = #{hash} AND d.revoked = false AND d.expires_at > clock_timestamp()
+        WHERE d.token_hash = #{hash} AND d.revoked = false AND d.deleted = false AND d.expires_at > clock_timestamp()
         FOR UPDATE OF d
     </select>
 
     <!-- 心跳以数据库时钟记录，不信任本机时间或任意状态字段。 -->
     <update id="heartbeat">
-        UPDATE c2k_device SET last_seen = clock_timestamp() WHERE id = #{id} AND revoked = false
+        UPDATE c2k_device SET last_seen = clock_timestamp() WHERE id = #{id} AND revoked = false AND deleted = false
     </update>
 
     <!-- 所有者及企业在SQL中双重过滤；过期、禁用及认证版本失效优先显示撤销。 -->
@@ -54,7 +54,7 @@
                COALESCE(to_char(d.last_seen AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), '') AS last_seen
         FROM c2k_device d
         JOIN c2k_account a ON a.id = d.owner_id AND a.tenant_id = d.tenant_id
-        WHERE d.tenant_id = #{tenantId} AND d.owner_id = #{ownerId}
+        WHERE d.tenant_id = #{tenantId} AND d.owner_id = #{ownerId} AND d.deleted = false
         ORDER BY d.name, d.id
     </select>
 
@@ -62,13 +62,32 @@
     <select id="lockOwned" resultType="com.code2knowledge.runtime.domain.entity.DeviceDO">
         SELECT id, tenant_id, owner_id, owner_version, name, os, arch, version, token_hash, revoked
         FROM c2k_device
-        WHERE tenant_id = #{tenantId} AND owner_id = #{ownerId} AND id = #{id}
+        WHERE tenant_id = #{tenantId} AND owner_id = #{ownerId} AND id = #{id} AND deleted = false
         FOR UPDATE
     </select>
 
     <!-- 不可逆撤销，幂等重复调用不重复审计。 -->
     <update id="revoke">
-        UPDATE c2k_device SET revoked = true WHERE id = #{id} AND revoked = false
+        UPDATE c2k_device SET revoked = true WHERE id = #{id} AND revoked = false AND deleted = false
+    </update>
+
+    <!-- 幂等删除专用：包含已删除登记，但仍强制当前企业及所有者，不供认证/创建任务使用。 -->
+    <select id="lockOwnedRecord" resultType="com.code2knowledge.runtime.domain.entity.DeviceDO">
+        SELECT id, tenant_id, owner_id, owner_version, name, os, arch, version, token_hash, revoked
+        FROM c2k_device
+        WHERE tenant_id = #{tenantId}
+          AND owner_id = #{ownerId}
+          AND id = #{id}
+        FOR UPDATE
+    </select>
+
+    <!-- 保留历史外键，删除与撤销原子提交；行锁下重复请求不产生第二次变更。 -->
+    <update id="markDeleted">
+        UPDATE c2k_device
+        SET deleted = true,
+            revoked = true
+        WHERE id = #{id}
+          AND deleted = false
     </update>
 
     <!-- 先读取所有者标识，再由服务按统一顺序加账户锁；之后必须重新锁定验证原对象。 -->
@@ -82,6 +101,42 @@
     <select id="findCredential" resultType="com.code2knowledge.runtime.domain.entity.DeviceDO">
         SELECT d.id, d.tenant_id, d.owner_id, d.owner_version, d.name, d.os, d.arch, d.version, d.token_hash, d.revoked
         FROM c2k_device d
-        WHERE d.token_hash = #{hash} AND d.revoked = false AND d.expires_at > clock_timestamp()
+        WHERE d.token_hash = #{hash} AND d.revoked = false AND d.deleted = false AND d.expires_at > clock_timestamp()
+    </select>
+
+    <!-- 认证和设备行锁在服务内，覆盖有界探测事实，不保存任意设备文字。 -->
+    <update id="inventory">
+        UPDATE c2k_device
+        SET agent_inventory = #{agents}, agent_scanned_at = clock_timestamp()
+        WHERE id = #{id} AND revoked = false AND deleted = false
+    </update>
+
+    <!-- 只允许当前企业所有者读取未删除设备，最近扫描时间不等价当前在线。 -->
+    <select id="agentInventory" resultType="com.code2knowledge.runtime.domain.vo.AgentInventoryVO">
+        SELECT agent_inventory AS agents,
+               COALESCE(to_char(agent_scanned_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), '') AS scanned_at
+        FROM c2k_device
+        WHERE tenant_id = #{tenantId} AND owner_id = #{ownerId} AND id = #{id} AND deleted = false
+    </select>
+
+    <!-- 同事务创建设备后绑定配对；历史已失效码没有关联设备，绝不推断为成功。 -->
+    <update id="linkPairingDevice">
+        UPDATE c2k_pairing
+        SET device_id = #{deviceId}
+        WHERE id = #{id} AND consumed = true AND device_id IS NULL
+    </update>
+
+    <!-- 只有本人的本次兑换可确认；旧码被替换、到期、所有者版本变化或设备撤销不显示成功。 -->
+    <select id="pairingStatus" resultType="com.code2knowledge.runtime.domain.vo.PairingStatusVO">
+        SELECT CASE WHEN d.id IS NOT NULL AND d.revoked = false AND d.deleted = false
+                         AND d.expires_at > clock_timestamp() AND a.auth_version = p.owner_version THEN 'PAIRED'
+                    WHEN p.consumed = false AND p.expires_at > clock_timestamp() AND a.auth_version = p.owner_version THEN 'WAITING'
+                    ELSE 'EXPIRED' END AS state,
+               CASE WHEN d.id IS NOT NULL AND d.revoked = false AND d.deleted = false
+                         AND d.expires_at > clock_timestamp() AND a.auth_version = p.owner_version THEN d.id ELSE '' END AS device_id
+        FROM c2k_pairing p
+        JOIN c2k_account a ON a.id = p.owner_id
+        LEFT JOIN c2k_device d ON d.id = p.device_id
+        WHERE p.tenant_id = #{tenantId} AND p.owner_id = #{ownerId} AND p.id = #{id}
     </select>
 </mapper>

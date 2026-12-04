@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.code2knowledge.mcp.mapper.McpMapper">
+    <!-- 管理列表不包含工具正文或明文凭证。 -->
+    <select id="list" resultType="com.code2knowledge.mcp.domain.entity.McpEndpointDO">
+        SELECT *,tools::text AS tools FROM c2k_mcp_endpoint
+        WHERE tenant_id = #{tenant} AND deleted_at IS NULL ORDER BY created_at DESC,id LIMIT 20 OFFSET #{offset}
+    </select>
+
+    <!-- 管理入口必须同时约束企业与身份。 -->
+    <select id="one" resultType="com.code2knowledge.mcp.domain.entity.McpEndpointDO">
+        SELECT *,tools::text AS tools FROM c2k_mcp_endpoint WHERE tenant_id = #{tenant} AND id = #{id} AND deleted_at IS NULL
+    </select>
+
+    <!-- 令牌撤销和到期即时生效，不使用进程缓存。 -->
+    <select id="authenticate" resultType="com.code2knowledge.mcp.domain.entity.McpEndpointDO">
+        SELECT *,tools::text AS tools FROM c2k_mcp_endpoint
+        WHERE deleted_at IS NULL AND token_hash = #{hash} AND enabled AND expires_at &gt; now()
+    </select>
+
+    <!-- 只保存随机令牌摘要，90天后须显式轮换。 -->
+    <insert id="create">
+        INSERT INTO c2k_mcp_endpoint(id,tenant_id,name,token_hash,tools,expires_at)
+        VALUES(#{row.id},#{row.tenantId},#{row.name},#{row.tokenHash},CAST(#{row.tools} AS jsonb),now() + interval '90 days')
+    </insert>
+
+    <!-- 同企业复合外键限制消费范围。 -->
+    <insert id="scope">
+        INSERT INTO c2k_mcp_collection(tenant_id,endpoint_id,collection_id) VALUES(#{tenant},#{id},#{collection})
+    </insert>
+
+    <!-- 单次消费始终重新读取显式集合范围。 -->
+    <select id="collections" resultType="string">
+        SELECT collection_id FROM c2k_mcp_collection WHERE tenant_id = #{tenant} AND endpoint_id = #{id} ORDER BY collection_id
+    </select>
+
+    <!-- 控制版本防止旧页面轮换或撤销覆盖新凭证。 -->
+    <update id="change">
+        UPDATE c2k_mcp_endpoint SET token_hash = #{hash},enabled = #{enabled},revision = revision + 1,
+            expires_at = CASE WHEN #{enabled} THEN now() + interval '90 days' ELSE expires_at END
+        WHERE tenant_id = #{tenant} AND id = #{id} AND revision = #{revision} AND enabled AND deleted_at IS NULL
+    </update>
+
+    <!-- 乐观锁串行化删除与轮换；保留原摘要和范围供审计，墓碑同时关闭认证。 -->
+    <update id="delete">
+        UPDATE c2k_mcp_endpoint
+        SET deleted_at = now(), enabled = false, revision = revision + 1
+        WHERE tenant_id = #{tenant}
+          AND id = #{id}
+          AND revision = #{revision}
+          AND deleted_at IS NULL
+    </update>
+</mapper>

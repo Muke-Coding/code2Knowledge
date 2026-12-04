@@ -7,6 +7,7 @@ import lombok.Value;
 public class CsrfVO {
     /** 写请求须设置的HTTP头名称。 */
     String headerName;
+
     /** 绑定当前会话的CSRF值，不为空，不记录日志。 */
     String token;
 }

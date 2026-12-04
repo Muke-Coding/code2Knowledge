@@ -4,18 +4,29 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { diagnose } from './doctor.js';
 
-test('未配置平台时不联网，并准确报告 Node 范围', async () => {
-  assert.deepEqual(await diagnose(undefined, '22.16.0'), { nodeSupported: true, platform: 'not_checked' });
+await test('未配置平台时不联网，并准确报告 Node 范围', async () => {
+  assert.deepEqual(await diagnose(undefined, '22.16.0'), {
+    nodeSupported: true,
+    platform: 'not_checked',
+  });
   assert.equal((await diagnose(undefined, '20.0.0')).nodeSupported, false);
 });
-test('拒绝凭证、查询参数与非 HTTP 服务地址', async () => {
-  for (const url of ['http://user:pass@localhost', 'http://localhost/?key=fixture', 'file:///tmp/a', 'http://localhost/private']) {
+await test('拒绝凭证、查询参数与非 HTTP 服务地址', async () => {
+  for (const url of [
+    'http://user:pass@localhost',
+    'http://localhost/?key=fixture',
+    'file:///tmp/a',
+    'http://localhost/private',
+  ]) {
     await assert.rejects(diagnose(url));
   }
 });
-test('真实 HTTP 成功和非契约响应得到不同诊断', async () => {
+await test('真实 HTTP 成功和非契约响应得到不同诊断', async () => {
   let body = '{"status":"UP"}';
-  const server = createServer((_request, response) => { response.setHeader('Content-Type', 'application/json'); response.end(body); });
+  const server = createServer((_request, response) => {
+    response.setHeader('Content-Type', 'application/json');
+    response.end(body);
+  });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
@@ -25,6 +36,8 @@ test('真实 HTTP 成功和非契约响应得到不同诊断', async () => {
     body = '{"status":"UP","secret":"fixture"}';
     assert.equal((await diagnose(origin)).platform, 'unavailable');
   } finally {
-    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
   }
 });

@@ -1,0 +1,25 @@
+{
+  "minimumUiTests": 77,
+  "scopes": {
+    "runtime": {
+      "lines": 85,
+      "branches": 74,
+      "functions": 90
+    },
+    "contracts": {
+      "lines": 100,
+      "branches": 93,
+      "functions": 100
+    },
+    "backend": {
+      "lines": 87,
+      "branches": 65,
+      "functions": 90
+    },
+    "web": {
+      "lines": 83,
+      "branches": 72,
+      "functions": 73
+    }
+  }
+}

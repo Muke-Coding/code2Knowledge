@@ -5,10 +5,19 @@ import { preflight, failedManifest } from './preflight.js';
 async function main(): Promise<void> {
   try {
     if (process.argv.length !== 3 || !process.argv[2]) throw new Error('输入不合法');
-    const value: unknown = JSON.parse(readPrivate(process.argv[2])); if (!value || typeof value !== 'object') throw new Error('输入不合法');
+    const value: unknown = JSON.parse(readPrivate(process.argv[2]));
+    if (!value || typeof value !== 'object') throw new Error('输入不合法');
     const input = value as Record<string, unknown>;
-    if (typeof input.repository !== 'string' || typeof input.branch !== 'string' || typeof input.directory !== 'string') throw new Error('输入不合法');
+    if (
+      typeof input.repository !== 'string' ||
+      typeof input.locator !== 'string' ||
+      typeof input.branch !== 'string' ||
+      typeof input.directory !== 'string'
+    )
+      throw new Error('输入不合法');
     console.log(JSON.stringify(await preflight(input.repository, input.branch, input.directory)));
-  } catch { console.log(JSON.stringify(failedManifest())); }
+  } catch {
+    console.log(JSON.stringify(failedManifest()));
+  }
 }
 await main();

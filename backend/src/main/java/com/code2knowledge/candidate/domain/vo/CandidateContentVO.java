@@ -7,8 +7,10 @@ import lombok.Value;
 public class CandidateContentVO {
     /** 资产相对路径，必须在不可变清单中。 */
     String path;
+
     /** 原始UTF8字节摘要。 */
     String sha256;
+
     /** 最大512KiB原文，不作为HTML执行。 */
     String content;
 }

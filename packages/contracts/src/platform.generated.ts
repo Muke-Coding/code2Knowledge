@@ -12,9 +12,9 @@ export interface Session {
   /** 受保护基础身份，不用于判断当前管理动作；自定义角色动作见permissions。 */
   role: "ADMIN" | "MEMBER";
   /** 当前动作集合，只为界面提示；服务端逐请求重查。 */
-  permissions: string[];
+  permissions: (string)[];
   /** 当前动作授权的页面目录；空数组表示无可用功能。 */
-  navigation: Navigation[];
+  navigation: (Navigation)[];
 }
 /** 企业成员管理视图，禁止返回密码摘要。 */
 export interface Member {
@@ -127,14 +127,14 @@ export interface Role {
   /** 并发编辑版本，非负。 */
   revision: number;
   /** 显式动作数组，可为空。 */
-  permissions: string[];
+  permissions: (string)[];
 }
 /** 成员附加角色分配，基础身份不受此入口修改。 */
 export interface MemberRoles {
   /** 并发分配版本，非负。 */
   revision: number;
-  /** 同企业自定义角色数组，空表示无附加角色。 */
-  roleIds: string[];
+  /** 同企业内置或自定义角色数组，空表示无附加角色。 */
+  roleIds: (string)[];
 }
 /** 来源公开元数据，不含正文；canAnalyze只代表当前资格，不证明远端或文件可访问。 */
 export interface Source {
@@ -158,7 +158,7 @@ export interface Source {
 /** 服务端授权过滤后分页，每页20项。 */
 export interface SourcePage {
   /** 当前页可见来源。 */
-  items: Source[];
+  items: (Source)[];
   /** 页码，从1开始。 */
   page: number;
   /** 仅当前主体可见数量，非负。 */
@@ -228,13 +228,13 @@ export interface Task {
 /** 本人任务分页，不含隐藏数量。 */
 export interface TaskPage {
   /** 当前页任务。 */
-  items: Task[];
+  items: (Task)[];
   /** 从1开始页码。 */
   page: number;
   /** 当前成员任务数量。 */
   total: number;
 }
-/** 设备当前领取租约，不进入浏览器或日志。 */
+/** 设备预检协议2租约，供设备核对平台来源定位。 */
 export interface TaskLease {
   /** 是否领取到任务；false时其余文本为空、fence和sourceRevision为0。 */
   available: boolean;
@@ -246,12 +246,14 @@ export interface TaskLease {
   leaseId: string;
   /** 尝试序号，旧尝试不能提交。 */
   fence: number;
-  /** 本机必须显式绑定的来源UUID。 */
+  /** 平台授权来源UUID。 */
   sourceId: string;
-  /** 本机来源绑定必须匹配的配置版本。 */
+  /** 创建任务时的来源配置版本快照。 */
   sourceRevision: number;
-  /** 只解析该本地分支，不联网、不切换工作区。 */
+  /** 设备自动拉取指定分支的最新提交。 */
   branch: string;
+  /** 当前已授权来源的无凭证Git地址，无任务为空串；设备使用本机Git权限自动拉取。 */
+  locator: string;
 }
 /** 服务端租约确认，false必须终止。 */
 export interface TaskAck {
@@ -273,7 +275,7 @@ export interface PreflightManifest {
   /** 隔离归档字节。 */
   archiveBytes: number;
   /** 固定失败码，不传日志。 */
-  failureCode: "" | "BINDING_REQUIRED" | "SOURCE_CHANGED" | "PREFLIGHT_FAILED";
+  failureCode: "" | "BINDING_REQUIRED" | "SOURCE_CHANGED" | "SOURCE_FETCH_FAILED" | "SOURCE_FETCH_TIMEOUT" | "SOURCE_FETCH_DNS" | "SOURCE_FETCH_NETWORK" | "SOURCE_FETCH_AUTH" | "SOURCE_FETCH_BRANCH" | "SOURCE_FETCH_TLS" | "SOURCE_FETCH_NOT_FOUND" | "SOURCE_FETCH_TOOL" | "PREFLIGHT_FAILED" | "MATERIALS_FAILED" | "MATERIALS_LIMIT" | "MATERIALS_UNSAFE" | "MODEL_FAILED" | "MODEL_OUTPUT_LIMIT" | "EXECUTION_LOG_LIMIT" | "EXECUTION_LOG_FAILED" | "ASSET_VALIDATION_FAILED" | "UPLOAD_FAILED" | "CLI_UNAVAILABLE" | "ANALYSIS_TIMEOUT";
 }
 /** 导入者私有的不可变候选版本，不代表审核或发布。 */
 export interface Candidate {
@@ -288,10 +290,10 @@ export interface Candidate {
   /** 明确为外部产物导入。 */
   mode: "IMPORTED" | "EXECUTED";
 }
-/** 仅包含当前仍有全部来源授权的本人候选分页。 */
+/** 当前来源授权的本人候选分页；全资源动作可读本企业全部历史候选。 */
 export interface CandidatePage {
   /** 本页可读候选，最多20项。 */
-  items: Candidate[];
+  items: (CandidateSummary)[];
   /** 从1开始的当前页。 */
   page: number;
   /** 当前可见总数。 */
@@ -321,7 +323,7 @@ export interface CandidateReport {
   /** 资产契约版本。 */
   contractVersion: "2.0";
   /** 包内资产摘要，最大128项。 */
-  assets: CandidateAsset[];
+  assets: (CandidateAsset)[];
 }
 /** 多来源逆向固定材料引用，不含本机绝对路径或凭证。 */
 export interface AnalysisSource {
@@ -335,8 +337,12 @@ export interface AnalysisSource {
   kind: "REPOSITORY" | "DOCUMENT";
   /** 代码分支；资料为空 */
   branch: string;
-  /** 资料根内相对定位；代码为空 */
+  /** 资料根内相对定位；代码为空；设备目录选择为空串表示整个所选目录。 */
   locator: string;
+  /** 资料来源的设备目录选择UUID；代码和旧资料为空串。 */
+  directorySelectionId: string;
+  /** 仓库内精确路径或目录；空数组全仓库，草稿null沿用默认。 */
+  paths: (string)[];
 }
 /** 本人多来源逆向任务，成功仅表示候选接收。 */
 export interface AnalysisTask {
@@ -387,14 +393,16 @@ export interface AnalysisTask {
   /** 显式资料选择 */
   documentsChoice: "INCLUDE" | "NONE" | "";
   /** 全部固定来源快照 */
-  sources: AnalysisSource[];
+  sources: (AnalysisSource)[];
   /** 本次尝试成功提交的私有候选；未提交为空 */
   candidateId: string;
+  /** 本次选定执行CLI；草稿未选择为null，空领取为空字符串，历史未指定任务为legacy，仅沿用设备原配置 */
+  agentId: "claude" | "codex" | "opencode" | "legacy";
 }
 /** 本人逆向任务分页 */
 export interface AnalysisPage {
   /** 当前页任务。 */
-  items: AnalysisTask[];
+  items: (AnalysisTask)[];
   /** 从1开始页码。 */
   page: number;
   /** 当前成员任务数量。 */
@@ -412,11 +420,11 @@ export interface AnalysisLease {
   leaseId: string;
   /** 尝试序号，旧尝试不能提交。 */
   fence: number;
-  /** 本机必须显式绑定的来源UUID。 */
+  /** 平台授权来源UUID。 */
   sourceId: string;
-  /** 本机来源绑定必须匹配的配置版本。 */
+  /** 创建任务时的来源配置版本快照。 */
   sourceRevision: number;
-  /** 只解析该本地分支，不联网、不切换工作区。 */
+  /** 设备使用本机Git权限自动拉取该分支最新提交。 */
   branch: string;
   /** 产品稳定slug */
   product: string;
@@ -427,7 +435,9 @@ export interface AnalysisLease {
   /** 显式资料选择 */
   documentsChoice: "INCLUDE" | "NONE" | "";
   /** 全部固定来源快照 */
-  sources: AnalysisSource[];
+  sources: (AnalysisSource)[];
+  /** 本次选定执行CLI；草稿未选择为null，空领取为空字符串，历史未指定任务为legacy，仅沿用设备原配置 */
+  agentId: "" | "claude" | "codex" | "opencode" | "legacy";
 }
 /** 当前主体可见的不可变候选审核快照。 */
 export interface Review {
@@ -457,11 +467,13 @@ export interface Review {
   submitterName: string;
   /** 审核人当前显示名称，不作为身份依据。 */
   reviewerName: string;
+  /** 固定任务或已校验材料的业务显示名称，不作为授权标识。 */
+  name: string;
 }
 /** 审核权限过滤分页。 */
 export interface ReviewPage {
   /** 本人提交/受派且来源有效的审核。 */
-  items: Review[];
+  items: (Review)[];
   /** 起始1页码。 */
   page: number;
   /** 当前可见数量。 */
@@ -497,6 +509,8 @@ export interface Navigation {
   permission: string;
   /** 仅导航显示，不撤销动作或路由资格。 */
   visible: boolean;
+  /** 目录在侧栏中的升序位置。 */
+  groupOrder: number;
 }
 /** 设备自报的脱敏本机检查项；不是平台信任证明或模型质量结论。 */
 export interface ReadinessCheck {
@@ -514,9 +528,11 @@ export interface Readiness {
   /** 平台UTC有效期。 */
   expiresAt: string;
   /** 仅本次当前授权来源，不含本机路径。 */
-  sources: AnalysisSource[];
+  sources: (AnalysisSource)[];
   /** 固定六类检查，无原始日志。 */
-  checks: ReadinessCheck[];
+  checks: (ReadinessCheck)[];
+  /** 本次选定执行CLI；草稿未选择为null，空领取为空字符串，历史未指定任务为legacy，仅沿用设备原配置 */
+  agentId: "" | "claude" | "codex" | "opencode" | "legacy";
 }
 /** Department企业管理公开契约，不含凭证。 */
 export interface Department {
@@ -594,7 +610,7 @@ export interface Profile {
   /** 主部门名称，未分配为空串 */
   departmentName: string;
   /** 当前基础和显式角色名称 */
-  roles: string[];
+  roles: (string)[];
   /** 显示资料乐观版本 */
   revision: number;
 }
@@ -604,4 +620,371 @@ export interface MemberDirectory {
   memberId: string;
   /** 主部门UUID；未分配为空串。 */
   departmentId: string;
+}
+/** 导入者私有的不可变候选版本，不代表审核或发布。 */
+export interface CandidateSummary {
+  /** 候选UUID。 */
+  id: string;
+  /** 规范资产清单SHA256。 */
+  digest: string;
+  /** 原ZIP字节数。 */
+  archiveBytes: number;
+  /** 服务端接收时间。 */
+  createdAt: string;
+  /** IMPORTED为既有包导入，EXECUTED为受控任务回传；接入方式不决定审核或发布状态。 */
+  mode: "IMPORTED" | "EXECUTED";
+  /** 成果业务名称；平台执行取任务名称，导入取校验元数据或明确回退名。 */
+  name: string;
+  /** 固定业务产品名称，多个使用顿号连接；原包未声明为空。 */
+  product: string;
+  /** 固定业务域名称；原包未声明为空。 */
+  domain: string;
+  /** 平台任务固定业务范围；导入未声明为空，不推测正文。 */
+  scope: string;
+  /** 最近送审状态：UNSUBMITTED/PENDING/CONFIRMED/REJECTED，不代表发布。 */
+  reviewState: string;
+  /** 最近审核UUID；从未送审为空，审核读取仍独立校验。 */
+  reviewId: string;
+  /** 平台任务UUID，导入为空；任务读取须独立鉴权。 */
+  taskId: string;
+}
+/** 草稿中的来源引用；仅执行时验证当前授权和配置版本。 */
+export interface WorkorderSource {
+  /** 来源UUID，未填写为null。 */
+  sourceId: string | null;
+  /** 选择时配置版本，未填写为null。 */
+  revision: number | null;
+  /** 材料稳定别名，未填写为null。 */
+  alias: string | null;
+  /** 仓库内精确路径或目录；空数组全仓库，草稿null沿用默认。 */
+  paths: (string)[] | null;
+  /** 本次代码分支，null或空串沿用来源默认。 */
+  branch: string | null;
+  /** 资料来源的设备目录选择UUID；代码未选择为null。 */
+  directorySelectionId?: string | null;
+}
+/** 可未完成的类型化草稿；不携带模型或本机路径。 */
+export interface WorkorderDefinition {
+  /** 工单名称，未填写为null。 */
+  name: string | null;
+  /** 产品稳定标识，未填写为null。 */
+  product: string | null;
+  /** 业务域稳定标识，未填写为null。 */
+  domain: string | null;
+  /** 业务目标与范围，未填写为null。 */
+  scope: string | null;
+  /** INCLUDE或NONE，未选择为null。 */
+  documentsChoice: string | null;
+  /** 本人设备UUID，未选择为null。 */
+  deviceId: string | null;
+  /** 服务端保留字段，保存草稿始终为null。 */
+  requestId: string | null;
+  /** 显式来源引用，未选择为null。 */
+  sources: (WorkorderSource)[] | null;
+  /** 本次选定执行CLI；草稿未选择为null，空领取为空字符串，历史未指定任务为legacy，仅沿用设备原配置 */
+  agentId: "claude" | "codex" | "opencode" | null | null;
+}
+/** 本人持久化工单；执行引用不赋予内容读取权。 */
+export interface Workorder {
+  /** 工单稳定UUID。 */
+  id: string;
+  /** 控制版本，从0递增。 */
+  revision: number;
+  /** 类型化草稿，可未完成。 */
+  definition: WorkorderDefinition;
+  /** 最近关联任务，无则空字符串。 */
+  currentTaskId: string;
+  /** 历史任务UUID列表。 */
+  executionIds: (string)[];
+  /** 当前任务发布状态；READY表示工单已完成，集合停止发布或回滚不重新打开工单。 */
+  publicationState: "NONE" | "QUEUED" | "BUILDING" | "READY" | "FAILED";
+  /** 创建UTC时间。 */
+  createdAt: string;
+  /** 更新UTC时间。 */
+  updatedAt: string;
+}
+/** 本人工单20条分页。 */
+export interface WorkorderPage {
+  /** 本页工单。 */
+  items: (Workorder)[];
+  /** 起始1页码。 */
+  page: number;
+  /** 隔离后总数。 */
+  total: number;
+}
+/** 可见集合元数据；不代表内容权限。 */
+export interface KnowledgeCollection {
+  /** 集合UUID。 */
+  id: string;
+  /** 业务集合名称。 */
+  name: string;
+  /** 当前激活版本，无则空串。 */
+  activeReleaseId: string;
+  /** 集合控制版本。 */
+  revision: number;
+}
+/** 授权集合20条分页。 */
+export interface KnowledgePage {
+  /** 本页集合元数据。 */
+  items: (KnowledgeCollection)[];
+  /** 起始1页码。 */
+  page: number;
+  /** 过滤后总数。 */
+  total: number;
+}
+/** 不可变发布内容的构建状态，不含内部租约。 */
+export interface KnowledgeRelease {
+  /** 发布UUID。 */
+  id: string;
+  /** 集合UUID。 */
+  collectionId: string;
+  /** 候选UUID，仅作追溯不赋予访问权。 */
+  candidateId: string;
+  /** 审核UUID，不赋予访问权。 */
+  reviewId: string;
+  /** 不可变候选指纹。 */
+  digest: string;
+  /** 构建状态：QUEUED、BUILDING、READY或FAILED。 */
+  state: string;
+  /** 安全构建说明。 */
+  message: string;
+  /** 创建UTC时间。 */
+  createdAt: string;
+}
+/** 独立授权激活版本的业务条目；证据不在响应内。 */
+export interface KnowledgeEntry {
+  /** 固定版本UUID。 */
+  releaseId: string;
+  /** 版本内条目键。 */
+  entryKey: string;
+  /** 原始知识ID。 */
+  knowledgeId: string;
+  /** 已识别业务/图/映射类别。 */
+  kind: string;
+  /** 业务标题。 */
+  title: string;
+  /** 包内来源定位。 */
+  assetPath: string;
+  /** 证据剥离后的结构化JSON。 */
+  body: string;
+  /** 稳定知识包UUID，历史未归属为空。 */
+  packageId?: string;
+  /** 条目原始包版本UUID，区别于集合完整快照。 */
+  originReleaseId?: string;
+  /** 跨库检索集合UUID，局部查询为空。 */
+  collectionId?: string;
+  /** 跨库检索集合名称，局部查询为空。 */
+  collectionName?: string;
+}
+/** 独立知识授权主体摘要。 */
+export interface KnowledgeSubject {
+  /** 主体UUID。 */
+  id: string;
+  /** 当前显示名称。 */
+  name: string;
+}
+/** 当前独立知识资源授权。 */
+export interface KnowledgeGrant {
+  /** 主体类别。 */
+  subjectKind: string;
+  /** 主体UUID。 */
+  subjectId: string;
+  /** 当前名称。 */
+  subjectName: string;
+  /** 知识或证据能力。 */
+  capability: string;
+  /** 部门是否包含下级。 */
+  includeChildren: boolean;
+}
+/** 独立MCP接入元数据，不包含凭证摘要。 */
+export interface McpEndpoint {
+  /** 消费身份UUID。 */
+  id: string;
+  /** 接入名称。 */
+  name: string;
+  /** 显式集合范围。 */
+  collectionIds: (string)[];
+  /** 只读工具白名单。 */
+  tools: (string)[];
+  /** 当前是否启用。 */
+  enabled: boolean;
+  /** 控制版本。 */
+  revision: number;
+  /** 到期时间。 */
+  expiresAt: string;
+}
+/** 创建或轮换一次性凭证，禁止缓存。 */
+export interface McpCredential {
+  /** 消费身份UUID。 */
+  id: string;
+  /** 仅一次返回的高熵凭证。 */
+  token: string;
+  /** 当前控制版本。 */
+  revision: number;
+}
+/** 来源元数据批次结果，不含正文。 */
+export interface SourceImport {
+  /** 新建数量，条。 */
+  createdCount: number;
+  /** 复用数量，条。 */
+  reusedCount: number;
+  /** 输入顺序来源UUID，最多500项。 */
+  sourceIds: (string)[];
+}
+/** 当前尝试的规范化Agent日志片段；历史原始输出只读保留，服务按管道和接收顺序存储。 */
+export interface ExecutionEvent {
+  /** 数据库接收顺序字符串，避免长整数精度损失。 */
+  id: string;
+  /** 不可变尝试UUID。 */
+  attemptId: string;
+  /** 服务端接收UTC时间。 */
+  createdAt: string;
+  /** 本次尝试单调递增的片段序号，用于幂等和增量恢复。 */
+  sequence: number;
+  /** stdout为Agent语义事件，stderr可承载历史诊断输出，runtime为固定设备操作；新设备原始诊断仅留本机。 */
+  stream: "stdout" | "stderr" | "runtime";
+  /** 1至4096日志字节的标准Base64，保留跨片UTF8；按游标分页读取，无任务累计额度。 */
+  data: string;
+}
+/** 固定CLI发现事实，不表示账号或任务就绪。 */
+export interface AgentProbe {
+  /** 固定CLI标识。 */
+  id: "claude" | "codex" | "opencode" | "codebuddy";
+  /** 版本探测成功、未发现或不可用。 */
+  state: "FOUND" | "NOT_FOUND" | "UNAVAILABLE";
+  /** 安全数字版本；未成功为空。 */
+  version: string;
+}
+/** 本人设备最后一次CLI探测快照。 */
+export interface AgentInventory {
+  /** 经严格校验的固定CLI数组JSON；未扫描为空数组。 */
+  agents: string;
+  /** 服务端扫描时间；未扫描为空。 */
+  scannedAt: string;
+}
+/** 设备目录选择请求；平台不接收绝对路径，仅接收完成事实。 */
+export interface DirectorySelection {
+  /** 选择请求UUID。 */
+  id: string;
+  /** 所有者设备UUID。 */
+  deviceId: string;
+  /** 平台资料来源UUID。 */
+  sourceId: string;
+  /** 创建时来源配置版本。 */
+  sourceRevision: number;
+  /** 等待、领取、完成、取消、失败或过期。 */
+  state: "PENDING" | "CLAIMED" | "COMPLETED" | "CANCELLED" | "FAILED" | "EXPIRED";
+  /** 所选目录内登记文件数；未完成为0。 */
+  fileCount: number;
+  /** 固定安全说明，不含本机路径。 */
+  message: string;
+  /** 请求UTC到期时间。 */
+  expiresAt: string;
+  /** 创建UTC时间。 */
+  createdAt: string;
+  /** 完成UTC时间；未完成为空串。 */
+  completedAt: string;
+}
+/** 设备领取的目录选择请求，不包含绝对路径。 */
+export interface DirectorySelectionLease {
+  /** 是否有待选择请求。 */
+  available: boolean;
+  /** 请求UUID。 */
+  id: string;
+  /** 平台资料来源UUID。 */
+  sourceId: string;
+  /** 来源配置版本。 */
+  sourceRevision: number;
+  /** 来源显示名称。 */
+  sourceName: string;
+  /** 请求UTC到期时间。 */
+  expiresAt: string;
+}
+/** 本人单次配对的兑换确认，不含凭证。 */
+export interface PairingStatus {
+  /** 等待、已兑换、失效。 */
+  state: "WAITING" | "PAIRED" | "EXPIRED";
+  /** 本次兑换设备UUID，未兑换或失效为空。 */
+  deviceId: string;
+}
+/** 固定菜单目录的企业显示配置，不含页面权限或任意路由。 */
+export interface MenuGroupSetting {
+  /** 固定目录标识。 */
+  group: string;
+  /** 目录显示名称。 */
+  title: string;
+  /** 目录升序位置。 */
+  sortOrder: number;
+  /** 目录是否显示；隐藏不撤销页面动作或路由资格。 */
+  visible: boolean;
+  /** 当前乐观版本。 */
+  revision: number;
+}
+/** 发布快照内的知识文件定位，不开放候选。 */
+export interface KnowledgeFile {
+  /** 完整发布快照UUID。 */
+  releaseId: string;
+  /** 集合内稳定知识包UUID。 */
+  packageId: string;
+  /** 包显示名称。 */
+  packageName: string;
+  /** 包内相对路径。 */
+  path: string;
+}
+/** 剥离证据的已发布文件知识投影。 */
+export interface KnowledgeFileContent {
+  /** 固定完整快照UUID。 */
+  releaseId: string;
+  /** 稳定包UUID。 */
+  packageId: string;
+  /** 包内相对路径。 */
+  path: string;
+  /** 剥离证据后的UTF8知识正文，不等同原始字节。 */
+  content: string;
+}
+/** 平台模型设置白名单，密钥仅写。 */
+export interface EmbeddingSettings {
+  /** 设置CAS版本，非负。 */
+  revision: number;
+  /** 是否启用平台语义检索。 */
+  enabled: boolean;
+  /** 固定适配器标识。 */
+  provider: string;
+  /** 完整嵌入端点。 */
+  endpoint: string;
+  /** 精确模型名称。 */
+  model: string;
+  /** 固定向量维度。 */
+  dimensions: number;
+  /** 是否发送专用认证。 */
+  authenticationRequired: boolean;
+  /** 是否明确授权公网模型接收业务知识。 */
+  externalAuthorized: boolean;
+  /** 是否发送可选维度参数。 */
+  sendDimensions: boolean;
+  /** 仅标记是否保存密钥，绝不返回值。 */
+  secretConfigured: boolean;
+  /** 最近一次是否验证通过；读取时仅对已保存且模型身份匹配的配置为true，不代表持续在线。 */
+  tested?: boolean;
+  /** 本次实测维度，未测为0。 */
+  testedDimensions?: number;
+  /** 模型来源，builtin仅使用部署白名单；旧响应缺省custom。 */
+  source?: "builtin" | "custom";
+  /** 内置模型稳定ID，其他模型为空。 */
+  builtinModelId?: string;
+}
+/** 系统内置嵌入模型；状态来自部署推理服务，不包含地址或目录。 */
+export interface BuiltinEmbeddingModel {
+  /** 稳定模型白名单ID。 */
+  id: string;
+  /** 界面展示名称。 */
+  name: string;
+  /** 固定输出维度。 */
+  dimensions: number;
+  /** 部署服务确认权重已安装且维度匹配。 */
+  installed: boolean;
+  /** 已加载到推理服务内存，不代表语义质量验收。 */
+  loaded: boolean;
+  /** 安装或服务连接状态。 */
+  status: string;
 }

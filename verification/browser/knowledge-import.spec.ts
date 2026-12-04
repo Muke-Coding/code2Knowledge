@@ -1,0 +1,325 @@
+/** 知识导入和浏览器导航的组件验收；API为合成数据，真实鉴权及ZIP校验由CandidateIT独立验证。 */
+import { expect, test, type Page } from '@playwright/test';
+/** 无客户信息的Skill契约来源摘要，完整结构仍经生产响应解析器验证。 */
+const report = {
+  version: '1',
+  digest: 'a'.repeat(64),
+  mode: 'IMPORTED',
+  skillVersion: '1.0.2',
+  contractVersion: '2.0',
+  assets: [
+    {
+      path: 'domains/capabilities.yaml',
+      bytes: 100,
+      sha256: 'b'.repeat(64),
+      meta: {
+        sources: [
+          {
+            kind: 'code',
+            repository: 'fixture-core',
+            commit: 'a'.repeat(40),
+            worktree_status: 'clean',
+          },
+        ],
+      },
+    },
+  ],
+};
+/** 合成已授权来源；未启用或失去分析资格的来源不能在下拉框中选择。 */
+const source = {
+  id: '11111111-1111-4111-8111-111111111111',
+  name: '合成仓库',
+  kind: 'REPOSITORY',
+  locator: 'https://example.invalid/repo.git',
+  branch: 'main',
+  enabled: true,
+  revision: 3,
+  canAnalyze: true,
+};
+/** @param page 独立浏览器页面 @param permissions 当前合成权限动作 @param initial 当前知识URL，默认外层列表 @returns 以实际路由和主题挂载知识页，不依赖本机用户 */
+async function mount(
+  page: Page,
+  permissions = ['candidate.import', 'source.analyze', 'knowledge.mcp.manage', 'knowledge.publish'],
+  initial = '/knowledge',
+): Promise<void> {
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/v1/auth/session')
+      return route.fulfill({ status: 401, json: { code: 'UNAUTHENTICATED', message: '合成测试' } });
+    if (path === '/api/v1/auth/csrf')
+      return route.fulfill({ json: { headerName: 'X-CSRF-TOKEN', token: 'synthetic-only' } });
+    if (path === '/api/v1/knowledge')
+      return route.fulfill({
+        json: {
+          items: [{ id: 'collection-test', name: '合成知识库', activeReleaseId: '', revision: 0 }],
+          page: 1,
+          total: 1,
+        },
+      });
+    if (path === '/api/v1/knowledge/collection-test')
+      return route.fulfill({
+        json: { id: 'collection-test', name: '合成知识库', activeReleaseId: '', revision: 0 },
+      });
+    if (path === '/api/v1/knowledge/collection-test/releases') return route.fulfill({ json: [] });
+    if (path === '/api/v1/sources')
+      return route.fulfill({ json: { items: [source], page: 1, total: 1 } });
+    if (path === '/api/v1/candidates/import/inspect') return route.fulfill({ json: report });
+    if (path === '/api/v1/candidates/import')
+      return route.fulfill({
+        status: 201,
+        json: {
+          id: source.id,
+          digest: 'a'.repeat(64),
+          archiveBytes: 120,
+          createdAt: '2026-12-01T00:00:00Z',
+          mode: 'IMPORTED',
+        },
+      });
+    return route.fulfill({
+      status: 404,
+      json: { code: 'NOT_FOUND', message: '合成测试未提供该资源' },
+    });
+  });
+  await page.goto('/diagnostics');
+  await page.evaluate(
+    async ({ permissions, initial }) => {
+      const path = '/src/KnowledgePage.tsx';
+      const code = await (await fetch(path)).text();
+      const reactPath = code.match(/"([^"]*\/react\.js\?[^"]*)"/)?.[1];
+      const routerPath = code.match(/"([^"]*\/react-router-dom\.js\?[^"]*)"/)?.[1];
+      if (!reactPath || !routerPath) throw new Error('Vite组件依赖不可用');
+      const React = (await import(reactPath)).default;
+      const domPath = `/node_modules/.vite/deps/react-dom_client.js${new URL(reactPath, location.origin).search}`;
+      const ReactDOM = (await import(domPath)).default;
+      const { BrowserRouter } = await import(routerPath);
+      const appearancePath = '/src/AppearanceProvider.tsx';
+      const AppearanceProvider = (await import(appearancePath)).default;
+      const KnowledgePage = (await import(path)).default;
+      document.getElementById('root')?.remove();
+      history.replaceState(null, '', initial);
+      const root = document.createElement('main');
+      root.style.cssText = 'padding:16px;min-width:0';
+      document.body.append(root);
+      ReactDOM.createRoot(root).render(
+        React.createElement(
+          AppearanceProvider,
+          null,
+          React.createElement(
+            BrowserRouter,
+            null,
+            React.createElement(KnowledgePage, { session: { id: sourceId(), permissions } }),
+          ),
+        ),
+      );
+      /** @returns 无需身份校验的合成组件主体标识，不传输真实会话 */
+      function sourceId(): string {
+        return '11111111-1111-4111-8111-111111111111';
+      }
+    },
+    { permissions, initial },
+  );
+  await expect(page.getByRole('button', { name: '刷新知识', exact: true })).toBeVisible();
+}
+
+// 原生路由历史负责详情退出，MCP仅在外层出现；权限变化不能通过隐藏菜单以外方式泄露动作。
+test('知识库详情不重复MCP入口，浏览器返回恢复列表', async ({ page }) => {
+  await mount(page);
+  await expect(page.getByRole('button', { name: 'MCP 接入', exact: true })).toHaveCount(1);
+  await page.getByRole('button', { name: '打开', exact: true }).click();
+  await expect(page).toHaveURL(/collection=collection-test/);
+  await expect(page.getByRole('button', { name: 'MCP 接入', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /返回/ })).toHaveCount(0);
+  await page.goBack();
+  await expect(page.getByRole('button', { name: '导入知识库', exact: true })).toBeVisible();
+});
+
+// 无导入权限时，即使可读知识集合，也不展示写入入口。
+test('缺少导入动作不展示导入入口', async ({ page }) => {
+  await mount(page, ['knowledge.read']);
+  await expect(page.getByRole('button', { name: '导入知识库', exact: true })).toHaveCount(0);
+});
+
+for (const width of [380, 900, 1440]) {
+  // 上传、关联与提交覆盖三个实际窗口；不将mock成功当服务端授权证明。
+  test(`Skill导入关联来源与${width}px布局`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 380 ? 620 : 945 });
+    await mount(page);
+    await page.getByRole('button', { name: '导入知识库', exact: true }).click();
+    await expect(page.getByRole('button', { name: '导入候选', exact: true })).toBeDisabled();
+    await page.locator('input[type=file]').setInputFiles({
+      name: 'skill-knowledge.zip',
+      mimeType: 'application/zip',
+      buffer: Buffer.from('synthetic ZIP transport; backend tests use real ZIP'),
+    });
+    await expect(page.getByText('fixture-core', { exact: true })).toBeVisible();
+    const select = page.getByRole('combobox', { name: '关联来源 fixture-core' });
+    await select.click();
+    await expect(page.getByRole('option', { name: '合成仓库', exact: true })).toBeAttached();
+    await page.locator('.ant-select-item-option').filter({ hasText: '合成仓库' }).click();
+    await expect(page.getByRole('button', { name: '导入候选', exact: true })).toBeEnabled();
+    await page.locator('.ant-modal-title').click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await page.screenshot({ path: `test-results/knowledge-import-${width}.png`, fullPage: true });
+    await page.getByRole('button', { name: '导入候选', exact: true }).click();
+    await expect(page.getByText('导入成功，待提交审核', { exact: true })).toBeVisible();
+  });
+}
+
+// 混合来源分页的第一页不含资料时，仍提供可触发的下一页入口。
+test('资料来源不在第一页仍可选择，导入失败保留映射重试', async ({ page }) => {
+  await mount(page);
+  await page.route('**/api/v1/candidates/import/inspect', (route) =>
+    route.fulfill({
+      json: {
+        ...report,
+        assets: [
+          {
+            ...report.assets[0],
+            meta: {
+              sources: [
+                {
+                  kind: 'document',
+                  document_id: 'specification',
+                  sha256: 'b'.repeat(64),
+                  path: 'requirements.md',
+                },
+              ],
+            },
+          },
+        ],
+      },
+    }),
+  );
+  await page.route('**/api/v1/sources?**', (route) =>
+    route.fulfill({
+      json: {
+        items:
+          new URL(route.request().url()).searchParams.get('page') === '1'
+            ? [source]
+            : [
+                {
+                  ...source,
+                  id: '22222222-2222-4222-8222-222222222222',
+                  name: '合成资料',
+                  kind: 'DOCUMENT',
+                  branch: '',
+                  locator: '',
+                },
+              ],
+        page: 1,
+        total: 21,
+      },
+    }),
+  );
+  await page.getByRole('button', { name: '导入知识库', exact: true }).click();
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'skill.zip',
+    mimeType: 'application/zip',
+    buffer: Buffer.from('synthetic'),
+  });
+  const select = page.getByRole('combobox', { name: '关联来源 specification' });
+  await select.click();
+  await page.getByRole('button', { name: '加载更多来源', exact: true }).click();
+  await expect(page.getByRole('option', { name: '合成资料', exact: true })).toBeAttached();
+  await page.locator('.ant-select-item-option').filter({ hasText: '合成资料' }).click();
+  await page.locator('.ant-modal-title').click();
+  await page.route('**/api/v1/candidates/import', (route) =>
+    route.fulfill({
+      status: 422,
+      json: { code: 'BUNDLE_INVALID', message: '知识包不符合契约，请重新导出' },
+    }),
+  );
+  await page.getByRole('button', { name: '导入候选', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('知识包不符合契约，请重新导出');
+  await expect(page.getByRole('button', { name: '导入候选', exact: true })).toBeEnabled();
+  await expect(page.getByRole('dialog').locator('.ant-select-selection-item')).toContainText(
+    '合成资料',
+  );
+});
+
+// 文件格式本地拒绝应提供可操作原因，不发起ZIP解析请求。
+test('错误扩展名显示明确错误且可更换文件', async ({ page }) => {
+  await mount(page);
+  await page.getByRole('button', { name: '导入知识库', exact: true }).click();
+  await page
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'skill.txt', mimeType: 'text/plain', buffer: Buffer.from('invalid') });
+  await expect(page.getByRole('alert')).toContainText('请选择不超过 8 MiB 的知识库 ZIP');
+  await expect(page.getByRole('button', { name: '导入候选', exact: true })).toBeDisabled();
+});
+
+// 深链接重建搜索页，旧证据响应不能覆盖当前条目；不调用真实知识正文。
+test('知识条目链接保留搜索上下文，后退忽略迟到证据', async ({ page }) => {
+  await mount(page, ['knowledge.evidence.read']);
+  const entries = ['A', 'B'].map((key) => ({
+    releaseId: 'release-test',
+    entryKey: key,
+    knowledgeId: key,
+    kind: 'rules',
+    title: `规则${key}`,
+    assetPath: 'rules/rules.yaml',
+    body: JSON.stringify({ name: `规则${key}` }),
+  }));
+  await page.route('**/api/v1/knowledge/collection-test', (route) =>
+    route.fulfill({
+      json: {
+        id: 'collection-test',
+        name: '合成知识库',
+        activeReleaseId: 'release-test',
+        revision: 1,
+      },
+    }),
+  );
+  await page.route('**/api/v1/knowledge/collection-test/search?**', (route) =>
+    route.fulfill({ json: entries }),
+  );
+  await page.getByRole('button', { name: '打开', exact: true }).click();
+  await page.getByRole('textbox', { name: '检索业务知识', exact: true }).fill('规则');
+  await page.getByRole('button', { name: '搜索', exact: true }).click();
+  await page
+    .getByRole('row')
+    .filter({ hasText: '规则A' })
+    .getByRole('button', { name: '阅读', exact: true })
+    .click();
+  await expect(page.getByRole('heading', { name: '规则A', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/page=1/);
+  await page
+    .getByRole('row')
+    .filter({ hasText: '规则B' })
+    .getByRole('button', { name: '阅读', exact: true })
+    .click();
+  let finish: (() => void) | undefined;
+  const waiting = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await page.route('**/api/v1/knowledge/collection-test/evidence?**', async (route) => {
+    await waiting;
+    await route.fulfill({ json: { text: 'B专属证据' } });
+  });
+  const requested = page.waitForRequest('**/api/v1/knowledge/collection-test/evidence?**');
+  await page.getByRole('button', { name: '查看证据片段', exact: true }).click();
+  await requested;
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: '规则A', exact: true })).toBeVisible();
+  finish?.();
+  await expect(page.getByText('B专属证据', { exact: false })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '查看证据片段', exact: true })).toBeEnabled();
+});
+
+// 深色主题与原生模态焦点一起验证；关闭后回到唯一的外层导入入口。
+test('深色导入弹窗支持键盘关闭并恢复入口焦点', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('c2k-appearance', 'dark'));
+  await mount(page);
+  const entry = page.getByRole('button', { name: '导入知识库', exact: true });
+  await entry.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog', { name: '导入知识库', exact: true })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.screenshot({ path: 'test-results/knowledge-import-dark.png', fullPage: true });
+  await page.getByRole('button', { name: '取消', exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: '导入知识库', exact: true })).toHaveCount(0);
+  await expect(entry).toBeFocused();
+});

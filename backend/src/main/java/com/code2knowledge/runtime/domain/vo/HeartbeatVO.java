@@ -7,8 +7,10 @@ import lombok.Value;
 public class HeartbeatVO {
     /** 设备UUID。 */
     String id;
+
     /** 固定ONLINE。 */
     String status;
+
     /** 服务端ISO时间。 */
     String serverTime;
 }

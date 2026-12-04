@@ -13,9 +13,24 @@ function inspect(source) {
   return check(ts.createSourceFile('fixture.ts', source, ts.ScriptTarget.Latest, true));
 }
 test('箭头变量与类属性函数都要求真实参数和返回文档', () => {
-  assert.match(inspect('/** 计算模块 */\n/** 加一 */\nexport const add = (amount:number):number => amount+1;').join(), /缺少参数文档/);
-  assert.match(inspect('/** 计算模块 */\n/** 服务职责 */\nclass Service { calculate=(amount:number):number=>amount+1; }').join(), /缺少中文文档说明/);
-  assert.deepEqual(inspect('/** 计算模块 */\n/** 加一\n * @param amount 输入数值，不为空。\n * @returns 加一结果，不为空。\n */\nexport const add=(amount:number):number=>amount+1;'), []);
+  assert.match(
+    inspect(
+      '/** 计算模块 */\n/** 加一 */\nexport const add = (amount:number):number => amount+1;',
+    ).join(),
+    /缺少参数文档/,
+  );
+  assert.match(
+    inspect(
+      '/** 计算模块 */\n/** 服务职责 */\nclass Service { calculate=(amount:number):number=>amount+1; }',
+    ).join(),
+    /缺少中文文档说明/,
+  );
+  assert.deepEqual(
+    inspect(
+      '/** 计算模块 */\n/** 加一\n * @param amount 输入数值，不为空。\n * @returns 加一结果，不为空。\n */\nexport const add=(amount:number):number=>amount+1;',
+    ),
+    [],
+  );
 });
 test('模块中文必须位于首个文档注释中，不能借用字符串中文', () => {
   assert.match(inspect('/** English only. */ console.log("中文文本");').join(), /缺少模块中文职责/);

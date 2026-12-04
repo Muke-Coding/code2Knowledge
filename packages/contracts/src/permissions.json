@@ -14,7 +14,7 @@
     {
       "code": "member.create",
       "name": "创建成员",
-      "description": "创建本企业普通成员和初始口令；新成员无业务动作，不允许创建引导管理员。",
+      "description": "创建本企业普通成员及初始口令；须同时持有部门分配和角色分配权限，显式选择主部门及至少一个角色，不允许创建引导管理员。",
       "module": "member",
       "moduleName": "成员",
       "group": "enterprise",
@@ -34,9 +34,9 @@
     {
       "code": "role.read",
       "name": "查看角色",
-      "description": "读取本企业自定义角色与只读内置角色及动作目录，不允许修改分配。",
+      "description": "读取本企业内置及自定义角色和动作目录，不允许修改分配。",
       "module": "role",
-      "moduleName": "角色与权限",
+      "moduleName": "角色管理",
       "group": "enterprise",
       "groupName": "企业管理",
       "order": 10
@@ -46,7 +46,7 @@
       "name": "创建角色",
       "description": "创建本企业自定义角色，可选择已注册权限；属于可委派权限的高权限操作。",
       "module": "role",
-      "moduleName": "角色与权限",
+      "moduleName": "角色管理",
       "group": "enterprise",
       "groupName": "企业管理",
       "order": 11
@@ -54,9 +54,9 @@
     {
       "code": "role.update",
       "name": "编辑角色",
-      "description": "按版本编辑本企业自定义角色及动作，影响已分配成员；不能编辑内置角色。",
+      "description": "按版本编辑本企业内置及自定义角色的名称、说明与动作，影响已分配成员；初始管理员保留管理恢复权限。",
       "module": "role",
-      "moduleName": "角色与权限",
+      "moduleName": "角色管理",
       "group": "enterprise",
       "groupName": "企业管理",
       "order": 12
@@ -66,7 +66,7 @@
       "name": "删除角色",
       "description": "按版本删除未被成员引用的自定义角色；禁止删除内置角色。",
       "module": "role",
-      "moduleName": "角色与权限",
+      "moduleName": "角色管理",
       "group": "enterprise",
       "groupName": "企业管理",
       "order": 13
@@ -76,7 +76,7 @@
       "name": "分配角色",
       "description": "可委派角色权限，属于高权限；仍受同企业和受保护账号约束。",
       "module": "role",
-      "moduleName": "角色与权限",
+      "moduleName": "角色管理",
       "group": "enterprise",
       "groupName": "企业管理",
       "order": 14
@@ -84,7 +84,7 @@
     {
       "code": "catalog.read",
       "name": "查看授权目录",
-      "description": "读取另行授权的系统目录元数据；目录可见不等于来源分析或知识读取。",
+      "description": "查看当前获授权系统目录；系统资源授权同时覆盖关联来源范围，分析仍需角色动作。",
       "module": "catalog",
       "moduleName": "系统目录",
       "group": "knowledge",
@@ -113,8 +113,8 @@
     },
     {
       "code": "catalog.grant",
-      "name": "授权系统目录",
-      "description": "允许调整本企业此类资源授权，不获得分析或内容访问权。",
+      "name": "系统资源授权",
+      "description": "按成员或部门授予系统及其关联来源范围；角色控制具体操作，已发布知识阅读另行授权。",
       "module": "catalog",
       "moduleName": "系统目录",
       "group": "knowledge",
@@ -124,7 +124,7 @@
     {
       "code": "source.read",
       "name": "查看授权来源",
-      "description": "读取已逐项授权且当前版本有效的来源元数据，不读取源码或资料正文。",
+      "description": "读取系统授权范围内的来源元数据，不读取源码或资料正文。",
       "module": "source",
       "moduleName": "来源管理",
       "group": "knowledge",
@@ -154,7 +154,7 @@
     {
       "code": "source.update",
       "name": "编辑来源",
-      "description": "按版本修改来源定位、分支和系统绑定；实际变更使旧版本分析授权失效。",
+      "description": "按版本修改来源定位、分支和系统绑定；已有执行快照不再匹配新版本，来源范围按当前系统授权判断。更换已有来源的关联系统同时需要系统资源授权管理权限。",
       "module": "source",
       "moduleName": "来源管理",
       "group": "knowledge",
@@ -164,7 +164,7 @@
     {
       "code": "source.status",
       "name": "启停来源",
-      "description": "仅启停本企业来源，不允许修改定位或系统绑定；实际变更使旧分析授权失效。",
+      "description": "启停本企业来源；停用立即拒绝分析，重新启用后按当前系统授权判断，已有执行快照仍须版本匹配。",
       "module": "source",
       "moduleName": "来源管理",
       "group": "knowledge",
@@ -172,19 +172,9 @@
       "order": 34
     },
     {
-      "code": "source.grant",
-      "name": "授权来源",
-      "description": "允许调整本企业此类资源授权，不获得分析或内容访问权。",
-      "module": "source",
-      "moduleName": "来源管理",
-      "group": "knowledge",
-      "groupName": "知识管理",
-      "order": 35
-    },
-    {
       "code": "source.analyze",
       "name": "来源分析资格",
-      "description": "对另行逐项授权的当前版本来源检查分析资格；不等于任务创建或候选读取。",
+      "description": "分析启用且任一关联系统已获授权的来源，任务版本和设备权限独立校验。",
       "module": "source",
       "moduleName": "来源管理",
       "group": "knowledge",
@@ -222,6 +212,16 @@
       "order": 42
     },
     {
+      "code": "device.delete",
+      "name": "删除本人设备",
+      "description": "删除本人设备登记并使凭证失效，保留历史任务与审计；不能删除其他成员设备。",
+      "module": "device",
+      "moduleName": "我的设备",
+      "group": "runtime",
+      "groupName": "运行管理",
+      "order": 43
+    },
+    {
       "code": "task.read",
       "name": "查看本人预检",
       "description": "读取本人预检任务、状态和尝试记录，不取得其他成员任务或来源内容。",
@@ -234,7 +234,7 @@
     {
       "code": "task.create",
       "name": "创建预检",
-      "description": "选择本人设备及当前逐项授权来源创建预检任务；运行时领取和回传重查授权。",
+      "description": "选择本人设备及当前系统授权范围内的来源创建预检任务；运行时领取和回传重查授权。",
       "module": "task",
       "moduleName": "预检任务",
       "group": "runtime",
@@ -254,7 +254,7 @@
     {
       "code": "task.retry",
       "name": "重试本人预检",
-      "description": "按版本重试本人失败或取消的预检任务；仍须当前创建资格、来源授权及设备可用。",
+      "description": "按版本重试本人失败或取消的预检任务；仍须当前创建资格、系统资源授权及设备可用。",
       "module": "task",
       "moduleName": "预检任务",
       "group": "runtime",
@@ -274,7 +274,7 @@
     {
       "code": "analysis.create",
       "name": "创建逆向",
-      "description": "选择本人设备及当前逐项授权来源创建逆向任务；运行时领取和回传重查授权。",
+      "description": "选择本人设备及当前系统授权范围内的来源创建逆向任务；运行时领取和回传重查授权。",
       "module": "analysis",
       "moduleName": "逆向任务",
       "group": "runtime",
@@ -294,7 +294,7 @@
     {
       "code": "analysis.retry",
       "name": "重试本人逆向",
-      "description": "按版本重试本人失败或取消的逆向任务；仍须当前创建资格、来源授权及设备可用。",
+      "description": "按版本重试本人失败或取消的逆向任务；仍须当前创建资格、系统资源授权及设备可用。",
       "module": "analysis",
       "moduleName": "逆向任务",
       "group": "runtime",
@@ -354,7 +354,7 @@
     {
       "code": "review.decide",
       "name": "决定本人受派审核",
-      "description": "仅审核显式提交给自己且全部来源授权有效的候选，自审无例外。",
+      "description": "仅审核显式提交给自己且全部来源所属系统授权有效的候选，自审无例外。",
       "module": "review",
       "moduleName": "候选审核",
       "group": "knowledge",
@@ -430,68 +430,230 @@
       "group": "enterprise",
       "groupName": "系统设置",
       "order": 106
+    },
+    {
+      "code": "resource.read.all",
+      "name": "访问全部资源内容",
+      "description": "访问本企业全部系统、来源、候选知识与审核内容；不授予跨企业访问、设备凭证或代替受派审核人决定。",
+      "module": "resource",
+      "moduleName": "资源范围",
+      "group": "enterprise",
+      "groupName": "企业管理",
+      "order": 999
+    },
+    {
+      "code": "knowledge.read",
+      "name": "阅读已发布知识",
+      "description": "读取独立授权知识集合与已激活版本，无需来源分析权。",
+      "module": "knowledge",
+      "moduleName": "已发布知识",
+      "group": "knowledge",
+      "groupName": "知识库",
+      "order": 110
+    },
+    {
+      "code": "knowledge.publish",
+      "name": "管理知识发布",
+      "description": "创建知识集合、从已确认候选发布、回滚或停止发布；不自动授予他人阅读权。",
+      "module": "knowledge",
+      "moduleName": "已发布知识",
+      "group": "knowledge",
+      "groupName": "知识库",
+      "order": 111
+    },
+    {
+      "code": "knowledge.grant",
+      "name": "授权知识阅读",
+      "description": "显式授予本企业成员、角色或部门知识或证据读取；不授予源码分析权。",
+      "module": "knowledge",
+      "moduleName": "已发布知识",
+      "group": "knowledge",
+      "groupName": "知识库",
+      "order": 112
+    },
+    {
+      "code": "knowledge.evidence.read",
+      "name": "阅读已发布证据",
+      "description": "在知识集合另行证据授权范围内读取必要证据片段，不允许原始仓库或原包下载。",
+      "module": "knowledge",
+      "moduleName": "已发布知识",
+      "group": "knowledge",
+      "groupName": "知识库",
+      "order": 113
+    },
+    {
+      "code": "knowledge.mcp.manage",
+      "name": "管理知识MCP接入",
+      "description": "配置独立消费身份、集合范围和工具白名单，签发、轮换或撤销MCP令牌；不继承创建者的全资源权限。",
+      "module": "mcp",
+      "moduleName": "知识接入",
+      "group": "knowledge",
+      "groupName": "知识库",
+      "order": 120
+    },
+    {
+      "code": "knowledge.mcp.delete",
+      "name": "删除知识MCP接入",
+      "description": "逻辑删除接入并立即失效凭证；保留范围和审计记录，不授予知识内容权限。",
+      "module": "mcp",
+      "moduleName": "知识接入",
+      "group": "knowledge",
+      "groupName": "知识库",
+      "order": 121
+    },
+    {
+      "code": "member.delete",
+      "name": "删除成员",
+      "description": "逻辑删除本企业普通成员并失效会话与设备身份；禁止删除本人、初始管理员及存在在途任务或待审核的成员。",
+      "module": "member",
+      "moduleName": "成员",
+      "group": "enterprise",
+      "groupName": "企业管理",
+      "order": 3
+    },
+    {
+      "code": "catalog.delete",
+      "name": "删除系统",
+      "description": "逻辑删除本企业无有效来源关联的系统目录；保留历史快照与审计，不级联删除来源。",
+      "module": "catalog",
+      "moduleName": "系统目录",
+      "group": "knowledge",
+      "groupName": "知识管理",
+      "order": 24
+    },
+    {
+      "code": "source.delete",
+      "name": "删除来源",
+      "description": "按版本逻辑删除本企业无在途任务的来源并使分析授权失效；保留历史任务与产物。",
+      "module": "source",
+      "moduleName": "来源管理",
+      "group": "knowledge",
+      "groupName": "知识管理",
+      "order": 37
+    },
+    {
+      "code": "workorder.delete",
+      "name": "删除工单",
+      "description": "按版本逻辑删除本人无在途任务、待审核或发布构建的工单；已发布知识及执行、审核、发布记录保留。",
+      "module": "workorder",
+      "moduleName": "逆向工单",
+      "group": "runtime",
+      "groupName": "运行管理",
+      "order": 64
+    },
+    {
+      "code": "candidate.delete",
+      "name": "删除候选",
+      "description": "删除当前可读且无待审核、发布引用或在途任务的候选；保留历史审核与审计，不提供原包物理清除。",
+      "module": "candidate",
+      "moduleName": "候选知识",
+      "group": "knowledge",
+      "groupName": "知识管理",
+      "order": 74
+    },
+    {
+      "code": "knowledge.delete",
+      "name": "删除知识集合",
+      "description": "按版本删除已停止发布且无构建中的知识集合；后续阅读及MCP访问立即失效，发布历史保留。",
+      "module": "knowledge",
+      "moduleName": "已发布知识",
+      "group": "knowledge",
+      "groupName": "知识库",
+      "order": 114
+    },
+    {
+      "code": "embedding.configure",
+      "name": "配置检索模型",
+      "description": "管理本私有化平台的嵌入模型与凭证，测试会发送固定测试文本；启用后业务知识可发送到所配置服务，外部服务须明确授权。",
+      "module": "embedding",
+      "moduleName": "模型配置",
+      "group": "enterprise",
+      "groupName": "系统设置",
+      "order": 90
     }
   ],
   "menus": [
     {
-      "key": "catalog",
-      "title": "系统目录",
+      "key": "workorder",
+      "title": "逆向工单",
+      "group": "runtime",
+      "groupTitle": "工作台",
+      "path": "/workorders",
+      "permission": "analysis.read",
+      "order": -1
+    },
+    {
+      "key": "knowledge",
+      "title": "知识库",
       "group": "knowledge",
-      "groupTitle": "知识工作台",
+      "groupTitle": "知识库",
+      "path": "/knowledge",
+      "permission": "knowledge.read",
+      "order": 0
+    },
+    {
+      "key": "catalog",
+      "title": "系统管理",
+      "group": "resources",
+      "groupTitle": "资源管理",
       "path": "/systems",
       "permission": "catalog.read",
       "order": 0
     },
     {
       "key": "source",
-      "title": "来源管理",
-      "group": "knowledge",
-      "groupTitle": "知识工作台",
+      "title": "代码与资料",
+      "group": "resources",
+      "groupTitle": "资源管理",
       "path": "/sources",
       "permission": "source.read",
       "order": 1
     },
     {
       "key": "candidate",
-      "title": "候选知识",
+      "title": "知识成果",
       "group": "knowledge",
-      "groupTitle": "知识工作台",
+      "groupTitle": "知识库",
       "path": "/candidates",
       "permission": "candidate.read",
-      "order": 2
+      "order": 2,
+      "visible": false
     },
     {
       "key": "review",
-      "title": "候选审核",
-      "group": "knowledge",
-      "groupTitle": "知识工作台",
+      "title": "待我审核",
+      "group": "runtime",
+      "groupTitle": "工作台",
       "path": "/reviews",
       "permission": "review.read",
-      "order": 3
+      "order": 3,
+      "visible": true
     },
     {
       "key": "analysis",
       "title": "逆向任务",
       "group": "runtime",
-      "groupTitle": "逆向工作台",
+      "groupTitle": "工作台",
       "path": "/analyses",
       "permission": "analysis.read",
-      "order": 4
+      "order": 4,
+      "visible": false
     },
     {
       "key": "task",
-      "title": "预检任务",
+      "title": "检查记录",
       "group": "runtime",
-      "groupTitle": "逆向工作台",
+      "groupTitle": "工作台",
       "path": "/tasks",
       "permission": "task.read",
-      "order": 5
+      "order": 5,
+      "visible": false
     },
     {
       "key": "device",
-      "title": "我的设备",
-      "group": "device",
-      "groupTitle": "设备管理",
+      "title": "设备管理",
+      "group": "resources",
+      "groupTitle": "资源管理",
       "path": "/devices",
       "permission": "device.read",
       "order": 6
@@ -507,7 +669,7 @@
     },
     {
       "key": "role",
-      "title": "角色与权限",
+      "title": "角色管理",
       "group": "enterprise",
       "groupTitle": "系统设置",
       "path": "/roles",
@@ -527,34 +689,26 @@
       "group": "enterprise",
       "groupTitle": "系统设置",
       "permission": "menu.read"
+    },
+    {
+      "path": "/models",
+      "title": "模型配置",
+      "permission": "embedding.configure",
+      "group": "resources",
+      "groupTitle": "资源管理",
+      "sortOrder": 90
     }
   ],
   "legacy": {
-    "member.manage": [
-      "member.read",
-      "member.create",
-      "member.status"
-    ],
-    "role.manage": [
-      "role.read",
-      "role.create",
-      "role.update",
-      "role.delete",
-      "role.assign"
-    ],
-    "catalog.manage": [
-      "catalog.read",
-      "catalog.read.all",
-      "catalog.create",
-      "catalog.grant"
-    ],
+    "member.manage": ["member.read", "member.create", "member.status"],
+    "role.manage": ["role.read", "role.create", "role.update", "role.delete", "role.assign"],
+    "catalog.manage": ["catalog.read", "catalog.read.all", "catalog.create", "catalog.grant"],
     "source.manage": [
       "source.read",
       "source.read.all",
       "source.create",
       "source.update",
-      "source.status",
-      "source.grant"
+      "source.status"
     ],
     "source.analyze": [
       "source.analyze",
@@ -573,10 +727,7 @@
       "review.read",
       "review.submit"
     ],
-    "review.decide": [
-      "review.read",
-      "review.decide"
-    ]
+    "review.decide": ["review.read", "review.decide"]
   },
   "baseline": [
     "catalog.read",
@@ -590,133 +741,87 @@
   ],
   "dependencies": {
     "member.read": [],
-    "member.create": [
-      "member.read"
-    ],
-    "member.status": [
-      "member.read"
-    ],
+    "member.create": ["member.read"],
+    "member.status": ["member.read"],
     "role.read": [],
-    "role.create": [
-      "role.read"
-    ],
-    "role.update": [
-      "role.read"
-    ],
-    "role.delete": [
-      "role.read"
-    ],
-    "role.assign": [
-      "role.read",
-      "member.read"
-    ],
+    "role.create": ["role.read"],
+    "role.update": ["role.read"],
+    "role.delete": ["role.read"],
+    "role.assign": ["role.read", "member.read"],
     "catalog.read": [],
-    "catalog.read.all": [
+    "catalog.read.all": ["catalog.read"],
+    "catalog.create": ["catalog.read", "catalog.read.all"],
+    "catalog.grant": ["catalog.read", "catalog.read.all"],
+    "source.read": [],
+    "source.read.all": ["source.read"],
+    "source.create": ["source.read", "source.read.all"],
+    "source.update": ["source.read", "source.read.all"],
+    "source.status": ["source.read", "source.read.all"],
+    "source.analyze": ["source.read"],
+    "device.read": [],
+    "device.pair": ["device.read"],
+    "device.revoke": ["device.read"],
+    "task.read": [],
+    "task.create": ["task.read", "source.read", "source.analyze", "device.read"],
+    "task.cancel": ["task.read"],
+    "task.retry": ["task.read", "task.create"],
+    "analysis.read": [],
+    "analysis.create": ["analysis.read", "source.read", "source.analyze", "device.read"],
+    "analysis.cancel": ["analysis.read"],
+    "analysis.retry": ["analysis.read", "analysis.create"],
+    "candidate.read": ["source.analyze"],
+    "candidate.download": ["candidate.read", "source.analyze"],
+    "candidate.import": ["candidate.read", "source.analyze"],
+    "review.read": ["source.analyze"],
+    "review.submit": ["review.read", "source.analyze", "candidate.read"],
+    "review.decide": ["review.read", "source.analyze"],
+    "department.create": ["department.read"],
+    "department.update": ["department.read"],
+    "department.delete": ["department.read"],
+    "department.assign": ["department.read"],
+    "menu.update": ["menu.read"],
+    "resource.read.all": [
+      "source.read",
+      "source.analyze",
+      "candidate.read",
+      "review.read",
       "catalog.read"
     ],
-    "catalog.create": [
-      "catalog.read",
-      "catalog.read.all"
-    ],
-    "catalog.grant": [
-      "catalog.read",
-      "catalog.read.all"
-    ],
-    "source.read": [],
-    "source.read.all": [
-      "source.read"
-    ],
-    "source.create": [
-      "source.read",
-      "source.read.all"
-    ],
-    "source.update": [
-      "source.read",
-      "source.read.all"
-    ],
-    "source.status": [
-      "source.read",
-      "source.read.all"
-    ],
-    "source.grant": [
-      "source.read",
-      "source.read.all"
-    ],
-    "source.analyze": [
-      "source.read"
-    ],
-    "device.read": [],
-    "device.pair": [
-      "device.read"
-    ],
-    "device.revoke": [
-      "device.read"
-    ],
-    "task.read": [],
-    "task.create": [
-      "task.read",
-      "source.read",
-      "source.analyze",
-      "device.read"
-    ],
-    "task.cancel": [
-      "task.read"
-    ],
-    "task.retry": [
-      "task.read",
-      "task.create"
-    ],
-    "analysis.read": [],
-    "analysis.create": [
-      "analysis.read",
-      "source.read",
-      "source.analyze",
-      "device.read"
-    ],
-    "analysis.cancel": [
-      "analysis.read"
-    ],
-    "analysis.retry": [
-      "analysis.read",
-      "analysis.create"
-    ],
-    "candidate.read": [
-      "source.analyze"
-    ],
-    "candidate.download": [
-      "candidate.read",
-      "source.analyze"
-    ],
-    "candidate.import": [
-      "candidate.read",
-      "source.analyze"
-    ],
-    "review.read": [
-      "source.analyze"
-    ],
-    "review.submit": [
-      "review.read",
-      "source.analyze",
-      "candidate.read"
-    ],
-    "review.decide": [
-      "review.read",
-      "source.analyze"
-    ],
-    "department.create": [
-      "department.read"
-    ],
-    "department.update": [
-      "department.read"
-    ],
-    "department.delete": [
-      "department.read"
-    ],
-    "department.assign": [
-      "department.read"
-    ],
-    "menu.update": [
-      "menu.read"
-    ]
-  }
+    "device.delete": ["device.read"],
+    "knowledge.read": [],
+    "knowledge.publish": ["knowledge.read", "candidate.read", "review.read"],
+    "knowledge.grant": ["knowledge.read"],
+    "knowledge.evidence.read": ["knowledge.read"],
+    "knowledge.mcp.manage": ["knowledge.read", "knowledge.grant"],
+    "knowledge.mcp.delete": ["knowledge.mcp.manage"],
+    "member.delete": ["member.read"],
+    "catalog.delete": ["catalog.read", "catalog.read.all"],
+    "source.delete": ["source.read", "source.read.all"],
+    "workorder.delete": ["analysis.read"],
+    "candidate.delete": ["candidate.read"],
+    "knowledge.delete": ["knowledge.read"],
+    "embedding.configure": []
+  },
+  "groups": [
+    {
+      "key": "runtime",
+      "title": "工作台",
+      "sortOrder": 0
+    },
+    {
+      "key": "knowledge",
+      "title": "知识库",
+      "sortOrder": 1
+    },
+    {
+      "key": "resources",
+      "title": "资源管理",
+      "sortOrder": 2
+    },
+    {
+      "key": "enterprise",
+      "title": "系统设置",
+      "sortOrder": 3
+    }
+  ]
 }

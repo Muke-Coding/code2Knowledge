@@ -4,10 +4,13 @@ package com.code2knowledge.source.constant;
 public final class SourceRules {
     /** 只登记Git来源，平台不拉代码。 */
     public static final String REPOSITORY = "REPOSITORY";
+
     /** 运行时资料根目录下相对文件定位，不上传正文。 */
     public static final String DOCUMENT = "DOCUMENT";
+
     /** 来源列表固定每页20条，服务端先授权过滤再分页。 */
     public static final int PAGE_SIZE = 20;
+
     /** 常量容器禁止实例化。 */
-    private SourceRules() { }
+    private SourceRules() {}
 }

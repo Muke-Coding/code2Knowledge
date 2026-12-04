@@ -3,9 +3,7 @@ package com.code2knowledge.platform.config;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
-/**
- * 平台启动入口，属于平台配置层；默认诊断模式仅健康检查，platform配置启用身份、目录及数据库迁移。
- */
+/** 平台启动入口，属于平台配置层；默认诊断模式仅健康检查，platform配置启用身份、目录及数据库迁移。 */
 @SpringBootApplication(scanBasePackages = "com.code2knowledge")
 public class PlatformApplication {
 

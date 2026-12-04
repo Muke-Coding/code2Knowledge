@@ -6,6 +6,11 @@
   <name>Code2Knowledge Backend</name>
   <properties><java.version>21</java.version><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding><skipTests>false</skipTests><maven.test.skip>false</maven.test.skip></properties>
   <dependencies>
+    <!-- 官方MCP SDK固定兼容Servlet/Java17基线版本，沿用Boot3，不为协议接入升级主框架。 -->
+    <dependency><groupId>io.modelcontextprotocol.sdk</groupId><artifactId>mcp-core</artifactId><version>0.17.2</version></dependency>
+    <dependency><groupId>io.modelcontextprotocol.sdk</groupId><artifactId>mcp-json-jackson2</artifactId><version>0.17.2</version></dependency>
+    <!-- YAML仅读取已验证知识包，版本由Boot依赖管理统一；不执行标签或实例化包内类型。 -->
+    <dependency><groupId>com.fasterxml.jackson.dataformat</groupId><artifactId>jackson-dataformat-yaml</artifactId></dependency>
     <!-- 使用成熟ZIP解析器统一UTF8、CP437和Unicode path extra，避免接收与阅读的编码分歧。 -->
     <dependency><groupId>org.apache.commons</groupId><artifactId>commons-compress</artifactId><version>1.28.0</version></dependency>
     <dependency><groupId>org.projectlombok</groupId><artifactId>lombok</artifactId><optional>true</optional></dependency>
@@ -23,6 +28,17 @@
     <dependency><groupId>software.amazon.awssdk</groupId><artifactId>s3</artifactId><version>2.31.78</version></dependency>
   </dependencies>
   <build><plugins>
+    <!-- Java采用固定AOSP四空格格式；生成常量由源契约维护，禁止单独改写生成结果。 -->
+    <plugin>
+      <groupId>com.diffplug.spotless</groupId><artifactId>spotless-maven-plugin</artifactId><version>2.43.0</version>
+      <configuration><java>
+        <includes><include>src/main/java/**/*.java</include><include>src/test/java/**/*.java</include></includes>
+        <excludes><exclude>src/main/java/com/code2knowledge/authorization/constant/PermissionCodes.java</exclude></excludes>
+        <removeUnusedImports/>
+        <googleJavaFormat><version>1.24.0</version><style>AOSP</style></googleJavaFormat>
+      </java></configuration>
+      <executions><execution><id>java-format-check</id><phase>verify</phase><goals><goal>check</goal></goals></execution></executions>
+    </plugin>
     <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId><configuration><skipTests>false</skipTests><failIfNoTests>true</failIfNoTests></configuration></plugin>
     <plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId><configuration><mainClass>com.code2knowledge.platform.config.PlatformApplication</mainClass></configuration></plugin>
     <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-enforcer-plugin</artifactId><version>3.5.0</version><executions><execution><id>require-jdk21</id><goals><goal>enforce</goal></goals><configuration><rules><requireJavaVersion><version>[21,22)</version></requireJavaVersion></rules></configuration></execution></executions></plugin>
@@ -31,5 +47,13 @@
     <groupId>org.apache.maven.plugins</groupId><artifactId>maven-failsafe-plugin</artifactId>
     <executions><execution><goals><goal>integration-test</goal><goal>verify</goal></goals></execution></executions>
     <configuration><skipITs>false</skipITs><skipTests>false</skipTests><failIfNoTests>true</failIfNoTests></configuration>
+  </plugin></plugins></build></profile><profile><id>coverage</id><build><plugins><plugin>
+    <!-- 覆盖率仅在显式profile启用；同一轮单测与集成测试追加到同一文件，clean防止上轮命中污染。 -->
+    <groupId>org.jacoco</groupId><artifactId>jacoco-maven-plugin</artifactId><version>0.8.13</version>
+    <configuration><append>true</append><excludes><exclude>com/code2knowledge/authorization/constant/PermissionCodes*</exclude></excludes></configuration>
+    <executions>
+      <execution><id>coverage-agent</id><goals><goal>prepare-agent</goal></goals></execution>
+      <execution><id>coverage-report</id><phase>verify</phase><goals><goal>report</goal></goals></execution>
+    </executions>
   </plugin></plugins></build></profile></profiles>
 </project>

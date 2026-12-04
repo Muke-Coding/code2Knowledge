@@ -7,6 +7,7 @@ import lombok.Data;
 public class ReadinessCheckDTO {
     /** NODE、GIT、SKILL、AGENT、CREDENTIAL或MATERIALS。 */
     private String code;
+
     /** PASS、FAIL或NOT_CHECKED，不表示模型连通或语义质量。 */
     private String status;
 }

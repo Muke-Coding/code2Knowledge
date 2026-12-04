@@ -7,8 +7,10 @@ import lombok.Value;
 public class PairingVO {
     /** 配对UUID，不为空。 */
     String id;
+
     /** 单次256位原码，不记录，禁止命令参数。 */
     String code;
+
     /** 5分钟有效期ISO时间。 */
     String expiresAt;
 }

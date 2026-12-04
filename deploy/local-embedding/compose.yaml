@@ -1,0 +1,19 @@
+# 可选CPU服务；仅本机后端可访问。MODEL_DIRECTORY须指向已核对许可的完整模型目录。
+services:
+  embedding:
+    build: .
+    image: code2knowledge-embedding:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:19090:8080"
+    environment:
+      C2K_LOCAL_MODELS_DIRECTORY: /models
+    volumes:
+      - ${MODEL_DIRECTORY:?请指定模型根目录，子目录以模型ID命名}:/models:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

@@ -1,0 +1,12 @@
+node_modules/
+dist/
+target/
+.local/
+test-results/
+playwright-report/
+apps/web/public/downloads/
+pnpm-lock.yaml
+# 生成物由源契约与生成器维护，禁止只格式化输出。
+packages/contracts/src/*.generated.ts
+
+coverage/

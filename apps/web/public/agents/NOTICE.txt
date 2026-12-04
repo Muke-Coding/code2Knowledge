@@ -1,0 +1,5 @@
+claude.svg / opencode.svg: Simple Icons, develop snapshot 2026-11-25.
+codex.svg: OpenAI brand icon from Simple Icons 15.0.0, used to identify Codex CLI.
+Source: https://github.com/simple-icons/simple-icons
+License: CC0-1.0 https://creativecommons.org/publicdomain/zero/1.0/
+Brand names and trademarks belong to their respective owners. No affiliation implied.

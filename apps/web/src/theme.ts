@@ -1,12 +1,109 @@
-/** 企业后台统一视觉令牌；参考OpenDevFlow的中性灰白底与蓝色主操作，权限语义不由颜色决定。 */
+/** 工具工作区统一视觉令牌；采用中性表面、稳定阴影与单一蓝色强调，权限和状态语义不由装饰色决定。 */
 import { theme as antdTheme, type ThemeConfig } from 'antd';
 /** 全站复用AntD语义令牌；紧凑表格、清晰焦点与标准控件，不逐页另造主色。 */
 export const platformTheme: ThemeConfig = {
-  token: { colorPrimary: '#2563eb', colorLink: '#2563eb', colorText: '#1f2937', colorTextSecondary: '#596579', colorTextTertiary: '#596579', colorTextPlaceholder: '#596579', colorBgLayout: '#f5f7fb', colorBorder: '#d8dee8', borderRadius: 6, fontSize: 14, controlHeight: 36, fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif' },
-  components: { Button: { fontWeight: 500 }, Descriptions: { labelColor: '#596579' }, Menu: { itemBg: 'transparent', subMenuItemBg: 'transparent', itemColor: '#4b5563', itemSelectedBg: '#edf3ff', itemSelectedColor: '#1d4ed8', itemHoverBg: '#f3f5f8', itemHeight: 42, itemMarginInline: 8, itemBorderRadius: 6 }, Table: { headerBg: '#f8fafc', headerColor: '#475569', cellPaddingBlock: 13 }, Tabs: { titleFontSize: 14 }, Breadcrumb: { fontSize: 13 } }
+  token: {
+    colorPrimary: '#2856b6',
+    colorLink: '#2856b6',
+    colorText: '#252529',
+    colorTextSecondary: '#62626c',
+    colorTextTertiary: '#6f6f79',
+    colorTextPlaceholder: '#6f6f79',
+    colorBgLayout: '#fafafb',
+    colorBgContainer: '#ffffff',
+    colorBgElevated: '#ffffff',
+    colorBorder: '#dcdbe3',
+    colorBorderSecondary: '#eae9ee',
+    borderRadius: 7,
+    fontSize: 14,
+    controlHeight: 34,
+    controlOutline: 'rgba(40,86,182,.16)',
+    controlOutlineWidth: 3,
+    boxShadowSecondary: '0 14px 34px -20px rgba(25,31,44,.28)',
+    fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif',
+  },
+  components: {
+    Button: {
+      fontWeight: 500,
+      defaultShadow: 'none',
+      primaryShadow: '0 1px 2px rgba(25,31,44,.12)',
+    },
+    Descriptions: { labelColor: '#62626c' },
+    Menu: {
+      itemBg: 'transparent',
+      subMenuItemBg: 'transparent',
+      itemColor: '#62626c',
+      itemSelectedBg: '#f0f0f3',
+      itemSelectedColor: '#252529',
+      itemHoverBg: '#f5f6f7',
+      itemHeight: 40,
+      itemMarginInline: 6,
+      itemBorderRadius: 8,
+    },
+    Table: {
+      headerBg: '#f7f7f9',
+      headerColor: '#62626c',
+      borderColor: '#eae9ee',
+      cellPaddingBlock: 12,
+    },
+    Tabs: { titleFontSize: 14, itemSelectedColor: '#2856b6', inkBarColor: '#2856b6' },
+    Breadcrumb: { fontSize: 13, linkColor: '#62626c', lastItemColor: '#252529' },
+    Input: { activeBorderColor: '#2856b6', activeShadow: '0 0 0 3px rgba(40,86,182,.16)' },
+    Select: { activeBorderColor: '#2856b6', activeOutlineColor: 'rgba(40,86,182,.16)' },
+    Drawer: { colorBgElevated: '#ffffff', colorBorder: '#eae9ee' },
+  },
 };
-/** @param dark 是否启用深色 @returns Ant Design算法和自定义表面一致的主题，不改组件业务语义 */
+/** @param dark 是否启用深色 @returns 与页面CSS变量一致的Ant Design主题，不改变组件业务语义 */
 export function appearanceTheme(dark: boolean): ThemeConfig {
   if (!dark) return platformTheme;
-  return { ...platformTheme, algorithm: antdTheme.darkAlgorithm, token: { ...platformTheme.token, colorPrimary: '#6b9cff', colorLink: '#8bb3ff', colorText: '#e5eaf3', colorTextSecondary: '#a8b4c6', colorTextTertiary: '#a8b4c6', colorTextPlaceholder: '#a8b4c6', colorBgLayout: '#111722', colorBgContainer: '#1b2330', colorBorder: '#39465a' }, components: { ...platformTheme.components, Button: { ...platformTheme.components?.Button, colorPrimary: '#2563eb', colorPrimaryHover: '#2f65dc', colorPrimaryActive: '#1d4ed8', primaryColor: '#ffffff' }, Tabs: { ...platformTheme.components?.Tabs, itemSelectedColor: '#8bb3ff', itemHoverColor: '#b5ceff', inkBarColor: '#8bb3ff' }, Descriptions: { labelColor: '#a8b4c6' }, Menu: { ...platformTheme.components?.Menu, itemColor: '#bac5d6', itemSelectedBg: '#253b60', itemSelectedColor: '#a9c8ff', itemHoverBg: '#283447' }, Table: { ...platformTheme.components?.Table, headerBg: '#222e3e', headerColor: '#b5c1d3' } } };
+  return {
+    ...platformTheme,
+    algorithm: antdTheme.darkAlgorithm,
+    token: {
+      ...platformTheme.token,
+      colorPrimary: '#8aa8ee',
+      colorLink: '#a3baf1',
+      colorText: '#ededf0',
+      colorTextSecondary: '#a1a1ac',
+      colorTextTertiary: '#8a8a94',
+      colorTextPlaceholder: '#8a8a94',
+      colorBgLayout: '#111114',
+      colorBgContainer: '#141417',
+      colorBgElevated: '#18181c',
+      colorBorder: '#393940',
+      colorBorderSecondary: '#26262b',
+      controlOutline: 'rgba(138,168,238,.22)',
+    },
+    components: {
+      ...platformTheme.components,
+      Button: {
+        ...platformTheme.components?.Button,
+        colorPrimary: '#3567cc',
+        colorPrimaryHover: '#3978e6',
+        colorPrimaryActive: '#2856b6',
+        primaryColor: '#ffffff',
+      },
+      Menu: {
+        ...platformTheme.components?.Menu,
+        itemColor: '#a1a1ac',
+        itemSelectedBg: '#26262c',
+        itemSelectedColor: '#ededf0',
+        itemHoverBg: '#1c1c21',
+      },
+      Table: {
+        ...platformTheme.components?.Table,
+        headerBg: '#18181c',
+        headerColor: '#a1a1ac',
+        borderColor: '#26262b',
+      },
+      // 深色表面的激活文字不能继承浅色蓝，需保留正文级对比度。
+      Tabs: {
+        ...platformTheme.components?.Tabs,
+        itemSelectedColor: '#8aa8ee',
+        inkBarColor: '#8aa8ee',
+      },
+      Descriptions: { labelColor: '#a1a1ac' },
+      Drawer: { colorBgElevated: '#141417', colorBorder: '#26262b' },
+    },
+  };
 }

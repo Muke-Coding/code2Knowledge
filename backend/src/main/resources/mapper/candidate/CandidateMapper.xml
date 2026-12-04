@@ -1,36 +1,78 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.code2knowledge.candidate.mapper.CandidateMapper">
-    <!-- 每个来源均须启用、版本一致且当前本人有逐项授权，不以管理员元数据动作绕过。 -->
+    <!-- 汇总全部已校验资产元数据，去重排序，与浏览器摘要规则一致；不假设首项含业务标识。 -->
+    <sql id="importedProduct">
+        (SELECT string_agg(DISTINCT item #&gt;&gt; '{meta,product}', '、' ORDER BY item #&gt;&gt; '{meta,product}')
+         FROM jsonb_array_elements(c.report::jsonb -&gt; 'assets') item
+         WHERE NULLIF(item #&gt;&gt; '{meta,product}', '') IS NOT NULL)
+    </sql>
+
+    <!-- 汇总全部已校验资产元数据，去重排序，与浏览器摘要规则一致；不假设首项含业务标识。 -->
+    <sql id="importedDomain">
+        (SELECT string_agg(DISTINCT item #&gt;&gt; '{meta,domain}', '、' ORDER BY item #&gt;&gt; '{meta,domain}')
+         FROM jsonb_array_elements(c.report::jsonb -&gt; 'assets') item
+         WHERE NULLIF(item #&gt;&gt; '{meta,domain}', '') IS NOT NULL)
+    </sql>
+
+    <!-- 优先固定任务名称；纯导入使用全量资产的产品与业务域，缺产品时保持通用名称。 -->
+    <sql id="businessName">
+        COALESCE((SELECT t.name FROM c2k_task t WHERE t.tenant_id = c.tenant_id AND t.id = c.task_id),
+            CASE WHEN <include refid="com.code2knowledge.candidate.mapper.CandidateMapper.importedProduct" /> IS NULL THEN '导入成果'
+                 ELSE concat_ws(' / ', <include refid="com.code2knowledge.candidate.mapper.CandidateMapper.importedProduct" />, <include refid="com.code2knowledge.candidate.mapper.CandidateMapper.importedDomain" />) END)
+    </sql>
+
+    <!-- 列表直接读取固定任务与最近审核摘要；不读取正文、不授予任务或审核权限。 -->
+    <sql id="summaryFields">
+        c.*,
+        COALESCE((SELECT t.name FROM c2k_task t WHERE t.tenant_id = c.tenant_id AND t.id = c.task_id), '') AS name,
+        COALESCE((SELECT x.product FROM c2k_analysis_spec x WHERE x.task_id = c.task_id), '') AS product,
+        COALESCE((SELECT x.domain_name FROM c2k_analysis_spec x WHERE x.task_id = c.task_id), '') AS domain,
+        COALESCE((SELECT x.scope FROM c2k_analysis_spec x WHERE x.task_id = c.task_id), '') AS scope,
+        COALESCE((SELECT r.state FROM c2k_review r WHERE r.tenant_id = c.tenant_id AND r.candidate_id = c.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1), 'UNSUBMITTED') AS review_state,
+        COALESCE((SELECT r.id FROM c2k_review r WHERE r.tenant_id = c.tenant_id AND r.candidate_id = c.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1), '') AS review_id
+    </sql>
+
+    <!-- 按接收时系统快照组织视图；不复制资源，不替代外层权限；EXISTS防多来源重复计数。 -->
+    <sql id="systemScope">
+        <if test="systemId != null and systemId != ''">
+            AND EXISTS (SELECT 1 FROM c2k_candidate_system b WHERE b.tenant_id = c.tenant_id AND b.candidate_id = c.id AND b.system_id = #{systemId})
+        </if>
+    </sql>
+
+    <!-- 列表和总数共用字面包含检索，关键词始终参数绑定；不改变企业、所有者或来源授权谓词。 -->
+    <sql id="searchKeyword">
+        AND position(lower(#{keyword}) in lower(c.digest || ' ' || c.id::text || ' ' || <include refid="businessName" /> || ' ' || COALESCE(<include refid="com.code2knowledge.candidate.mapper.CandidateMapper.importedDomain" />, ''))) &gt; 0
+    </sql>
+
+    <!-- 每个来源均须启用、版本一致且当前本人有任一关联系统授权，全资源动作在外层单独授权本企业全部历史内容。 -->
     <sql id="eligible">
         NOT EXISTS (
             SELECT 1 FROM c2k_candidate_source cs
             LEFT JOIN c2k_source s ON s.tenant_id = cs.tenant_id AND s.id = cs.source_id
             WHERE cs.candidate_id = c.id
-              AND (s.id IS NULL OR NOT s.enabled OR s.revision != cs.source_revision OR NOT (EXISTS (
-                  SELECT 1 FROM c2k_source_grant g
-                  WHERE g.tenant_id = cs.tenant_id AND g.source_id = cs.source_id
-                    AND g.member_id = #{owner} AND g.source_revision = cs.source_revision
-              ) OR EXISTS (<include refid="com.code2knowledge.organization.mapper.OrganizationMapper.departmentScope"><property name="kind" value="'SOURCE'"/><property name="version" value="s.revision"/><property name="tenantParameter" value="tenant"/><property name="memberExpression" value="#{owner}"/></include>)))
+              AND (s.id IS NULL OR s.deleted_at IS NOT NULL OR NOT s.enabled OR s.revision != cs.source_revision OR NOT (EXISTS (<include refid="com.code2knowledge.source.mapper.SourceMapper.systemAuthorization"><property name="tenantParameter" value="tenant"/><property name="memberExpression" value="#{owner}"/><property name="sourceExpression" value="cs.source_id"/></include>)))
         )
     </sql>
 
-    <!-- 对象读取先限定本人，服务再次检查当前全部来源。 -->
+    <!-- 对象读取限定企业；本人走来源门禁，全资源动作可读取他人历史内容。 -->
     <select id="get" resultType="com.code2knowledge.candidate.domain.entity.CandidateDO">
-        SELECT * FROM c2k_candidate c
-        WHERE c.tenant_id = #{tenant} AND c.owner_id = #{owner} AND c.id = #{id}
+        SELECT <include refid="summaryFields" /> FROM c2k_candidate c
+        WHERE c.deleted_at IS NULL AND c.tenant_id = #{tenant} AND (c.owner_id = #{owner} OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.allResources"><property name="tenantExpression" value="#{tenant}"/><property name="memberExpression" value="#{owner}"/></include>) AND c.id = #{id}
     </select>
 
     <!-- 重复请求只允许比较原始包与来源后返回，不创建第二版本。 -->
     <select id="request" resultType="com.code2knowledge.candidate.domain.entity.CandidateDO">
-        SELECT * FROM c2k_candidate c
-        WHERE c.tenant_id = #{tenant} AND c.owner_id = #{owner} AND c.request_id = #{request}
+        SELECT <include refid="summaryFields" /> FROM c2k_candidate c
+        WHERE c.deleted_at IS NULL AND c.tenant_id = #{tenant} AND c.owner_id = #{owner} AND c.request_id = #{request}
     </select>
 
     <!-- 授权过滤在分页前执行，不泄露不可读候选计数。 -->
     <select id="list" resultType="com.code2knowledge.candidate.domain.entity.CandidateDO">
-        SELECT c.* FROM c2k_candidate c
-        WHERE c.tenant_id = #{tenant} AND c.owner_id = #{owner} AND <include refid="eligible" />
+        SELECT <include refid="summaryFields" /> FROM c2k_candidate c
+        WHERE c.deleted_at IS NULL AND c.tenant_id = #{tenant} AND ((c.owner_id = #{owner} AND <include refid="eligible" />) OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.allResources"><property name="tenantExpression" value="#{tenant}"/><property name="memberExpression" value="#{owner}"/></include>)
+        <include refid="searchKeyword" />
+        <include refid="systemScope" />
         ORDER BY c.created_at DESC, c.id
         LIMIT 20 OFFSET #{offset}
     </select>
@@ -38,13 +80,24 @@
     <!-- 计数与列表同授权谓词。 -->
     <select id="count" resultType="int">
         SELECT count(*) FROM c2k_candidate c
-        WHERE c.tenant_id = #{tenant} AND c.owner_id = #{owner} AND <include refid="eligible" />
+        WHERE c.deleted_at IS NULL AND c.tenant_id = #{tenant} AND ((c.owner_id = #{owner} AND <include refid="eligible" />) OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.allResources"><property name="tenantExpression" value="#{tenant}"/><property name="memberExpression" value="#{owner}"/></include>)
+        <include refid="searchKeyword" />
+        <include refid="systemScope" />
     </select>
 
     <!-- 不可变写入，幂等唯一约束兜底。 -->
     <insert id="insert">
         INSERT INTO c2k_candidate (id, tenant_id, owner_id, device_id, request_id, digest, archive_sha256, archive_bytes, report, mode, task_id, attempt_id)
         VALUES (#{value.id}, #{value.tenantId}, #{value.ownerId}, #{value.deviceId}, #{value.requestId}, #{value.digest}, #{value.archiveSha256}, #{value.archiveBytes}, #{value.report}, #{value.mode}, #{value.taskId}, #{value.attemptId})
+    </insert>
+
+    <!-- 在来源绑定完成后同事务保存去重系统集合；后来来源重分类不移动历史成果。 -->
+    <insert id="snapshotSystems">
+        INSERT INTO c2k_candidate_system (tenant_id, candidate_id, system_id)
+        SELECT DISTINCT cs.tenant_id, cs.candidate_id, b.system_id
+        FROM c2k_candidate_source cs
+        JOIN c2k_source_system b ON b.tenant_id = cs.tenant_id AND b.source_id = cs.source_id
+        WHERE cs.tenant_id = #{tenant} AND cs.candidate_id = #{id}
     </insert>
 
     <!-- 声明来源与包内名称/commit一一对应，和候选同事务。 -->
@@ -59,4 +112,26 @@
         FROM c2k_candidate_source WHERE candidate_id = #{id}
         ORDER BY repository
     </select>
+
+    <!-- 只设置墓碑，不级联清除执行、审核、对象或审计；删除前由同一企业锁事务校验引用。 -->
+    <update id="markDeleted">
+        UPDATE c2k_candidate
+        SET deleted_at = current_timestamp
+        WHERE tenant_id = #{tenant} AND id = #{id} AND deleted_at IS NULL
+    </update>
+
+    <!-- 仅计数拒绝删除所需引用，不向调用方泄露关联对象详情。 -->
+    <select id="deletionBlockers" resultType="int">
+        SELECT (SELECT count(*) FROM c2k_review r WHERE r.tenant_id = #{tenant} AND r.candidate_id = #{id} AND r.state = 'PENDING')
+            + (SELECT count(*) FROM c2k_knowledge_release r WHERE r.tenant_id = #{tenant} AND r.candidate_id = #{id})
+            + (SELECT count(*) FROM c2k_candidate c JOIN c2k_task_attempt a ON a.task_id = c.task_id
+                WHERE c.deleted_at IS NULL AND c.tenant_id = #{tenant} AND c.id = #{id} AND a.state IN ('QUEUED','RUNNING'))
+    </select>
+
+    <!-- 删除后原幂等键保留，迟到导入不能重建已删除候选。 -->
+    <select id="deletedRequest" resultType="int">
+        SELECT count(*) FROM c2k_candidate
+        WHERE tenant_id = #{tenant} AND owner_id = #{owner} AND request_id = #{request} AND deleted_at IS NOT NULL
+    </select>
+
 </mapper>

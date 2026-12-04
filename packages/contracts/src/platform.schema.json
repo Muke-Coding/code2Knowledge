@@ -35,10 +35,7 @@
         "role": {
           "type": "string",
           "description": "受保护基础身份，不用于判断当前管理动作；自定义角色动作见permissions。",
-          "enum": [
-            "ADMIN",
-            "MEMBER"
-          ]
+          "enum": ["ADMIN", "MEMBER"]
         },
         "permissions": {
           "type": "array",
@@ -62,13 +59,7 @@
       "description": "企业成员管理视图，禁止返回密码摘要。",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "id",
-        "username",
-        "displayName",
-        "role",
-        "enabled"
-      ],
+      "required": ["id", "username", "displayName", "role", "enabled"],
       "properties": {
         "id": {
           "type": "string",
@@ -85,10 +76,7 @@
         "role": {
           "type": "string",
           "description": "受保护基础身份ADMIN或MEMBER，不代表全部附加角色。",
-          "enum": [
-            "ADMIN",
-            "MEMBER"
-          ]
+          "enum": ["ADMIN", "MEMBER"]
         },
         "enabled": {
           "type": "boolean",
@@ -100,11 +88,7 @@
       "description": "目录元数据，catalog.read不代表来源或知识读取。",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "id",
-        "name",
-        "description"
-      ],
+      "required": ["id", "name", "description"],
       "properties": {
         "id": {
           "type": "string",
@@ -124,11 +108,7 @@
       "description": "单系统目录读取授权，不代表知识授权。",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "memberId",
-        "displayName",
-        "action"
-      ],
+      "required": ["memberId", "displayName", "action"],
       "properties": {
         "memberId": {
           "type": "string",
@@ -141,9 +121,7 @@
         "action": {
           "type": "string",
           "description": "仅目录读取动作。",
-          "enum": [
-            "catalog.read"
-          ]
+          "enum": ["catalog.read"]
         }
       }
     },
@@ -151,10 +129,7 @@
       "description": "当前会话写保护令牌，不是访问令牌。",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "headerName",
-        "token"
-      ],
+      "required": ["headerName", "token"],
       "properties": {
         "headerName": {
           "type": "string",
@@ -170,10 +145,7 @@
       "description": "不含敏感正文的稳定HTTP错误。",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "code",
-        "message"
-      ],
+      "required": ["code", "message"],
       "properties": {
         "code": {
           "type": "string",
@@ -189,15 +161,7 @@
       "description": "所有者私有设备视图，不含凭证；仅接入健康不代表可执行任务。",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "id",
-        "name",
-        "os",
-        "arch",
-        "version",
-        "status",
-        "lastSeen"
-      ],
+      "required": ["id", "name", "os", "arch", "version", "status", "lastSeen"],
       "properties": {
         "id": {
           "type": "string",
@@ -222,11 +186,7 @@
         "status": {
           "type": "string",
           "description": "心跳派生状态，撤销或停用优先。",
-          "enum": [
-            "ONLINE",
-            "OFFLINE",
-            "REVOKED"
-          ]
+          "enum": ["ONLINE", "OFFLINE", "REVOKED"]
         },
         "lastSeen": {
           "type": "string",
@@ -238,11 +198,7 @@
       "description": "短时单次配对资料，仅创建时返回原码，禁止日志记录。",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "id",
-        "code",
-        "expiresAt"
-      ],
+      "required": ["id", "code", "expiresAt"],
       "properties": {
         "id": {
           "type": "string",
@@ -262,11 +218,7 @@
       "description": "配对兑换成功，仅设备本地持久化，禁止日志和浏览器展示。",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "id",
-        "token",
-        "expiresAt"
-      ],
+      "required": ["id", "token", "expiresAt"],
       "properties": {
         "id": {
           "type": "string",
@@ -286,11 +238,7 @@
       "description": "设备认证后心跳确认，服务端时钟为状态事实源。",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "id",
-        "status",
-        "serverTime"
-      ],
+      "required": ["id", "status", "serverTime"],
       "properties": {
         "id": {
           "type": "string",
@@ -299,9 +247,7 @@
         "status": {
           "type": "string",
           "description": "当前设备状态。",
-          "enum": [
-            "ONLINE"
-          ]
+          "enum": ["ONLINE"]
         },
         "serverTime": {
           "type": "string",
@@ -313,11 +259,7 @@
       "description": "已实现动作目录，未知或未来动作不能配置。",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "code",
-        "name",
-        "description"
-      ],
+      "required": ["code", "name", "description"],
       "properties": {
         "code": {
           "type": "string",
@@ -337,14 +279,7 @@
       "description": "角色与动作，内置角色受保护，不自动获得内容读取权。",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "id",
-        "name",
-        "description",
-        "builtIn",
-        "revision",
-        "permissions"
-      ],
+      "required": ["id", "name", "description", "builtIn", "revision", "permissions"],
       "properties": {
         "id": {
           "type": "string",
@@ -381,10 +316,7 @@
       "description": "成员附加角色分配，基础身份不受此入口修改。",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "revision",
-        "roleIds"
-      ],
+      "required": ["revision", "roleIds"],
       "properties": {
         "revision": {
           "type": "integer",
@@ -393,7 +325,7 @@
         },
         "roleIds": {
           "type": "array",
-          "description": "同企业自定义角色数组，空表示无附加角色。",
+          "description": "同企业内置或自定义角色数组，空表示无附加角色。",
           "items": {
             "type": "string"
           },
@@ -405,16 +337,7 @@
       "description": "来源公开元数据，不含正文；canAnalyze只代表当前资格，不证明远端或文件可访问。",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "id",
-        "name",
-        "kind",
-        "locator",
-        "branch",
-        "enabled",
-        "revision",
-        "canAnalyze"
-      ],
+      "required": ["id", "name", "kind", "locator", "branch", "enabled", "revision", "canAnalyze"],
       "properties": {
         "id": {
           "type": "string",
@@ -427,10 +350,7 @@
         "kind": {
           "type": "string",
           "description": "仓库或资料类型。",
-          "enum": [
-            "REPOSITORY",
-            "DOCUMENT"
-          ]
+          "enum": ["REPOSITORY", "DOCUMENT"]
         },
         "locator": {
           "type": "string",
@@ -459,11 +379,7 @@
       "description": "服务端授权过滤后分页，每页20项。",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "items",
-        "page",
-        "total"
-      ],
+      "required": ["items", "page", "total"],
       "properties": {
         "items": {
           "type": "array",
@@ -488,12 +404,7 @@
       "description": "来源成员资源授权，不自动获得角色动作或设备使用权。",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "memberId",
-        "displayName",
-        "sourceRevision",
-        "current"
-      ],
+      "required": ["memberId", "displayName", "sourceRevision", "current"],
       "properties": {
         "memberId": {
           "type": "string",
@@ -518,11 +429,7 @@
       "description": "本次资格检查结果，不是可复用票据，不执行逆向。",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "sourceId",
-        "revision",
-        "allowed"
-      ],
+      "required": ["sourceId", "revision", "allowed"],
       "properties": {
         "sourceId": {
           "type": "string",
@@ -653,11 +560,7 @@
       "description": "本人任务分页，不含隐藏数量。",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "items",
-        "page",
-        "total"
-      ],
+      "required": ["items", "page", "total"],
       "properties": {
         "items": {
           "type": "array",
@@ -679,7 +582,7 @@
       }
     },
     "TaskLease": {
-      "description": "设备当前领取租约，不进入浏览器或日志。",
+      "description": "设备预检协议2租约，供设备核对平台来源定位。",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -690,7 +593,8 @@
         "fence",
         "sourceId",
         "sourceRevision",
-        "branch"
+        "branch",
+        "locator"
       ],
       "properties": {
         "available": {
@@ -716,16 +620,20 @@
         },
         "sourceId": {
           "type": "string",
-          "description": "本机必须显式绑定的来源UUID。"
+          "description": "平台授权来源UUID。"
         },
         "sourceRevision": {
           "type": "integer",
-          "description": "本机来源绑定必须匹配的配置版本。",
+          "description": "创建任务时的来源配置版本快照。",
           "minimum": 0
         },
         "branch": {
           "type": "string",
-          "description": "只解析该本地分支，不联网、不切换工作区。"
+          "description": "设备自动拉取指定分支的最新提交。"
+        },
+        "locator": {
+          "type": "string",
+          "description": "当前已授权来源的无凭证Git地址，无任务为空串；设备使用本机Git权限自动拉取。"
         }
       }
     },
@@ -733,10 +641,7 @@
       "description": "服务端租约确认，false必须终止。",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "valid",
-        "state"
-      ],
+      "required": ["valid", "state"],
       "properties": {
         "valid": {
           "type": "boolean",
@@ -763,10 +668,7 @@
       "properties": {
         "outcome": {
           "type": "string",
-          "enum": [
-            "SUCCEEDED",
-            "FAILED"
-          ],
+          "enum": ["SUCCEEDED", "FAILED"],
           "description": "本地执行终态。"
         },
         "commitId": {
@@ -795,7 +697,27 @@
             "",
             "BINDING_REQUIRED",
             "SOURCE_CHANGED",
-            "PREFLIGHT_FAILED"
+            "SOURCE_FETCH_FAILED",
+            "SOURCE_FETCH_TIMEOUT",
+            "SOURCE_FETCH_DNS",
+            "SOURCE_FETCH_NETWORK",
+            "SOURCE_FETCH_AUTH",
+            "SOURCE_FETCH_BRANCH",
+            "SOURCE_FETCH_TLS",
+            "SOURCE_FETCH_NOT_FOUND",
+            "SOURCE_FETCH_TOOL",
+            "PREFLIGHT_FAILED",
+            "MATERIALS_FAILED",
+            "MATERIALS_LIMIT",
+            "MATERIALS_UNSAFE",
+            "MODEL_FAILED",
+            "MODEL_OUTPUT_LIMIT",
+            "EXECUTION_LOG_LIMIT",
+            "EXECUTION_LOG_FAILED",
+            "ASSET_VALIDATION_FAILED",
+            "UPLOAD_FAILED",
+            "CLI_UNAVAILABLE",
+            "ANALYSIS_TIMEOUT"
           ],
           "description": "固定失败码，不传日志。"
         }
@@ -805,13 +727,7 @@
       "type": "object",
       "description": "导入者私有的不可变候选版本，不代表审核或发布。",
       "additionalProperties": false,
-      "required": [
-        "id",
-        "digest",
-        "archiveBytes",
-        "createdAt",
-        "mode"
-      ],
+      "required": ["id", "digest", "archiveBytes", "createdAt", "mode"],
       "properties": {
         "id": {
           "type": "string",
@@ -836,29 +752,22 @@
         "mode": {
           "type": "string",
           "description": "明确为外部产物导入。",
-          "enum": [
-            "IMPORTED",
-            "EXECUTED"
-          ]
+          "enum": ["IMPORTED", "EXECUTED"]
         }
       }
     },
     "CandidatePage": {
       "type": "object",
-      "description": "仅包含当前仍有全部来源授权的本人候选分页。",
+      "description": "当前来源授权的本人候选分页；全资源动作可读本企业全部历史候选。",
       "additionalProperties": false,
-      "required": [
-        "items",
-        "page",
-        "total"
-      ],
+      "required": ["items", "page", "total"],
       "properties": {
         "items": {
           "type": "array",
           "description": "本页可读候选，最多20项。",
           "maxItems": 20,
           "items": {
-            "$ref": "#/$defs/Candidate"
+            "$ref": "#/$defs/CandidateSummary"
           }
         },
         "page": {
@@ -878,12 +787,7 @@
       "type": "object",
       "description": "包内单个资产的完整性摘要，不渲染或执行资产正文。",
       "additionalProperties": false,
-      "required": [
-        "path",
-        "sha256",
-        "bytes",
-        "meta"
-      ],
+      "required": ["path", "sha256", "bytes", "meta"],
       "properties": {
         "path": {
           "type": "string",
@@ -912,21 +816,12 @@
       "type": "object",
       "description": "固定版本纯契约校验报告，不证明来源声明真实性或业务正确性。",
       "additionalProperties": false,
-      "required": [
-        "version",
-        "digest",
-        "mode",
-        "skillVersion",
-        "contractVersion",
-        "assets"
-      ],
+      "required": ["version", "digest", "mode", "skillVersion", "contractVersion", "assets"],
       "properties": {
         "version": {
           "type": "string",
           "description": "包版本。",
-          "enum": [
-            "1"
-          ]
+          "enum": ["1"]
         },
         "digest": {
           "type": "string",
@@ -936,24 +831,17 @@
         "mode": {
           "type": "string",
           "description": "导入模式。",
-          "enum": [
-            "IMPORTED",
-            "EXECUTED"
-          ]
+          "enum": ["IMPORTED", "EXECUTED"]
         },
         "skillVersion": {
           "type": "string",
           "description": "固定Skill版本。",
-          "enum": [
-            "1.0.2"
-          ]
+          "enum": ["1.0.2"]
         },
         "contractVersion": {
           "type": "string",
           "description": "资产契约版本。",
-          "enum": [
-            "2.0"
-          ]
+          "enum": ["2.0"]
         },
         "assets": {
           "type": "array",
@@ -975,7 +863,9 @@
         "alias",
         "kind",
         "branch",
-        "locator"
+        "locator",
+        "directorySelectionId",
+        "paths"
       ],
       "properties": {
         "sourceId": {
@@ -995,10 +885,7 @@
         },
         "kind": {
           "type": "string",
-          "enum": [
-            "REPOSITORY",
-            "DOCUMENT"
-          ],
+          "enum": ["REPOSITORY", "DOCUMENT"],
           "description": "平台来源类型"
         },
         "branch": {
@@ -1008,8 +895,20 @@
         },
         "locator": {
           "type": "string",
-          "description": "资料根内相对定位；代码为空",
+          "description": "资料根内相对定位；代码为空；设备目录选择为空串表示整个所选目录。",
           "maxLength": 1000
+        },
+        "directorySelectionId": {
+          "type": "string",
+          "description": "资料来源的设备目录选择UUID；代码和旧资料为空串。",
+          "maxLength": 36
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "仓库内精确路径或目录；空数组全仓库，草稿null沿用默认。"
         }
       }
     },
@@ -1042,7 +941,8 @@
         "scope",
         "documentsChoice",
         "sources",
-        "candidateId"
+        "candidateId",
+        "agentId"
       ],
       "properties": {
         "id": {
@@ -1143,11 +1043,7 @@
         },
         "documentsChoice": {
           "type": "string",
-          "enum": [
-            "INCLUDE",
-            "NONE",
-            ""
-          ],
+          "enum": ["INCLUDE", "NONE", ""],
           "description": "显式资料选择"
         },
         "sources": {
@@ -1163,6 +1059,11 @@
           "type": "string",
           "description": "本次尝试成功提交的私有候选；未提交为空",
           "maxLength": 36
+        },
+        "agentId": {
+          "type": "string",
+          "description": "本次选定执行CLI；草稿未选择为null，空领取为空字符串，历史未指定任务为legacy，仅沿用设备原配置",
+          "enum": ["claude", "codex", "opencode", "legacy"]
         }
       }
     },
@@ -1170,11 +1071,7 @@
       "description": "本人逆向任务分页",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "items",
-        "page",
-        "total"
-      ],
+      "required": ["items", "page", "total"],
       "properties": {
         "items": {
           "type": "array",
@@ -1212,7 +1109,8 @@
         "domain",
         "scope",
         "documentsChoice",
-        "sources"
+        "sources",
+        "agentId"
       ],
       "properties": {
         "available": {
@@ -1238,16 +1136,16 @@
         },
         "sourceId": {
           "type": "string",
-          "description": "本机必须显式绑定的来源UUID。"
+          "description": "平台授权来源UUID。"
         },
         "sourceRevision": {
           "type": "integer",
-          "description": "本机来源绑定必须匹配的配置版本。",
+          "description": "创建任务时的来源配置版本快照。",
           "minimum": 0
         },
         "branch": {
           "type": "string",
-          "description": "只解析该本地分支，不联网、不切换工作区。"
+          "description": "设备使用本机Git权限自动拉取该分支最新提交。"
         },
         "product": {
           "type": "string",
@@ -1266,11 +1164,7 @@
         },
         "documentsChoice": {
           "type": "string",
-          "enum": [
-            "INCLUDE",
-            "NONE",
-            ""
-          ],
+          "enum": ["INCLUDE", "NONE", ""],
           "description": "显式资料选择"
         },
         "sources": {
@@ -1281,6 +1175,11 @@
           "items": {
             "$ref": "#/$defs/AnalysisSource"
           }
+        },
+        "agentId": {
+          "type": "string",
+          "description": "本次选定执行CLI；草稿未选择为null，空领取为空字符串，历史未指定任务为legacy，仅沿用设备原配置",
+          "enum": ["", "claude", "codex", "opencode", "legacy"]
         }
       }
     },
@@ -1301,7 +1200,8 @@
         "createdAt",
         "decidedAt",
         "submitterName",
-        "reviewerName"
+        "reviewerName",
+        "name"
       ],
       "properties": {
         "id": {
@@ -1327,19 +1227,12 @@
         "method": {
           "type": "string",
           "description": "SELF或ASSIGNED，不代替审核动作。",
-          "enum": [
-            "SELF",
-            "ASSIGNED"
-          ]
+          "enum": ["SELF", "ASSIGNED"]
         },
         "state": {
           "type": "string",
           "description": "审核状态，与原包及发布状态独立。",
-          "enum": [
-            "PENDING",
-            "CONFIRMED",
-            "REJECTED"
-          ]
+          "enum": ["PENDING", "CONFIRMED", "REJECTED"]
         },
         "revision": {
           "type": "integer",
@@ -1368,6 +1261,10 @@
           "type": "string",
           "maxLength": 80,
           "description": "审核人当前显示名称，不作为身份依据。"
+        },
+        "name": {
+          "type": "string",
+          "description": "固定任务或已校验材料的业务显示名称，不作为授权标识。"
         }
       }
     },
@@ -1375,11 +1272,7 @@
       "type": "object",
       "description": "审核权限过滤分页。",
       "additionalProperties": false,
-      "required": [
-        "items",
-        "page",
-        "total"
-      ],
+      "required": ["items", "page", "total"],
       "properties": {
         "items": {
           "type": "array",
@@ -1405,10 +1298,7 @@
       "type": "object",
       "description": "当前候选可选审核人摘要，不隐含授权。",
       "additionalProperties": false,
-      "required": [
-        "id",
-        "displayName"
-      ],
+      "required": ["id", "displayName"],
       "properties": {
         "id": {
           "type": "string",
@@ -1424,11 +1314,7 @@
       "type": "object",
       "description": "通过原包及资产摘要校验的纯文本，不能作为HTML执行。",
       "additionalProperties": false,
-      "required": [
-        "path",
-        "sha256",
-        "content"
-      ],
+      "required": ["path", "sha256", "content"],
       "properties": {
         "path": {
           "type": "string",
@@ -1451,14 +1337,7 @@
       "type": "object",
       "additionalProperties": false,
       "description": "源目录按当前动作过滤的可达页面，不包含资源范围。",
-      "required": [
-        "path",
-        "title",
-        "group",
-        "groupTitle",
-        "permission",
-        "visible"
-      ],
+      "required": ["path", "title", "group", "groupTitle", "groupOrder", "permission", "visible"],
       "properties": {
         "path": {
           "type": "string",
@@ -1488,6 +1367,11 @@
         "visible": {
           "type": "boolean",
           "description": "仅导航显示，不撤销动作或路由资格。"
+        },
+        "groupOrder": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "目录在侧栏中的升序位置。"
         }
       }
     },
@@ -1495,31 +1379,17 @@
       "type": "object",
       "description": "设备自报的脱敏本机检查项；不是平台信任证明或模型质量结论。",
       "additionalProperties": false,
-      "required": [
-        "code",
-        "status"
-      ],
+      "required": ["code", "status"],
       "properties": {
         "code": {
           "type": "string",
           "description": "固定检查类型。",
-          "enum": [
-            "NODE",
-            "GIT",
-            "SKILL",
-            "AGENT",
-            "CREDENTIAL",
-            "MATERIALS"
-          ]
+          "enum": ["NODE", "GIT", "SKILL", "AGENT", "CREDENTIAL", "MATERIALS"]
         },
         "status": {
           "type": "string",
           "description": "本机检查状态。",
-          "enum": [
-            "PASS",
-            "FAIL",
-            "NOT_CHECKED"
-          ]
+          "enum": ["PASS", "FAIL", "NOT_CHECKED"]
         }
       }
     },
@@ -1527,13 +1397,7 @@
       "type": "object",
       "description": "本人本次设备与来源选择的短期就绪检查，不代替执行授权。",
       "additionalProperties": false,
-      "required": [
-        "id",
-        "state",
-        "expiresAt",
-        "sources",
-        "checks"
-      ],
+      "required": ["id", "state", "expiresAt", "sources", "checks", "agentId"],
       "properties": {
         "id": {
           "type": "string",
@@ -1542,12 +1406,7 @@
         "state": {
           "type": "string",
           "description": "平台状态，过期不再表示就绪。",
-          "enum": [
-            "PENDING",
-            "CHECKING",
-            "COMPLETE",
-            "EXPIRED"
-          ]
+          "enum": ["PENDING", "CHECKING", "COMPLETE", "EXPIRED"]
         },
         "expiresAt": {
           "type": "string",
@@ -1568,6 +1427,11 @@
             "$ref": "#/$defs/ReadinessCheck"
           },
           "maxItems": 6
+        },
+        "agentId": {
+          "type": "string",
+          "description": "本次选定执行CLI；草稿未选择为null，空领取为空字符串，历史未指定任务为legacy，仅沿用设备原配置",
+          "enum": ["", "claude", "codex", "opencode", "legacy"]
         }
       }
     },
@@ -1575,14 +1439,7 @@
       "type": "object",
       "description": "Department企业管理公开契约，不含凭证。",
       "additionalProperties": false,
-      "required": [
-        "id",
-        "parentId",
-        "name",
-        "sortOrder",
-        "enabled",
-        "revision"
-      ],
+      "required": ["id", "parentId", "name", "sortOrder", "enabled", "revision"],
       "properties": {
         "id": {
           "type": "string",
@@ -1614,10 +1471,7 @@
       "type": "object",
       "description": "MemberDepartment企业管理公开契约，不含凭证。",
       "additionalProperties": false,
-      "required": [
-        "departmentId",
-        "revision"
-      ],
+      "required": ["departmentId", "revision"],
       "properties": {
         "departmentId": {
           "type": "string",
@@ -1726,10 +1580,7 @@
       "type": "object",
       "description": "当前有效会话最小锁状态，不携带业务权限或凭证。",
       "additionalProperties": false,
-      "required": [
-        "locked",
-        "displayName"
-      ],
+      "required": ["locked", "displayName"],
       "properties": {
         "locked": {
           "type": "boolean",
@@ -1745,14 +1596,7 @@
       "type": "object",
       "description": "本人账户资料，角色和部门只读，不携带密码。",
       "additionalProperties": false,
-      "required": [
-        "username",
-        "displayName",
-        "tenantName",
-        "departmentName",
-        "roles",
-        "revision"
-      ],
+      "required": ["username", "displayName", "tenantName", "departmentName", "roles", "revision"],
       "properties": {
         "username": {
           "type": "string",
@@ -1787,10 +1631,7 @@
       "type": "object",
       "description": "用户页只读主部门关联；需同时具备成员与部门读取，不授予任何资源权限。",
       "additionalProperties": false,
-      "required": [
-        "memberId",
-        "departmentId"
-      ],
+      "required": ["memberId", "departmentId"],
       "properties": {
         "memberId": {
           "type": "string",
@@ -1799,6 +1640,909 @@
         "departmentId": {
           "type": "string",
           "description": "主部门UUID；未分配为空串。"
+        }
+      }
+    },
+    "CandidateSummary": {
+      "type": "object",
+      "description": "导入者私有的不可变候选版本，不代表审核或发布。",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "digest",
+        "archiveBytes",
+        "createdAt",
+        "mode",
+        "name",
+        "product",
+        "domain",
+        "scope",
+        "reviewState",
+        "reviewId",
+        "taskId"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "候选UUID。",
+          "pattern": "^[a-f0-9-]{36}$"
+        },
+        "digest": {
+          "type": "string",
+          "description": "规范资产清单SHA256。",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "archiveBytes": {
+          "type": "integer",
+          "description": "原ZIP字节数。",
+          "minimum": 0,
+          "maximum": 8388608
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "服务端接收时间。"
+        },
+        "mode": {
+          "type": "string",
+          "description": "IMPORTED为既有包导入，EXECUTED为受控任务回传；接入方式不决定审核或发布状态。",
+          "enum": ["IMPORTED", "EXECUTED"]
+        },
+        "name": {
+          "type": "string",
+          "description": "成果业务名称；平台执行取任务名称，导入取校验元数据或明确回退名。"
+        },
+        "product": {
+          "type": "string",
+          "description": "固定业务产品名称，多个使用顿号连接；原包未声明为空。"
+        },
+        "domain": {
+          "type": "string",
+          "description": "固定业务域名称；原包未声明为空。"
+        },
+        "scope": {
+          "type": "string",
+          "description": "平台任务固定业务范围；导入未声明为空，不推测正文。"
+        },
+        "reviewState": {
+          "type": "string",
+          "description": "最近送审状态：UNSUBMITTED/PENDING/CONFIRMED/REJECTED，不代表发布。"
+        },
+        "reviewId": {
+          "type": "string",
+          "description": "最近审核UUID；从未送审为空，审核读取仍独立校验。"
+        },
+        "taskId": {
+          "type": "string",
+          "description": "平台任务UUID，导入为空；任务读取须独立鉴权。"
+        }
+      }
+    },
+    "WorkorderSource": {
+      "description": "草稿中的来源引用；仅执行时验证当前授权和配置版本。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sourceId", "revision", "alias", "paths", "branch"],
+      "properties": {
+        "sourceId": {
+          "type": ["string", "null"],
+          "description": "来源UUID，未填写为null。"
+        },
+        "revision": {
+          "type": ["integer", "null"],
+          "description": "选择时配置版本，未填写为null。"
+        },
+        "alias": {
+          "type": ["string", "null"],
+          "description": "材料稳定别名，未填写为null。"
+        },
+        "paths": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "string"
+          },
+          "description": "仓库内精确路径或目录；空数组全仓库，草稿null沿用默认。"
+        },
+        "branch": {
+          "type": ["string", "null"],
+          "description": "本次代码分支，null或空串沿用来源默认。"
+        },
+        "directorySelectionId": {
+          "type": ["string", "null"],
+          "description": "资料来源的设备目录选择UUID；代码未选择为null。"
+        }
+      }
+    },
+    "WorkorderDefinition": {
+      "description": "可未完成的类型化草稿；不携带模型或本机路径。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "product",
+        "domain",
+        "scope",
+        "documentsChoice",
+        "deviceId",
+        "requestId",
+        "sources",
+        "agentId"
+      ],
+      "properties": {
+        "name": {
+          "type": ["string", "null"],
+          "description": "工单名称，未填写为null。"
+        },
+        "product": {
+          "type": ["string", "null"],
+          "description": "产品稳定标识，未填写为null。"
+        },
+        "domain": {
+          "type": ["string", "null"],
+          "description": "业务域稳定标识，未填写为null。"
+        },
+        "scope": {
+          "type": ["string", "null"],
+          "description": "业务目标与范围，未填写为null。"
+        },
+        "documentsChoice": {
+          "type": ["string", "null"],
+          "description": "INCLUDE或NONE，未选择为null。"
+        },
+        "deviceId": {
+          "type": ["string", "null"],
+          "description": "本人设备UUID，未选择为null。"
+        },
+        "requestId": {
+          "type": ["string", "null"],
+          "description": "服务端保留字段，保存草稿始终为null。"
+        },
+        "sources": {
+          "type": ["array", "null"],
+          "items": {
+            "$ref": "#/$defs/WorkorderSource"
+          },
+          "description": "显式来源引用，未选择为null。"
+        },
+        "agentId": {
+          "type": ["string", "null"],
+          "description": "本次选定执行CLI；草稿未选择为null，空领取为空字符串，历史未指定任务为legacy，仅沿用设备原配置",
+          "enum": ["claude", "codex", "opencode", null]
+        }
+      }
+    },
+    "Workorder": {
+      "description": "本人持久化工单；执行引用不赋予内容读取权。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "revision",
+        "definition",
+        "currentTaskId",
+        "executionIds",
+        "publicationState",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "工单稳定UUID。"
+        },
+        "revision": {
+          "type": "integer",
+          "description": "控制版本，从0递增。"
+        },
+        "definition": {
+          "$ref": "#/$defs/WorkorderDefinition",
+          "description": "类型化草稿，可未完成。"
+        },
+        "currentTaskId": {
+          "type": "string",
+          "description": "最近关联任务，无则空字符串。"
+        },
+        "executionIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "历史任务UUID列表。"
+        },
+        "publicationState": {
+          "type": "string",
+          "enum": ["NONE", "QUEUED", "BUILDING", "READY", "FAILED"],
+          "description": "当前任务发布状态；READY表示工单已完成，集合停止发布或回滚不重新打开工单。"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "创建UTC时间。"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "更新UTC时间。"
+        }
+      }
+    },
+    "WorkorderPage": {
+      "description": "本人工单20条分页。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "page", "total"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Workorder"
+          },
+          "description": "本页工单。"
+        },
+        "page": {
+          "type": "integer",
+          "description": "起始1页码。"
+        },
+        "total": {
+          "type": "integer",
+          "description": "隔离后总数。"
+        }
+      }
+    },
+    "KnowledgeCollection": {
+      "type": "object",
+      "description": "可见集合元数据；不代表内容权限。",
+      "additionalProperties": false,
+      "required": ["id", "name", "activeReleaseId", "revision"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "集合UUID。"
+        },
+        "name": {
+          "type": "string",
+          "description": "业务集合名称。"
+        },
+        "activeReleaseId": {
+          "type": "string",
+          "description": "当前激活版本，无则空串。"
+        },
+        "revision": {
+          "type": "integer",
+          "description": "集合控制版本。"
+        }
+      }
+    },
+    "KnowledgePage": {
+      "type": "object",
+      "description": "授权集合20条分页。",
+      "additionalProperties": false,
+      "required": ["items", "page", "total"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KnowledgeCollection"
+          },
+          "description": "本页集合元数据。"
+        },
+        "page": {
+          "type": "integer",
+          "description": "起始1页码。"
+        },
+        "total": {
+          "type": "integer",
+          "description": "过滤后总数。"
+        }
+      }
+    },
+    "KnowledgeRelease": {
+      "type": "object",
+      "description": "不可变发布内容的构建状态，不含内部租约。",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "collectionId",
+        "candidateId",
+        "reviewId",
+        "digest",
+        "state",
+        "message",
+        "createdAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "发布UUID。"
+        },
+        "collectionId": {
+          "type": "string",
+          "description": "集合UUID。"
+        },
+        "candidateId": {
+          "type": "string",
+          "description": "候选UUID，仅作追溯不赋予访问权。"
+        },
+        "reviewId": {
+          "type": "string",
+          "description": "审核UUID，不赋予访问权。"
+        },
+        "digest": {
+          "type": "string",
+          "description": "不可变候选指纹。"
+        },
+        "state": {
+          "type": "string",
+          "description": "构建状态：QUEUED、BUILDING、READY或FAILED。"
+        },
+        "message": {
+          "type": "string",
+          "description": "安全构建说明。"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "创建UTC时间。"
+        }
+      }
+    },
+    "KnowledgeEntry": {
+      "type": "object",
+      "description": "独立授权激活版本的业务条目；证据不在响应内。",
+      "additionalProperties": false,
+      "required": ["releaseId", "entryKey", "knowledgeId", "kind", "title", "assetPath", "body"],
+      "properties": {
+        "releaseId": {
+          "type": "string",
+          "description": "固定版本UUID。"
+        },
+        "entryKey": {
+          "type": "string",
+          "description": "版本内条目键。"
+        },
+        "knowledgeId": {
+          "type": "string",
+          "description": "原始知识ID。"
+        },
+        "kind": {
+          "type": "string",
+          "description": "已识别业务/图/映射类别。"
+        },
+        "title": {
+          "type": "string",
+          "description": "业务标题。"
+        },
+        "assetPath": {
+          "type": "string",
+          "description": "包内来源定位。"
+        },
+        "body": {
+          "type": "string",
+          "description": "证据剥离后的结构化JSON。"
+        },
+        "packageId": {
+          "type": "string",
+          "description": "稳定知识包UUID，历史未归属为空。"
+        },
+        "originReleaseId": {
+          "type": "string",
+          "description": "条目原始包版本UUID，区别于集合完整快照。"
+        },
+        "collectionId": {
+          "type": "string",
+          "description": "跨库检索集合UUID，局部查询为空。"
+        },
+        "collectionName": {
+          "type": "string",
+          "description": "跨库检索集合名称，局部查询为空。"
+        }
+      }
+    },
+    "KnowledgeSubject": {
+      "type": "object",
+      "description": "独立知识授权主体摘要。",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "主体UUID。"
+        },
+        "name": {
+          "type": "string",
+          "description": "当前显示名称。"
+        }
+      }
+    },
+    "KnowledgeGrant": {
+      "type": "object",
+      "description": "当前独立知识资源授权。",
+      "additionalProperties": false,
+      "required": ["subjectKind", "subjectId", "subjectName", "capability", "includeChildren"],
+      "properties": {
+        "subjectKind": {
+          "type": "string",
+          "description": "主体类别。"
+        },
+        "subjectId": {
+          "type": "string",
+          "description": "主体UUID。"
+        },
+        "subjectName": {
+          "type": "string",
+          "description": "当前名称。"
+        },
+        "capability": {
+          "type": "string",
+          "description": "知识或证据能力。"
+        },
+        "includeChildren": {
+          "type": "boolean",
+          "description": "部门是否包含下级。"
+        }
+      }
+    },
+    "McpEndpoint": {
+      "description": "独立MCP接入元数据，不包含凭证摘要。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "collectionIds", "tools", "enabled", "revision", "expiresAt"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "消费身份UUID。"
+        },
+        "name": {
+          "type": "string",
+          "description": "接入名称。"
+        },
+        "collectionIds": {
+          "type": "array",
+          "description": "显式集合范围。",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tools": {
+          "type": "array",
+          "description": "只读工具白名单。",
+          "items": {
+            "type": "string"
+          }
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "当前是否启用。"
+        },
+        "revision": {
+          "type": "integer",
+          "description": "控制版本。"
+        },
+        "expiresAt": {
+          "type": "string",
+          "description": "到期时间。"
+        }
+      }
+    },
+    "McpCredential": {
+      "description": "创建或轮换一次性凭证，禁止缓存。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "token", "revision"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "消费身份UUID。"
+        },
+        "token": {
+          "type": "string",
+          "description": "仅一次返回的高熵凭证。"
+        },
+        "revision": {
+          "type": "integer",
+          "description": "当前控制版本。"
+        }
+      }
+    },
+    "SourceImport": {
+      "description": "来源元数据批次结果，不含正文。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["createdCount", "reusedCount", "sourceIds"],
+      "properties": {
+        "createdCount": {
+          "type": "integer",
+          "description": "新建数量，条。"
+        },
+        "reusedCount": {
+          "type": "integer",
+          "description": "复用数量，条。"
+        },
+        "sourceIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "输入顺序来源UUID，最多500项。"
+        }
+      }
+    },
+    "ExecutionEvent": {
+      "description": "当前尝试的规范化Agent日志片段；历史原始输出只读保留，服务按管道和接收顺序存储。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "attemptId", "sequence", "stream", "data", "createdAt"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,18}$",
+          "description": "数据库接收顺序字符串，避免长整数精度损失。"
+        },
+        "attemptId": {
+          "type": "string",
+          "description": "不可变尝试UUID。"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "服务端接收UTC时间。"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "本次尝试单调递增的片段序号，用于幂等和增量恢复。"
+        },
+        "stream": {
+          "type": "string",
+          "enum": ["stdout", "stderr", "runtime"],
+          "description": "stdout为Agent语义事件，stderr可承载历史诊断输出，runtime为固定设备操作；新设备原始诊断仅留本机。"
+        },
+        "data": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 5464,
+          "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$",
+          "description": "1至4096日志字节的标准Base64，保留跨片UTF8；按游标分页读取，无任务累计额度。"
+        }
+      }
+    },
+    "AgentProbe": {
+      "type": "object",
+      "description": "固定CLI发现事实，不表示账号或任务就绪。",
+      "additionalProperties": false,
+      "required": ["id", "state", "version"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["claude", "codex", "opencode", "codebuddy"],
+          "description": "固定CLI标识。"
+        },
+        "state": {
+          "type": "string",
+          "enum": ["FOUND", "NOT_FOUND", "UNAVAILABLE"],
+          "description": "版本探测成功、未发现或不可用。"
+        },
+        "version": {
+          "type": "string",
+          "maxLength": 14,
+          "description": "安全数字版本；未成功为空。"
+        }
+      }
+    },
+    "AgentInventory": {
+      "type": "object",
+      "description": "本人设备最后一次CLI探测快照。",
+      "additionalProperties": false,
+      "required": ["agents", "scannedAt"],
+      "properties": {
+        "agents": {
+          "type": "string",
+          "maxLength": 8192,
+          "description": "经严格校验的固定CLI数组JSON；未扫描为空数组。"
+        },
+        "scannedAt": {
+          "type": "string",
+          "description": "服务端扫描时间；未扫描为空。"
+        }
+      }
+    },
+    "DirectorySelection": {
+      "description": "设备目录选择请求；平台不接收绝对路径，仅接收完成事实。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "deviceId",
+        "sourceId",
+        "sourceRevision",
+        "state",
+        "fileCount",
+        "message",
+        "expiresAt",
+        "createdAt",
+        "completedAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "选择请求UUID。"
+        },
+        "deviceId": {
+          "type": "string",
+          "description": "所有者设备UUID。"
+        },
+        "sourceId": {
+          "type": "string",
+          "description": "平台资料来源UUID。"
+        },
+        "sourceRevision": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "创建时来源配置版本。"
+        },
+        "state": {
+          "type": "string",
+          "enum": ["PENDING", "CLAIMED", "COMPLETED", "CANCELLED", "FAILED", "EXPIRED"],
+          "description": "等待、领取、完成、取消、失败或过期。"
+        },
+        "fileCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 128,
+          "description": "所选目录内登记文件数；未完成为0。"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "固定安全说明，不含本机路径。"
+        },
+        "expiresAt": {
+          "type": "string",
+          "description": "请求UTC到期时间。"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "创建UTC时间。"
+        },
+        "completedAt": {
+          "type": "string",
+          "description": "完成UTC时间；未完成为空串。"
+        }
+      }
+    },
+    "DirectorySelectionLease": {
+      "description": "设备领取的目录选择请求，不包含绝对路径。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["available", "id", "sourceId", "sourceRevision", "sourceName", "expiresAt"],
+      "properties": {
+        "available": {
+          "type": "boolean",
+          "description": "是否有待选择请求。"
+        },
+        "id": {
+          "type": "string",
+          "description": "请求UUID。"
+        },
+        "sourceId": {
+          "type": "string",
+          "description": "平台资料来源UUID。"
+        },
+        "sourceRevision": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "来源配置版本。"
+        },
+        "sourceName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "来源显示名称。"
+        },
+        "expiresAt": {
+          "type": "string",
+          "description": "请求UTC到期时间。"
+        }
+      }
+    },
+    "PairingStatus": {
+      "type": "object",
+      "description": "本人单次配对的兑换确认，不含凭证。",
+      "additionalProperties": false,
+      "required": ["state", "deviceId"],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": ["WAITING", "PAIRED", "EXPIRED"],
+          "description": "等待、已兑换、失效。"
+        },
+        "deviceId": {
+          "type": "string",
+          "description": "本次兑换设备UUID，未兑换或失效为空。"
+        }
+      }
+    },
+    "MenuGroupSetting": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "固定菜单目录的企业显示配置，不含页面权限或任意路由。",
+      "required": ["group", "title", "sortOrder", "visible", "revision"],
+      "properties": {
+        "group": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "固定目录标识。"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "目录显示名称。"
+        },
+        "sortOrder": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9999,
+          "description": "目录升序位置。"
+        },
+        "visible": {
+          "type": "boolean",
+          "description": "目录是否显示；隐藏不撤销页面动作或路由资格。"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "当前乐观版本。"
+        }
+      }
+    },
+    "KnowledgeFile": {
+      "type": "object",
+      "description": "发布快照内的知识文件定位，不开放候选。",
+      "additionalProperties": false,
+      "required": ["releaseId", "packageId", "packageName", "path"],
+      "properties": {
+        "releaseId": {
+          "type": "string",
+          "description": "完整发布快照UUID。"
+        },
+        "packageId": {
+          "type": "string",
+          "description": "集合内稳定知识包UUID。"
+        },
+        "packageName": {
+          "type": "string",
+          "description": "包显示名称。"
+        },
+        "path": {
+          "type": "string",
+          "description": "包内相对路径。"
+        }
+      }
+    },
+    "KnowledgeFileContent": {
+      "type": "object",
+      "description": "剥离证据的已发布文件知识投影。",
+      "additionalProperties": false,
+      "required": ["releaseId", "packageId", "path", "content"],
+      "properties": {
+        "releaseId": {
+          "type": "string",
+          "description": "固定完整快照UUID。"
+        },
+        "packageId": {
+          "type": "string",
+          "description": "稳定包UUID。"
+        },
+        "path": {
+          "type": "string",
+          "description": "包内相对路径。"
+        },
+        "content": {
+          "type": "string",
+          "description": "剥离证据后的UTF8知识正文，不等同原始字节。"
+        }
+      }
+    },
+    "EmbeddingSettings": {
+      "type": "object",
+      "description": "平台模型设置白名单，密钥仅写。",
+      "additionalProperties": false,
+      "required": [
+        "revision",
+        "enabled",
+        "provider",
+        "endpoint",
+        "model",
+        "dimensions",
+        "authenticationRequired",
+        "externalAuthorized",
+        "sendDimensions",
+        "secretConfigured"
+      ],
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "description": "设置CAS版本，非负。"
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "是否启用平台语义检索。"
+        },
+        "provider": {
+          "type": "string",
+          "description": "固定适配器标识。"
+        },
+        "endpoint": {
+          "type": "string",
+          "description": "完整嵌入端点。"
+        },
+        "model": {
+          "type": "string",
+          "description": "精确模型名称。"
+        },
+        "dimensions": {
+          "type": "integer",
+          "description": "固定向量维度。"
+        },
+        "authenticationRequired": {
+          "type": "boolean",
+          "description": "是否发送专用认证。"
+        },
+        "externalAuthorized": {
+          "type": "boolean",
+          "description": "是否明确授权公网模型接收业务知识。"
+        },
+        "sendDimensions": {
+          "type": "boolean",
+          "description": "是否发送可选维度参数。"
+        },
+        "secretConfigured": {
+          "type": "boolean",
+          "description": "仅标记是否保存密钥，绝不返回值。"
+        },
+        "tested": {
+          "type": "boolean",
+          "description": "最近一次是否验证通过；读取时仅对已保存且模型身份匹配的配置为true，不代表持续在线。"
+        },
+        "testedDimensions": {
+          "type": "integer",
+          "description": "本次实测维度，未测为0。"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["builtin", "custom"],
+          "description": "模型来源，builtin仅使用部署白名单；旧响应缺省custom。"
+        },
+        "builtinModelId": {
+          "type": "string",
+          "description": "内置模型稳定ID，其他模型为空。"
+        }
+      }
+    },
+    "BuiltinEmbeddingModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "系统内置嵌入模型；状态来自部署推理服务，不包含地址或目录。",
+      "required": ["id", "name", "dimensions", "installed", "loaded", "status"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "稳定模型白名单ID。"
+        },
+        "name": {
+          "type": "string",
+          "description": "界面展示名称。"
+        },
+        "dimensions": {
+          "type": "integer",
+          "description": "固定输出维度。"
+        },
+        "installed": {
+          "type": "boolean",
+          "description": "部署服务确认权重已安装且维度匹配。"
+        },
+        "loaded": {
+          "type": "boolean",
+          "description": "已加载到推理服务内存，不代表语义质量验收。"
+        },
+        "status": {
+          "type": "string",
+          "description": "安装或服务连接状态。"
         }
       }
     }

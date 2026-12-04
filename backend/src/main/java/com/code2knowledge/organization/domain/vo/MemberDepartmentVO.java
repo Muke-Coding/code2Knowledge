@@ -7,6 +7,7 @@ import lombok.Value;
 public class MemberDepartmentVO {
     /** 主部门UUID，未分配为空串。 */
     String departmentId;
+
     /** 分配乐观版本。 */
     int revision;
 }

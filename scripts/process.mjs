@@ -12,10 +12,20 @@ export async function run(command, args, env) {
   const child = spawn(command, args, { stdio: 'inherit', env });
   let interrupted = false;
   /** @returns 向直接CLI转发终止信号，让其先回收自建服务，无业务返回。 */
-  function stop() { interrupted = true; child.kill('SIGTERM'); }
-  process.once('SIGTERM', stop); process.once('SIGINT', stop);
+  function stop() {
+    interrupted = true;
+    child.kill('SIGTERM');
+  }
+  process.once('SIGTERM', stop);
+  process.once('SIGINT', stop);
   try {
-    const code = await new Promise((done, reject) => { child.once('error', reject); child.once('exit', done); });
+    const code = await new Promise((done, reject) => {
+      child.once('error', reject);
+      child.once('exit', done);
+    });
     return interrupted ? 130 : typeof code === 'number' ? code : 1;
-  } finally { process.removeListener('SIGTERM', stop); process.removeListener('SIGINT', stop); }
+  } finally {
+    process.removeListener('SIGTERM', stop);
+    process.removeListener('SIGINT', stop);
+  }
 }

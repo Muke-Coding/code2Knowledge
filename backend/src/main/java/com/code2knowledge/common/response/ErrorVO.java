@@ -7,6 +7,7 @@ import lombok.Value;
 public class ErrorVO {
     /** 稳定错误码，不为空。 */
     String code;
+
     /** 中文恢复提示，不为空。 */
     String message;
 }

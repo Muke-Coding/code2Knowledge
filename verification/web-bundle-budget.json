@@ -1,0 +1,5 @@
+{
+  "largestChunkBytes": 500000,
+  "initialGzipBytes": 300000,
+  "totalGzipBytes": 705000
+}

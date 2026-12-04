@@ -8,8 +8,17 @@ export const permissionCatalog = source;
  * @returns 去重排序的动作及前置列表，原数组不修改
  */
 export function permissionPrerequisites(codes: string[]): string[] {
-  const result = new Set(codes); let changed = true;
-  while (changed) { changed = false; for (const code of [...result]) for (const dependency of source.dependencies[code as keyof typeof source.dependencies] ?? []) if (!result.has(dependency)) { result.add(dependency); changed = true; } }
+  const result = new Set(codes);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const code of [...result])
+      for (const dependency of source.dependencies[code as keyof typeof source.dependencies] ?? [])
+        if (!result.has(dependency)) {
+          result.add(dependency);
+          changed = true;
+        }
+  }
   return [...result].sort();
 }
 /**
@@ -18,7 +27,19 @@ export function permissionPrerequisites(codes: string[]): string[] {
  * @returns 删除悬空操作后的稳定集合，不增加权限
  */
 export function validPermissionSelection(codes: string[]): string[] {
-  const result = new Set(codes); let changed = true;
-  while (changed) { changed = false; for (const code of [...result]) if ((source.dependencies[code as keyof typeof source.dependencies] ?? []).some((dependency) => !result.has(dependency))) { result.delete(code); changed = true; } }
+  const result = new Set(codes);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const code of [...result])
+      if (
+        (source.dependencies[code as keyof typeof source.dependencies] ?? []).some(
+          (dependency) => !result.has(dependency),
+        )
+      ) {
+        result.delete(code);
+        changed = true;
+      }
+  }
   return [...result].sort();
 }

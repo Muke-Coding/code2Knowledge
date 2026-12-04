@@ -40,7 +40,7 @@
         FROM c2k_account a
         LEFT JOIN c2k_member_department m
                ON m.tenant_id = a.tenant_id AND m.member_id = a.id
-        WHERE a.tenant_id = #{tenant}
+        WHERE a.deleted_at IS NULL AND a.tenant_id = #{tenant}
         ORDER BY a.username, a.id
     </select>
 
@@ -63,11 +63,11 @@
         WHERE tenant_id=#{tenant} AND id=#{id} AND revision=#{revision}
     </delete>
 
-    <!-- 同企业检查所有引用，包括停用子部门和失效授权。 -->
+    <!-- 同企业检查所有引用，包括停用子部门；已删除资源的历史授权不阻塞部门删除。 -->
     <select id="references" resultType="int">
         SELECT (SELECT count(*) FROM c2k_department WHERE tenant_id=#{tenant} AND parent_id=#{id})
              + (SELECT count(*) FROM c2k_member_department WHERE tenant_id=#{tenant} AND department_id=#{id})
-             + (SELECT count(*) FROM c2k_department_grant WHERE tenant_id=#{tenant} AND department_id=#{id} AND active)
+             + (SELECT count(*) FROM c2k_department_grant WHERE tenant_id=#{tenant} AND department_id=#{id} AND active AND ((resource_kind='SYSTEM' AND EXISTS (SELECT 1 FROM c2k_system s WHERE s.tenant_id=#{tenant} AND s.id=resource_id AND s.deleted_at IS NULL)) OR (resource_kind='SOURCE' AND EXISTS (SELECT 1 FROM c2k_source s WHERE s.tenant_id=#{tenant} AND s.id=resource_id AND s.deleted_at IS NULL))))
     </select>
 
     <!-- 未分配不是虚构默认部门。 -->

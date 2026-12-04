@@ -10,10 +10,17 @@ export async function submitLogin(page: Page): Promise<void> {
   const password = await page.getByLabel('密码', { exact: true }).inputValue();
   for (let attempt = 0; attempt < 2; attempt++) {
     const [response] = await Promise.all([
-      page.waitForResponse((value) => new URL(value.url()).pathname === '/api/v1/auth/login' && value.request().method() === 'POST'),
+      page.waitForResponse(
+        (value) =>
+          new URL(value.url()).pathname === '/api/v1/auth/login' &&
+          value.request().method() === 'POST',
+      ),
       page.getByRole('button', { name: '登录', exact: true }).click(),
     ]);
-    if (response.status() !== 429) { expect(response.ok()).toBe(true); return; }
+    if (response.status() !== 429) {
+      expect(response.ok()).toBe(true);
+      return;
+    }
     if (attempt === 1) throw new Error('服务端等待后仍拒绝登录，保留真实失败');
     const seconds = Number(response.headers()['retry-after']);
     expect(Number.isInteger(seconds) && seconds > 0 && seconds <= 60).toBe(true);

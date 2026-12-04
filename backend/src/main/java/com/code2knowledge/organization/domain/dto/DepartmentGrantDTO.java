@@ -7,10 +7,13 @@ import lombok.Data;
 public class DepartmentGrantDTO {
     /** 当前企业部门UUID。 */
     private String departmentId;
+
     /** 是否包含下级，不可为空。 */
     private Boolean includeChildren;
+
     /** 来源当前版本，目录为0，不可为空。 */
     private Integer sourceRevision;
+
     /** 授权当前版本；首次0，不可为空。 */
     private Integer revision;
 }

@@ -1,12 +1,25 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.code2knowledge.review.mapper.ReviewMapper">
-    <!-- 当前主体须有分析动作和每项来源精确版本ACL；源配置变化或停用立即失效。a是当前候选读者，c是候选。 -->
+    <!-- 列表和总数共用字面包含检索，关键词始终参数绑定；不改变企业、所有者或来源授权谓词。 -->
+    <sql id="searchKeyword">
+        AND (position(lower(#{keyword}) in lower(r.digest || ' ' || r.id::text || ' ' || <include refid="com.code2knowledge.candidate.mapper.CandidateMapper.businessName" />)) &gt; 0 OR EXISTS (SELECT 1 FROM c2k_account n WHERE n.tenant_id = r.tenant_id AND n.id IN (r.submitter_id, r.reviewer_id) AND position(lower(#{keyword}) in lower(n.display_name)) &gt; 0))
+    </sql>
+
+    <!-- 工作待办与成果过滤始终叠加对象权限，分页和计数共用。 -->
+    <sql id="workScope">
+        <if test="scope == 'PENDING'">AND r.reviewer_id = #{actor} AND r.state = 'PENDING'</if>
+        <if test="scope == 'SUBMITTED'">AND r.submitter_id = #{actor}</if>
+        <if test="scope == 'HISTORY'">AND r.state != 'PENDING'</if>
+        <if test="candidateId != null and candidateId != ''">AND r.candidate_id = #{candidateId}</if>
+    </sql>
+
+    <!-- 当前主体须有分析动作和每项来源精确版本及当前系统授权；源配置变化或停用立即失效。a是当前候选读者，c是候选。 -->
     <sql id="sourceAccess">
-        a.enabled AND EXISTS (
+        a.enabled AND (<include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.allResources"><property name="tenantExpression" value="a.tenant_id"/><property name="memberExpression" value="a.id"/></include> OR (EXISTS (
             SELECT 1 FROM c2k_role_permission p
             WHERE p.permission_code = 'source.analyze'
-              AND (p.role_id = a.role OR EXISTS (
+              AND (EXISTS (SELECT 1 FROM c2k_role builtin WHERE builtin.id=p.role_id AND builtin.tenant_id=a.tenant_id AND builtin.builtin_key='ADMIN' AND a.role='ADMIN') OR EXISTS (
                   SELECT 1 FROM c2k_member_role m
                   WHERE m.tenant_id = a.tenant_id AND m.member_id = a.id AND m.role_id = p.role_id
               ))
@@ -14,12 +27,9 @@
             SELECT 1 FROM c2k_candidate_source cs
             LEFT JOIN c2k_source s ON s.tenant_id = cs.tenant_id AND s.id = cs.source_id
             WHERE cs.candidate_id = c.id
-              AND (s.id IS NULL OR NOT s.enabled OR s.revision != cs.source_revision OR NOT (EXISTS (
-                  SELECT 1 FROM c2k_source_grant g
-                  WHERE g.tenant_id = a.tenant_id AND g.member_id = a.id
-                    AND g.source_id = cs.source_id AND g.source_revision = cs.source_revision
-              ) OR EXISTS (<include refid="com.code2knowledge.organization.mapper.OrganizationMapper.departmentScope"><property name="kind" value="'SOURCE'"/><property name="version" value="s.revision"/><property name="tenantParameter" value="tenant"/><property name="memberExpression" value="a.id"/></include>)))
+              AND (s.id IS NULL OR s.deleted_at IS NOT NULL OR NOT s.enabled OR s.revision != cs.source_revision OR NOT (EXISTS (<include refid="com.code2knowledge.source.mapper.SourceMapper.systemAuthorization"><property name="tenantParameter" value="tenant"/><property name="memberExpression" value="a.id"/><property name="sourceExpression" value="cs.source_id"/></include>)))
         )
+        ))
     </sql>
 
     <!-- 审核动作逐请求计算，不从历史送审或作者身份继承。 -->
@@ -27,7 +37,7 @@
         EXISTS (
             SELECT 1 FROM c2k_role_permission p
             WHERE p.permission_code = 'review.decide'
-              AND (p.role_id = a.role OR EXISTS (
+              AND (EXISTS (SELECT 1 FROM c2k_role builtin WHERE builtin.id=p.role_id AND builtin.tenant_id=a.tenant_id AND builtin.builtin_key='ADMIN' AND a.role='ADMIN') OR EXISTS (
                   SELECT 1 FROM c2k_member_role m
                   WHERE m.tenant_id = a.tenant_id AND m.member_id = a.id AND m.role_id = p.role_id
               ))
@@ -37,13 +47,13 @@
     <!-- 本人提交或被指定，后者额外要求当前审核动作；双方均须当前全部来源分析权。 -->
     <sql id="visibleScope">
         r.tenant_id = #{tenant} AND a.id = #{actor}
-        AND (r.submitter_id = a.id OR (r.reviewer_id = a.id AND <include refid="reviewAction" />))
+        AND (r.submitter_id = a.id OR (r.reviewer_id = a.id AND <include refid="reviewAction" />) OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.allResources"><property name="tenantExpression" value="a.tenant_id"/><property name="memberExpression" value="a.id"/></include>)
         AND <include refid="sourceAccess" />
     </sql>
 
-    <!-- 只返回当前被授权审核快照，不以管理员绕过。 -->
+    <!-- 只返回当前被授权审核快照；全资源动作可读取本企业全部审核，决定仍限定受派人。 -->
     <select id="visible" resultType="com.code2knowledge.review.domain.entity.ReviewDO">
-        SELECT r.id, r.tenant_id, r.candidate_id, r.digest, r.submitter_id, r.reviewer_id, r.method, r.state, r.revision, r.comment, r.request_id, r.created_at, COALESCE(r.decided_at::text, '') AS decided_at,
+        SELECT (SELECT <include refid="com.code2knowledge.candidate.mapper.CandidateMapper.businessName" /> FROM c2k_candidate c WHERE c.tenant_id = r.tenant_id AND c.id = r.candidate_id) AS name, r.id, r.tenant_id, r.candidate_id, r.digest, r.submitter_id, r.reviewer_id, r.method, r.state, r.revision, r.comment, r.request_id, r.created_at, COALESCE(r.decided_at::text, '') AS decided_at,
             (SELECT n.display_name FROM c2k_account n WHERE n.tenant_id = r.tenant_id AND n.id = r.submitter_id) AS submitter_name,
             (SELECT n.display_name FROM c2k_account n WHERE n.tenant_id = r.tenant_id AND n.id = r.reviewer_id) AS reviewer_name
         FROM c2k_review r
@@ -54,13 +64,15 @@
 
     <!-- 分页前执行同一可见谓词，不过滤后补空页。 -->
     <select id="list" resultType="com.code2knowledge.review.domain.entity.ReviewDO">
-        SELECT r.id, r.tenant_id, r.candidate_id, r.digest, r.submitter_id, r.reviewer_id, r.method, r.state, r.revision, r.comment, r.request_id, r.created_at, COALESCE(r.decided_at::text, '') AS decided_at,
+        SELECT (SELECT <include refid="com.code2knowledge.candidate.mapper.CandidateMapper.businessName" /> FROM c2k_candidate c WHERE c.tenant_id = r.tenant_id AND c.id = r.candidate_id) AS name, r.id, r.tenant_id, r.candidate_id, r.digest, r.submitter_id, r.reviewer_id, r.method, r.state, r.revision, r.comment, r.request_id, r.created_at, COALESCE(r.decided_at::text, '') AS decided_at,
             (SELECT n.display_name FROM c2k_account n WHERE n.tenant_id = r.tenant_id AND n.id = r.submitter_id) AS submitter_name,
             (SELECT n.display_name FROM c2k_account n WHERE n.tenant_id = r.tenant_id AND n.id = r.reviewer_id) AS reviewer_name
         FROM c2k_review r
         JOIN c2k_candidate c ON c.id = r.candidate_id AND c.tenant_id = r.tenant_id
         JOIN c2k_account a ON a.tenant_id = r.tenant_id
         WHERE <include refid="visibleScope" />
+        <include refid="searchKeyword" />
+        <include refid="workScope" />
         ORDER BY r.created_at DESC, r.id
         LIMIT 20 OFFSET #{offset}
     </select>
@@ -71,11 +83,13 @@
         JOIN c2k_candidate c ON c.id = r.candidate_id AND c.tenant_id = r.tenant_id
         JOIN c2k_account a ON a.tenant_id = r.tenant_id
         WHERE <include refid="visibleScope" />
+        <include refid="searchKeyword" />
+        <include refid="workScope" />
     </select>
 
     <!-- 内部幂等查询不作为读取授权。 -->
     <select id="request" resultType="com.code2knowledge.review.domain.entity.ReviewDO">
-        SELECT r.id, r.tenant_id, r.candidate_id, r.digest, r.submitter_id, r.reviewer_id, r.method, r.state, r.revision, r.comment, r.request_id, r.created_at, COALESCE(r.decided_at::text, '') AS decided_at,
+        SELECT (SELECT <include refid="com.code2knowledge.candidate.mapper.CandidateMapper.businessName" /> FROM c2k_candidate c WHERE c.tenant_id = r.tenant_id AND c.id = r.candidate_id) AS name, r.id, r.tenant_id, r.candidate_id, r.digest, r.submitter_id, r.reviewer_id, r.method, r.state, r.revision, r.comment, r.request_id, r.created_at, COALESCE(r.decided_at::text, '') AS decided_at,
             (SELECT n.display_name FROM c2k_account n WHERE n.tenant_id = r.tenant_id AND n.id = r.submitter_id) AS submitter_name,
             (SELECT n.display_name FROM c2k_account n WHERE n.tenant_id = r.tenant_id AND n.id = r.reviewer_id) AS reviewer_name FROM c2k_review r
         WHERE tenant_id = #{tenant} AND submitter_id = #{owner} AND request_id = #{request}
@@ -85,7 +99,7 @@
     <select id="reviewers" resultType="com.code2knowledge.review.domain.vo.ReviewerVO">
         SELECT a.id, a.display_name FROM c2k_account a
         JOIN c2k_candidate c ON c.tenant_id = a.tenant_id AND c.id = #{candidate}
-        WHERE a.tenant_id = #{tenant} AND position(lower(#{keyword}) in lower(a.display_name)) > 0
+        WHERE a.deleted_at IS NULL AND c.deleted_at IS NULL AND a.tenant_id = #{tenant} AND position(lower(#{keyword}) in lower(a.display_name)) > 0
           AND <include refid="sourceAccess" /> AND <include refid="reviewAction" />
         ORDER BY a.display_name, a.id LIMIT 20 OFFSET #{offset}
     </select>
@@ -94,7 +108,7 @@
     <select id="eligible" resultType="int">
         SELECT count(*) FROM c2k_account a
         JOIN c2k_candidate c ON c.tenant_id = a.tenant_id AND c.id = #{candidate}
-        WHERE a.tenant_id = #{tenant} AND a.id = #{reviewer}
+        WHERE a.deleted_at IS NULL AND c.deleted_at IS NULL AND a.tenant_id = #{tenant} AND a.id = #{reviewer}
           AND <include refid="sourceAccess" /> AND <include refid="reviewAction" />
     </select>
 
@@ -120,6 +134,6 @@
 
     <!-- 只供已鉴权的审核应用服务获取对象引用，不暴露到Controller。 -->
     <select id="candidate" resultType="com.code2knowledge.candidate.domain.entity.CandidateDO">
-        SELECT * FROM c2k_candidate WHERE tenant_id = #{tenant} AND id = #{id}
+        SELECT * FROM c2k_candidate WHERE deleted_at IS NULL AND tenant_id = #{tenant} AND id = #{id}
     </select>
 </mapper>

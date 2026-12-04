@@ -1,9 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.code2knowledge.task.mapper.TaskMapper">
+    <!-- 按当前来源关联组织系统视图；不复制资源，不替代外层权限；EXISTS防多来源重复计数。 -->
+    <sql id="systemScope">
+        <if test="systemId != null and systemId != ''">
+            AND EXISTS (SELECT 1 FROM c2k_task_source ts JOIN c2k_source_system b ON b.source_id = ts.source_id AND b.tenant_id = t.tenant_id WHERE ts.task_id = t.id AND b.system_id = #{systemId})
+        </if>
+    </sql>
+
+    <!-- 列表和总数共用字面包含检索，关键词始终参数绑定；不改变企业、所有者或来源授权谓词。 -->
+    <sql id="searchKeyword">
+        AND position(lower(#{keyword}) in lower(t.name || ' ' || t.source_name || ' ' || t.device_name)) &gt; 0
+    </sql>
+
     <!-- 内部事实包含租约，不直接返回浏览器；时间均由数据库产生，过期判断不用设备时钟。 -->
     <sql id="fields">
-        t.id, t.tenant_id, t.owner_id, t.source_id, t.source_name, t.source_revision,
+        t.id, t.task_kind AS kind, t.tenant_id, t.owner_id, t.source_id, t.source_name, t.source_revision,
         t.branch, t.device_id, t.device_name, t.name, t.request_id, t.revision,
         a.number AS attempt_number, a.id AS attempt_id, a.state, a.lease_id,
         COALESCE(a.lease_until &lt;= clock_timestamp(), false) AS expired,
@@ -37,7 +49,8 @@
         SELECT <include refid="fields" />
         <include refid="current" />
         WHERE t.tenant_id = #{tenantId} AND t.owner_id = #{ownerId}
-          AND NOT EXISTS (SELECT 1 FROM c2k_analysis_spec x WHERE x.task_id = t.id)
+          AND t.task_kind = 'PREFLIGHT'
+        <include refid="searchKeyword" />
         ORDER BY t.created_at DESC, t.id LIMIT 20 OFFSET #{offset}
     </select>
 
@@ -46,7 +59,7 @@
         SELECT <include refid="fields" />
         <include refid="current" />
         WHERE t.tenant_id = #{tenantId} AND t.owner_id = #{ownerId} AND t.device_id = #{deviceId}
-          AND NOT EXISTS (SELECT 1 FROM c2k_analysis_spec x WHERE x.task_id = t.id)
+          AND t.task_kind = 'PREFLIGHT'
           AND a.state IN ('QUEUED', 'RUNNING')
         ORDER BY t.created_at, t.id LIMIT 100
     </select>
@@ -56,7 +69,10 @@
         SELECT <include refid="fields" />
         <include refid="current" />
         WHERE t.tenant_id = #{tenantId} AND t.owner_id = #{ownerId}
-          AND EXISTS (SELECT 1 FROM c2k_analysis_spec x WHERE x.task_id = t.id)
+          AND t.task_kind = 'ANALYSIS'
+        <include refid="searchKeyword" />
+        <include refid="systemScope" />
+        <if test="state != null and state != ''">AND EXISTS (SELECT 1 FROM c2k_task_attempt sa WHERE sa.task_id = t.id AND sa.number = t.attempt_number AND sa.state = #{state})</if>
         ORDER BY t.created_at DESC, t.id LIMIT 20 OFFSET #{offset}
     </select>
 
@@ -64,7 +80,10 @@
     <select id="countAnalysis" resultType="int">
         SELECT count(*) FROM c2k_task t
         WHERE tenant_id = #{tenantId} AND owner_id = #{ownerId}
-          AND EXISTS (SELECT 1 FROM c2k_analysis_spec x WHERE x.task_id = t.id)
+          AND t.task_kind = 'ANALYSIS'
+        <include refid="searchKeyword" />
+        <include refid="systemScope" />
+        <if test="state != null and state != ''">AND EXISTS (SELECT 1 FROM c2k_task_attempt sa WHERE sa.task_id = t.id AND sa.number = t.attempt_number AND sa.state = #{state})</if>
     </select>
 
     <!-- 仅可分析全部来源的逆向设备通过新协议领取。 -->
@@ -72,7 +91,7 @@
         SELECT <include refid="fields" />
         <include refid="current" />
         WHERE t.tenant_id = #{tenantId} AND t.owner_id = #{ownerId} AND t.device_id = #{deviceId}
-          AND EXISTS (SELECT 1 FROM c2k_analysis_spec x WHERE x.task_id = t.id)
+          AND t.task_kind = 'ANALYSIS'
           AND a.state IN ('QUEUED', 'RUNNING')
         ORDER BY t.created_at, t.id LIMIT 100
     </select>
@@ -88,8 +107,9 @@
     <!-- 分页计数只含本人任务，不泄漏他人数量。 -->
     <select id="count" resultType="int">
         SELECT count(*) FROM c2k_task t
-        WHERE tenant_id = #{tenantId} AND owner_id = #{ownerId}
-          AND NOT EXISTS (SELECT 1 FROM c2k_analysis_spec x WHERE x.task_id = t.id)
+        WHERE t.tenant_id = #{tenantId} AND t.owner_id = #{ownerId}
+          AND t.task_kind = 'PREFLIGHT'
+        <include refid="searchKeyword" />
     </select>
 
     <!-- 企业互斥内检查容量，过期租约不占容量；至少一次领取不等于恰好一次执行。 -->
@@ -101,8 +121,8 @@
 
     <!-- 创建幂等键在数据库唯一，所有者与来源归属由服务及复合外键约束。 -->
     <insert id="insert">
-        INSERT INTO c2k_task(id, tenant_id, owner_id, source_id, source_name, source_revision, branch, device_id, device_name, name, request_id)
-        VALUES(#{task.id}, #{task.tenantId}, #{task.ownerId}, #{task.sourceId}, #{task.sourceName}, #{task.sourceRevision}, #{task.branch}, #{task.deviceId}, #{task.deviceName}, #{task.name}, #{task.requestId})
+        INSERT INTO c2k_task(id, task_kind, tenant_id, owner_id, source_id, source_name, source_revision, branch, device_id, device_name, name, request_id)
+        VALUES(#{task.id}, #{task.kind}, #{task.tenantId}, #{task.ownerId}, #{task.sourceId}, #{task.sourceName}, #{task.sourceRevision}, #{task.branch}, #{task.deviceId}, #{task.deviceName}, #{task.name}, #{task.requestId})
     </insert>
 
     <!-- 每次手动重试新增尝试行，历史结果不被更新。 -->

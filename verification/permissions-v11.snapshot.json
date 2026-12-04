@@ -446,24 +446,9 @@
     }
   ],
   "legacy": {
-    "member.manage": [
-      "member.read",
-      "member.create",
-      "member.status"
-    ],
-    "role.manage": [
-      "role.read",
-      "role.create",
-      "role.update",
-      "role.delete",
-      "role.assign"
-    ],
-    "catalog.manage": [
-      "catalog.read",
-      "catalog.read.all",
-      "catalog.create",
-      "catalog.grant"
-    ],
+    "member.manage": ["member.read", "member.create", "member.status"],
+    "role.manage": ["role.read", "role.create", "role.update", "role.delete", "role.assign"],
+    "catalog.manage": ["catalog.read", "catalog.read.all", "catalog.create", "catalog.grant"],
     "source.manage": [
       "source.read",
       "source.read.all",
@@ -489,10 +474,7 @@
       "review.read",
       "review.submit"
     ],
-    "review.decide": [
-      "review.read",
-      "review.decide"
-    ]
+    "review.decide": ["review.read", "review.decide"]
   },
   "baseline": [
     "catalog.read",
@@ -506,118 +488,40 @@
   ],
   "dependencies": {
     "member.read": [],
-    "member.create": [
-      "member.read"
-    ],
-    "member.status": [
-      "member.read"
-    ],
+    "member.create": ["member.read"],
+    "member.status": ["member.read"],
     "role.read": [],
-    "role.create": [
-      "role.read"
-    ],
-    "role.update": [
-      "role.read"
-    ],
-    "role.delete": [
-      "role.read"
-    ],
-    "role.assign": [
-      "role.read",
-      "member.read"
-    ],
+    "role.create": ["role.read"],
+    "role.update": ["role.read"],
+    "role.delete": ["role.read"],
+    "role.assign": ["role.read", "member.read"],
     "catalog.read": [],
-    "catalog.read.all": [
-      "catalog.read"
-    ],
-    "catalog.create": [
-      "catalog.read",
-      "catalog.read.all"
-    ],
-    "catalog.grant": [
-      "catalog.read",
-      "catalog.read.all"
-    ],
+    "catalog.read.all": ["catalog.read"],
+    "catalog.create": ["catalog.read", "catalog.read.all"],
+    "catalog.grant": ["catalog.read", "catalog.read.all"],
     "source.read": [],
-    "source.read.all": [
-      "source.read"
-    ],
-    "source.create": [
-      "source.read",
-      "source.read.all"
-    ],
-    "source.update": [
-      "source.read",
-      "source.read.all"
-    ],
-    "source.status": [
-      "source.read",
-      "source.read.all"
-    ],
-    "source.grant": [
-      "source.read",
-      "source.read.all"
-    ],
-    "source.analyze": [
-      "source.read"
-    ],
+    "source.read.all": ["source.read"],
+    "source.create": ["source.read", "source.read.all"],
+    "source.update": ["source.read", "source.read.all"],
+    "source.status": ["source.read", "source.read.all"],
+    "source.grant": ["source.read", "source.read.all"],
+    "source.analyze": ["source.read"],
     "device.read": [],
-    "device.pair": [
-      "device.read"
-    ],
-    "device.revoke": [
-      "device.read"
-    ],
+    "device.pair": ["device.read"],
+    "device.revoke": ["device.read"],
     "task.read": [],
-    "task.create": [
-      "task.read",
-      "source.read",
-      "source.analyze",
-      "device.read"
-    ],
-    "task.cancel": [
-      "task.read"
-    ],
-    "task.retry": [
-      "task.read",
-      "task.create"
-    ],
+    "task.create": ["task.read", "source.read", "source.analyze", "device.read"],
+    "task.cancel": ["task.read"],
+    "task.retry": ["task.read", "task.create"],
     "analysis.read": [],
-    "analysis.create": [
-      "analysis.read",
-      "source.read",
-      "source.analyze",
-      "device.read"
-    ],
-    "analysis.cancel": [
-      "analysis.read"
-    ],
-    "analysis.retry": [
-      "analysis.read",
-      "analysis.create"
-    ],
-    "candidate.read": [
-      "source.analyze"
-    ],
-    "candidate.download": [
-      "candidate.read",
-      "source.analyze"
-    ],
-    "candidate.import": [
-      "candidate.read",
-      "source.analyze"
-    ],
-    "review.read": [
-      "source.analyze"
-    ],
-    "review.submit": [
-      "review.read",
-      "source.analyze",
-      "candidate.read"
-    ],
-    "review.decide": [
-      "review.read",
-      "source.analyze"
-    ]
+    "analysis.create": ["analysis.read", "source.read", "source.analyze", "device.read"],
+    "analysis.cancel": ["analysis.read"],
+    "analysis.retry": ["analysis.read", "analysis.create"],
+    "candidate.read": ["source.analyze"],
+    "candidate.download": ["candidate.read", "source.analyze"],
+    "candidate.import": ["candidate.read", "source.analyze"],
+    "review.read": ["source.analyze"],
+    "review.submit": ["review.read", "source.analyze", "candidate.read"],
+    "review.decide": ["review.read", "source.analyze"]
   }
 }

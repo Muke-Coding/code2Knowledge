@@ -1,5 +1,13 @@
 /** 设备所有者显式来源许可；本地路径只存私有文件，不通过平台下发路径、继承Git凭证或自动联网。 */
-import { lstatSync, realpathSync, writeFileSync, renameSync, existsSync, unlinkSync } from 'node:fs';
+import { windowsOwned } from './windows-security.js';
+import {
+  lstatSync,
+  realpathSync,
+  writeFileSync,
+  renameSync,
+  existsSync,
+  unlinkSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { readDevice, privateDirectory, readPrivate } from './store.js';
@@ -17,7 +25,9 @@ export interface SourceBinding {
   repository: string;
 }
 /** @param value 来源或任务UUID @returns 是否可安全用作固定私有目录文件名 */
-export function isUuid(value: string): boolean { return /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value); }
+export function isUuid(value: string): boolean {
+  return /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value);
+}
 /**
  * 校验普通独立仓库；本轮拒绝worktree/gitdir文件、链接.git和裸仓库，不自动改开发工作区。
  * @param path 用户明确选择的本机仓库根，不为空。
@@ -25,8 +35,18 @@ export function isUuid(value: string): boolean { return /^[a-f0-9]{8}-[a-f0-9]{4
  * @throws {Error} 目录或.git边界不满足时拒绝。
  */
 export function repositoryRoot(path: string): string {
-  const root = realpathSync(path); const directory = lstatSync(root); const git = lstatSync(join(root, '.git'));
-  if (!directory.isDirectory() || directory.isSymbolicLink() || !git.isDirectory() || git.isSymbolicLink() || directory.uid !== process.getuid?.()) throw new Error('仅支持当前用户普通本机仓库');
+  const root = realpathSync(path);
+  const directory = lstatSync(root);
+  const git = lstatSync(join(root, '.git'));
+  if (
+    !directory.isDirectory() ||
+    directory.isSymbolicLink() ||
+    !git.isDirectory() ||
+    git.isSymbolicLink() ||
+    (process.platform !== 'win32' && directory.uid !== process.getuid?.())
+  )
+    throw new Error('仅支持当前用户普通本机仓库');
+  if (process.platform === 'win32') windowsOwned([root, join(root, '.git')]);
   return root;
 }
 /**
@@ -39,11 +59,23 @@ export function repositoryRoot(path: string): string {
  * @throws {Error} 身份、字段或文件权限不合法时拒绝。
  */
 export function bindSource(home: string, sourceId: string, revision: number, path: string): void {
-  if (!isUuid(sourceId) || !Number.isSafeInteger(revision) || revision < 0) throw new Error('来源绑定输入不合法');
-  const device = readDevice(home); const repository = repositoryRoot(path); const directory = privateDirectory(join(home, 'sources'));
-  const target = join(directory, `${sourceId}.json`); if (existsSync(target)) readPrivate(target);
-  const value: SourceBinding = { server: device.server, deviceId: device.id, sourceId, revision, repository };
-  const temp = join(directory, `${randomUUID()}.tmp`); writeFileSync(temp, JSON.stringify(value), { mode: 0o600, flag: 'wx' }); renameSync(temp, target);
+  if (!isUuid(sourceId) || !Number.isSafeInteger(revision) || revision < 0)
+    throw new Error('来源绑定输入不合法');
+  const device = readDevice(home);
+  const repository = repositoryRoot(path);
+  const directory = privateDirectory(join(home, 'sources'));
+  const target = join(directory, `${sourceId}.json`);
+  if (existsSync(target)) readPrivate(target);
+  const value: SourceBinding = {
+    server: device.server,
+    deviceId: device.id,
+    sourceId,
+    revision,
+    repository,
+  };
+  const temp = join(directory, `${randomUUID()}.tmp`);
+  writeFileSync(temp, JSON.stringify(value), { mode: 0o600, flag: 'wx' });
+  renameSync(temp, target);
 }
 /**
  * 读取与当前设备绑定的来源许可；缺失返回null，权限异常不自动绕过。
@@ -54,10 +86,23 @@ export function bindSource(home: string, sourceId: string, revision: number, pat
  */
 export function sourceBinding(home: string, sourceId: string): SourceBinding | null {
   if (!isUuid(sourceId)) throw new Error('来源标识不合法');
-  const device = readDevice(home); const directory = privateDirectory(join(home, 'sources')); const file = join(directory, `${sourceId}.json`); if (!existsSync(file)) return null;
-  const value: unknown = JSON.parse(readPrivate(file)); if (!value || typeof value !== 'object') throw new Error('来源许可不合法');
+  const device = readDevice(home);
+  const directory = privateDirectory(join(home, 'sources'));
+  const file = join(directory, `${sourceId}.json`);
+  if (!existsSync(file)) return null;
+  const value: unknown = JSON.parse(readPrivate(file));
+  if (!value || typeof value !== 'object') throw new Error('来源许可不合法');
   const data = value as Record<string, unknown>;
-  if (Object.keys(data).sort().join() !== 'deviceId,repository,revision,server,sourceId' || data.server !== device.server || data.deviceId !== device.id || data.sourceId !== sourceId || typeof data.repository !== 'string' || !Number.isSafeInteger(data.revision) || Number(data.revision) < 0) throw new Error('来源许可不匹配');
+  if (
+    Object.keys(data).sort().join() !== 'deviceId,repository,revision,server,sourceId' ||
+    data.server !== device.server ||
+    data.deviceId !== device.id ||
+    data.sourceId !== sourceId ||
+    typeof data.repository !== 'string' ||
+    !Number.isSafeInteger(data.revision) ||
+    Number(data.revision) < 0
+  )
+    throw new Error('来源许可不匹配');
   return data as unknown as SourceBinding;
 }
 

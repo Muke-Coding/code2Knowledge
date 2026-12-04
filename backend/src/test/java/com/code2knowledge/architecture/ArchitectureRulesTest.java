@@ -1,66 +1,72 @@
 package com.code2knowledge.architecture;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.github.javaparser.StaticJavaParser;
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.body.CallableDeclaration;
 import com.github.javaparser.ast.body.FieldDeclaration;
+import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.body.TypeDeclaration;
 import com.github.javaparser.ast.expr.AnnotationExpr;
 import com.github.javaparser.ast.expr.FieldAccessExpr;
 import com.github.javaparser.ast.expr.NameExpr;
 import com.github.javaparser.ast.type.ClassOrInterfaceType;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.type.Type;
-import java.util.Map;
-import java.util.HashMap;
-import org.w3c.dom.Document;
-import org.w3c.dom.Element;
-import org.w3c.dom.Node;
-import org.w3c.dom.NodeList;
-
-import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
+import javax.xml.parsers.DocumentBuilderFactory;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
-/**
- * 当前仓库架构门禁：源代码分层、SQL 存放、XML 对应与中文说明；不是完整手册认证。
- * 使用源 AST 而非类名后缀猜测依赖，以检查显式全限定类型和注解。
- */
+/** 当前仓库架构门禁：源代码分层、SQL 存放、XML 对应与中文说明；不是完整手册认证。 使用源 AST 而非类名后缀猜测依赖，以检查显式全限定类型和注解。 */
 class ArchitectureRulesTest {
 
     /** 禁止在 Java 注解中编写业务 SQL，包括各类 Provider。 */
-    private static final Set<String> SQL_ANNOTATIONS = new HashSet<>(Arrays.asList(
-            "Select", "Insert", "Update", "Delete", "SelectKey", "SelectProvider",
-            "InsertProvider", "UpdateProvider", "DeleteProvider"));
+    private static final Set<String> SQL_ANNOTATIONS =
+            new HashSet<>(
+                    Arrays.asList(
+                            "Select",
+                            "Insert",
+                            "Update",
+                            "Delete",
+                            "SelectKey",
+                            "SelectProvider",
+                            "InsertProvider",
+                            "UpdateProvider",
+                            "DeleteProvider"));
 
     /** 允许手写业务类型所属职责包，不允许业务类散落领域根包。 */
-    private static final Pattern PACKAGE_RULE = Pattern.compile(
-            "com\\.code2knowledge\\.[a-z][a-z0-9]*\\.(controller|service|mapper|config|constant|exception|security|domain\\.(entity|dto|bo|vo)|response|handler|persistence\\.typehandler)(\\.[a-z][a-z0-9]*)*");
+    private static final Pattern PACKAGE_RULE =
+            Pattern.compile(
+                    "com\\.code2knowledge\\.[a-z][a-z0-9]*\\.(controller|service|mapper|config|constant|exception|security|domain\\.(entity|dto|bo|vo)|response|handler|persistence\\.typehandler)(\\.[a-z][a-z0-9]*)*");
 
     /** XML 业务映射语句，块之间必须有真正空行。 */
-    private static final Pattern XML_BLOCK = Pattern.compile(
-            "<(select|insert|update|delete|resultMap|sql)\\b[^>]*(?:/>|>.*?</\\1>)", Pattern.DOTALL);
+    private static final Pattern XML_BLOCK =
+            Pattern.compile(
+                    "<(select|insert|update|delete|resultMap|sql)\\b[^>]*(?:/>|>.*?</\\1>)",
+                    Pattern.DOTALL);
 
     /** 测试专用临时工程目录，隔离 Mapper 样例，不向业务源码写入假接口。 */
-    @TempDir
-    private Path fixtureRoot;
+    @TempDir private Path fixtureRoot;
 
     /**
      * 检查所有主代码的职责依赖、禁止 SQL 注解与 Mapper/XML 对应，并检查测试及主代码说明。
@@ -77,7 +83,9 @@ class ArchitectureRulesTest {
         Path xmlRoot = Paths.get("src/main/resources/mapper");
         if (Files.exists(xmlRoot)) {
             try (Stream<Path> files = Files.walk(xmlRoot)) {
-                for (Path xml : files.filter(path -> path.toString().endsWith("Mapper.xml")).collect(Collectors.toList())) {
+                for (Path xml :
+                        files.filter(path -> path.toString().endsWith("Mapper.xml"))
+                                .collect(Collectors.toList())) {
                     errors.addAll(validateXml(xml, Files.readString(xml)));
                 }
             }
@@ -85,41 +93,48 @@ class ArchitectureRulesTest {
         assertTrue(errors.isEmpty(), String.join("\n", errors));
     }
 
-    /**
-     * 用违规合成源码验证门禁真实拒绝 SQL 注解、错包和控制器直接依赖 Mapper。
-     */
+    /** 用违规合成源码验证门禁真实拒绝 SQL 注解、错包和控制器直接依赖 Mapper。 */
     @Test
     void syntheticViolationsAreRejected() {
-        String source = "package com.code2knowledge.orders; import org.apache.ibatis.annotations.Select; "
-                + "class OrderController { @Select(\"select 1\") String find(){return null;} }";
+        String source =
+                "package com.code2knowledge.orders; import org.apache.ibatis.annotations.Select; "
+                        + "class OrderController { @Select(\"select 1\") String find(){return null;} }";
         List<String> errors = validateJava(source, true);
         assertTrue(errors.stream().anyMatch(error -> error.contains("职责包")));
         assertTrue(errors.stream().anyMatch(error -> error.contains("SQL 注解")));
         assertTrue(errors.stream().anyMatch(error -> error.contains("中文说明")));
-        String controller = "package com.code2knowledge.orders.controller; "
-                + "/** 订单控制器，不能越层。 */ class OrderController { "
-                + "com.code2knowledge.orders.mapper.OrderMapper mapper; }";
-        assertTrue(validateJava(controller, true).stream().anyMatch(error -> error.contains("Controller")));
+        String controller =
+                "package com.code2knowledge.orders.controller; "
+                        + "/** 订单控制器，不能越层。 */ class OrderController { "
+                        + "com.code2knowledge.orders.mapper.OrderMapper mapper; }";
+        assertTrue(
+                validateJava(controller, true).stream()
+                        .anyMatch(error -> error.contains("Controller")));
     }
 
-    /**
-     * 验证说明文字和日志字符串不算依赖，但真实全限定类型、静态 SQL 调用与嵌套 DTO 被拒绝。
-     */
+    /** 验证说明文字和日志字符串不算依赖，但真实全限定类型、静态 SQL 调用与嵌套 DTO 被拒绝。 */
     @Test
     void dependencyRulesIgnoreDocumentationAndRejectNestedDtos() {
-        String legal = "package com.code2knowledge.orders.controller; "
-                + "/** 订单控制器，说明 com.code2knowledge.orders.mapper.OrderMapper 不可直接使用。 */ "
-                + "class OrderController { /** 示例文本，不执行 SQL。 */ "
-                + "private String note = \"com.code2knowledge.orders.domain.entity.OrderDO java.sql.DriverManager JdbcTemplate SqlSession\"; }";
+        String legal =
+                "package com.code2knowledge.orders.controller; "
+                        + "/** 订单控制器，说明 com.code2knowledge.orders.mapper.OrderMapper 不可直接使用。 */ "
+                        + "class OrderController { /** 示例文本，不执行 SQL。 */ "
+                        + "private String note = \"com.code2knowledge.orders.domain.entity.OrderDO java.sql.DriverManager JdbcTemplate SqlSession\"; }";
         assertTrue(validateJava(legal, true).isEmpty());
-        String nested = "package com.code2knowledge.orders.controller; "
-                + "/** 订单控制器，仅供违规测试。 */ class OrderController { "
-                + "/** 请求数据，禁止内嵌。 */ static class RequestDTO {} }";
-        assertTrue(validateJava(nested, true).stream().anyMatch(error -> error.contains("内禁止嵌套 DTO/VO")));
-        String directSql = "package com.code2knowledge.orders.service; "
-                + "/** 违规服务，直接访问 JDBC。 */ class OrderService { "
-                + "/** 检查静态调用。 */ void call() { java.sql.DriverManager.getDrivers(); } }";
-        assertTrue(validateJava(directSql, true).stream().anyMatch(error -> error.contains("不得绕过 Mapper")));
+        String nested =
+                "package com.code2knowledge.orders.controller; "
+                        + "/** 订单控制器，仅供违规测试。 */ class OrderController { "
+                        + "/** 请求数据，禁止内嵌。 */ static class RequestDTO {} }";
+        assertTrue(
+                validateJava(nested, true).stream()
+                        .anyMatch(error -> error.contains("内禁止嵌套 DTO/VO")));
+        String directSql =
+                "package com.code2knowledge.orders.service; "
+                        + "/** 违规服务，直接访问 JDBC。 */ class OrderService { "
+                        + "/** 检查静态调用。 */ void call() { java.sql.DriverManager.getDrivers(); } }";
+        assertTrue(
+                validateJava(directSql, true).stream()
+                        .anyMatch(error -> error.contains("不得绕过 Mapper")));
     }
 
     /**
@@ -129,10 +144,12 @@ class ArchitectureRulesTest {
      */
     @Test
     void syntheticXmlViolationsAreRejected() throws Exception {
-        String xml = "<mapper namespace=\"com.code2knowledge.missing.mapper.MissingMapper\">"
-                + "<select id=\"one\" resultType=\"java.lang.String\">SELECT 1</select>"
-                + "<select id=\"two\" resultType=\"java.lang.String\">SELECT 2</select></mapper>";
-        List<String> errors = validateXml(Paths.get("src/main/resources/mapper/missing/MissingMapper.xml"), xml);
+        String xml =
+                "<mapper namespace=\"com.code2knowledge.missing.mapper.MissingMapper\">"
+                        + "<select id=\"one\" resultType=\"java.lang.String\">SELECT 1</select>"
+                        + "<select id=\"two\" resultType=\"java.lang.String\">SELECT 2</select></mapper>";
+        List<String> errors =
+                validateXml(Paths.get("src/main/resources/mapper/missing/MissingMapper.xml"), xml);
         assertTrue(errors.stream().anyMatch(error -> error.contains("空行")));
         assertTrue(errors.stream().anyMatch(error -> error.contains("接口不存在")));
     }
@@ -144,29 +161,51 @@ class ArchitectureRulesTest {
      */
     @Test
     void nestedMapperAndReturnTypesAreValidated() throws Exception {
-        String source = "package com.code2knowledge.orders.mapper.read; import java.util.List; "
-                + "/** 只读订单样例接口，属于测试工程。 */ interface OrderMapper { "
-                + "/** 查名称。 @return 名称列表，不为空 */ List<String> names(); }";
-        Path java = fixtureRoot.resolve("src/main/java/com/code2knowledge/orders/mapper/read/OrderMapper.java");
+        String source =
+                "package com.code2knowledge.orders.mapper.read; import java.util.List; "
+                        + "/** 只读订单样例接口，属于测试工程。 */ interface OrderMapper { "
+                        + "/** 查名称。\n * @return 名称列表，不为空 */ List<String> names(); }";
+        Path java =
+                fixtureRoot.resolve(
+                        "src/main/java/com/code2knowledge/orders/mapper/read/OrderMapper.java");
         Files.createDirectories(java.getParent());
         Files.writeString(java, source);
-        assertTrue(validateJava(source, true, fixtureRoot).stream().anyMatch(error -> error.contains("缺对应 Mapper XML")));
+        assertTrue(
+                validateJava(source, true, fixtureRoot).stream()
+                        .anyMatch(error -> error.contains("缺对应 Mapper XML")));
         Path relative = Paths.get("src/main/resources/mapper/orders/OrderMapper.xml");
         Path xmlPath = fixtureRoot.resolve(relative);
         Files.createDirectories(xmlPath.getParent());
-        String valid = "<mapper namespace=\"com.code2knowledge.orders.mapper.read.OrderMapper\">"
-                + "<select id=\"names\" resultType=\"string\">SELECT name FROM fixture</select></mapper>";
+        String valid =
+                "<mapper namespace=\"com.code2knowledge.orders.mapper.read.OrderMapper\">"
+                        + "<select id=\"names\" resultType=\"string\">SELECT name FROM fixture</select></mapper>";
         Files.writeString(xmlPath, valid);
         assertTrue(validateJava(source, true, fixtureRoot).isEmpty());
         assertTrue(validateXml(relative, valid, fixtureRoot).isEmpty());
-        assertTrue(validateXml(relative, valid.replace("resultType=\"string\"", "resultType=\"java.lang.Long\""), fixtureRoot)
-                .stream().anyMatch(error -> error.contains("返回类型不一致")));
-        String nested = "<mapper namespace=\"com.code2knowledge.orders.mapper.read.OrderMapper\">"
-                + "<resultMap id=\"namesMap\" type=\"java.lang.String\">"
-                + "<association property=\"missing\" javaType=\"com.code2knowledge.orders.domain.entity.MissingDO\"/>"
-                + "</resultMap>\n\n<select id=\"names\" resultMap=\"namesMap\">SELECT name FROM fixture</select></mapper>";
-        assertTrue(validateXml(relative, nested, fixtureRoot).stream().anyMatch(error -> error.contains("映射类型不存在")));
-        assertTrue(validateXml(relative, nested.replace("com.code2knowledge.orders.domain.entity.MissingDO", "java.lang.String"), fixtureRoot).isEmpty());
+        assertTrue(
+                validateXml(
+                                relative,
+                                valid.replace(
+                                        "resultType=\"string\"", "resultType=\"java.lang.Long\""),
+                                fixtureRoot)
+                        .stream()
+                        .anyMatch(error -> error.contains("返回类型不一致")));
+        String nested =
+                "<mapper namespace=\"com.code2knowledge.orders.mapper.read.OrderMapper\">"
+                        + "<resultMap id=\"namesMap\" type=\"java.lang.String\">"
+                        + "<association property=\"missing\" javaType=\"com.code2knowledge.orders.domain.entity.MissingDO\"/>"
+                        + "</resultMap>\n\n<select id=\"names\" resultMap=\"namesMap\">SELECT name FROM fixture</select></mapper>";
+        assertTrue(
+                validateXml(relative, nested, fixtureRoot).stream()
+                        .anyMatch(error -> error.contains("映射类型不存在")));
+        assertTrue(
+                validateXml(
+                                relative,
+                                nested.replace(
+                                        "com.code2knowledge.orders.domain.entity.MissingDO",
+                                        "java.lang.String"),
+                                fixtureRoot)
+                        .isEmpty());
     }
 
     /**
@@ -178,7 +217,8 @@ class ArchitectureRulesTest {
      */
     private static List<Path> javaSources(Path root) throws Exception {
         try (Stream<Path> files = Files.walk(root)) {
-            return files.filter(path -> path.toString().endsWith(".java")).collect(Collectors.toList());
+            return files.filter(path -> path.toString().endsWith(".java"))
+                    .collect(Collectors.toList());
         }
     }
 
@@ -209,17 +249,27 @@ class ArchitectureRulesTest {
             errors.add(pkg + "：类型必须归属职责包");
         }
         for (TypeDeclaration<?> type : unit.findAll(TypeDeclaration.class)) {
-            requireChineseDoc(type.getJavadocComment().map(Object::toString).orElse(""), type.getNameAsString(), errors);
+            requireChineseDoc(
+                    type.getJavadocComment().map(Object::toString).orElse(""),
+                    type.getNameAsString(),
+                    errors);
         }
         for (CallableDeclaration<?> method : unit.findAll(CallableDeclaration.class)) {
             String doc = method.getJavadocComment().map(Object::toString).orElse("");
             requireChineseDoc(doc, method.getNameAsString(), errors);
-            method.getParameters().forEach(parameter -> {
-                if (!doc.contains("@param " + parameter.getNameAsString())) {
-                    errors.add(method.getNameAsString() + "：缺参数文档 " + parameter.getNameAsString());
-                }
-            });
-            if (method.isMethodDeclaration() && !method.asMethodDeclaration().getType().isVoidType() && !doc.contains("@return")) {
+            method.getParameters()
+                    .forEach(
+                            parameter -> {
+                                if (!doc.contains("@param " + parameter.getNameAsString())) {
+                                    errors.add(
+                                            method.getNameAsString()
+                                                    + "：缺参数文档 "
+                                                    + parameter.getNameAsString());
+                                }
+                            });
+            if (method.isMethodDeclaration()
+                    && !method.asMethodDeclaration().getType().isVoidType()
+                    && !doc.contains("@return")) {
                 errors.add(method.getNameAsString() + "：缺返回文档");
             }
             if (!method.getThrownExceptions().isEmpty() && !doc.contains("@throws")) {
@@ -227,7 +277,10 @@ class ArchitectureRulesTest {
             }
         }
         for (FieldDeclaration field : unit.findAll(FieldDeclaration.class)) {
-            requireChineseDoc(field.getJavadocComment().map(Object::toString).orElse(""), field.toString(), errors);
+            requireChineseDoc(
+                    field.getJavadocComment().map(Object::toString).orElse(""),
+                    field.toString(),
+                    errors);
         }
         for (AnnotationExpr annotation : unit.findAll(AnnotationExpr.class)) {
             String name = annotation.getName().getIdentifier();
@@ -237,65 +290,101 @@ class ArchitectureRulesTest {
         }
         if (production) {
             Set<String> dependencies = dependencyNames(unit);
-            if (pkg.contains(".controller") && dependencies.stream().anyMatch(name -> name.contains(".mapper.") || name.contains(".domain.entity."))) {
+            if (pkg.contains(".controller")
+                    && dependencies.stream()
+                            .anyMatch(
+                                    name ->
+                                            name.contains(".mapper.")
+                                                    || name.contains(".domain.entity."))) {
                 errors.add(pkg + "：Controller 不得直接依赖 Mapper/DO");
             }
             if ((pkg.contains(".mapper") || pkg.contains(".domain."))
-                    && dependencies.stream().anyMatch(name -> name.contains(".controller.") || name.contains(".service."))) {
+                    && dependencies.stream()
+                            .anyMatch(
+                                    name ->
+                                            name.contains(".controller.")
+                                                    || name.contains(".service."))) {
                 errors.add(pkg + "：Mapper/领域对象不得反向依赖服务/控制器");
             }
             if ((pkg.contains(".controller") || pkg.contains(".service"))
-                    && dependencies.stream().anyMatch(name -> name.startsWith("java.sql.") || name.endsWith("JdbcTemplate") || name.endsWith("SqlSession"))) {
+                    && dependencies.stream()
+                            .anyMatch(
+                                    name ->
+                                            name.startsWith("java.sql.")
+                                                    || name.endsWith("JdbcTemplate")
+                                                    || name.endsWith("SqlSession"))) {
                 errors.add(pkg + "：Controller/Service 不得绕过 Mapper 执行业务 SQL");
             }
             if (pkg.contains(".controller")) {
                 for (TypeDeclaration<?> type : unit.findAll(TypeDeclaration.class)) {
                     String name = type.getNameAsString().toUpperCase(java.util.Locale.ROOT);
-                    if (!unit.getTypes().contains(type) && (name.endsWith("DTO") || name.endsWith("VO"))) {
+                    if (!unit.getTypes().contains(type)
+                            && (name.endsWith("DTO") || name.endsWith("VO"))) {
                         errors.add(pkg + "：Controller 内禁止嵌套 DTO/VO " + type.getNameAsString());
                     }
                 }
             }
             for (String role : Arrays.asList("entity", "dto", "bo", "vo")) {
                 if (pkg.contains(".domain." + role)) {
-                    String suffix = "entity".equals(role) ? "DO" : role.toUpperCase(java.util.Locale.ROOT);
-                    unit.getTypes().forEach(type -> {
-                        if (!type.getNameAsString().endsWith(suffix)) {
-                            errors.add(type.getNameAsString() + "：领域对象缺少职责后缀 " + suffix);
-                        }
-                    });
+                    String suffix =
+                            "entity".equals(role) ? "DO" : role.toUpperCase(java.util.Locale.ROOT);
+                    unit.getTypes()
+                            .forEach(
+                                    type -> {
+                                        if (!type.getNameAsString().endsWith(suffix)) {
+                                            errors.add(
+                                                    type.getNameAsString()
+                                                            + "：领域对象缺少职责后缀 "
+                                                            + suffix);
+                                        }
+                                    });
                 }
             }
             if (pkg.matches(".*\\.mapper(?:\\..*)?")) {
-                unit.getTypes().forEach(type -> {
-                    Path xml = projectRoot.resolve(Paths.get("src/main/resources/mapper", pkg.split("\\.")[2], type.getNameAsString() + ".xml"));
-                    if (!Files.isRegularFile(xml)) {
-                        errors.add(type.getNameAsString() + "：缺对应 Mapper XML");
-                    }
-                });
+                unit.getTypes()
+                        .forEach(
+                                type -> {
+                                    Path xml =
+                                            projectRoot.resolve(
+                                                    Paths.get(
+                                                            "src/main/resources/mapper",
+                                                            pkg.split("\\.")[2],
+                                                            type.getNameAsString() + ".xml"));
+                                    if (!Files.isRegularFile(xml)) {
+                                        errors.add(type.getNameAsString() + "：缺对应 Mapper XML");
+                                    }
+                                });
             }
         }
         return errors;
     }
 
     /**
-     * 从实际 import、类型、注解及成员访问表达式收集依赖，不扫描注释或字符串正文。
-     * 静态全限定调用通过成员访问 AST 识别；这是显式源码依赖检查，不声称完成运行时符号解析。
+     * 从实际 import、类型、注解及成员访问表达式收集依赖，不扫描注释或字符串正文。 静态全限定调用通过成员访问 AST 识别；这是显式源码依赖检查，不声称完成运行时符号解析。
      *
      * @param unit 已解析 Java 源，不允许为空
      * @return 去重依赖名，允许空集合，不为空
      */
     private static Set<String> dependencyNames(CompilationUnit unit) {
         Set<String> names = new HashSet<>();
-        unit.getImports().forEach(imported -> names.add(imported.getNameAsString()
-                + (imported.isAsterisk() ? ".*" : "")));
-        unit.findAll(ClassOrInterfaceType.class).forEach(type -> names.add(type.getNameWithScope()));
-        unit.findAll(AnnotationExpr.class).forEach(annotation -> names.add(annotation.getNameAsString()));
-        unit.findAll(FieldAccessExpr.class).forEach(access -> {
-            if (access.getScope() instanceof FieldAccessExpr || access.getScope() instanceof NameExpr) {
-                names.add(access.toString());
-            }
-        });
+        unit.getImports()
+                .forEach(
+                        imported ->
+                                names.add(
+                                        imported.getNameAsString()
+                                                + (imported.isAsterisk() ? ".*" : "")));
+        unit.findAll(ClassOrInterfaceType.class)
+                .forEach(type -> names.add(type.getNameWithScope()));
+        unit.findAll(AnnotationExpr.class)
+                .forEach(annotation -> names.add(annotation.getNameAsString()));
+        unit.findAll(FieldAccessExpr.class)
+                .forEach(
+                        access -> {
+                            if (access.getScope() instanceof FieldAccessExpr
+                                    || access.getScope() instanceof NameExpr) {
+                                names.add(access.toString());
+                            }
+                        });
         return names;
     }
 
@@ -320,17 +409,21 @@ class ArchitectureRulesTest {
      * @return 违规消息列表，空表示本规则通过
      * @throws Exception XML 或 Java 源不可解析时抛出
      */
-    private static List<String> validateXml(Path path, String source, Path projectRoot) throws Exception {
+    private static List<String> validateXml(Path path, String source, Path projectRoot)
+            throws Exception {
         List<String> errors = new ArrayList<>();
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         // MyBatis XML 通常带 DTD；禁外部读取防止检查器解析不可信映射时联网或读取本机文件。
         factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
         factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
         factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
-        Document document = factory.newDocumentBuilder().parse(new InputSource(new StringReader(source)));
+        Document document =
+                factory.newDocumentBuilder().parse(new InputSource(new StringReader(source)));
         Element mapper = document.getDocumentElement();
         String namespace = mapper.getAttribute("namespace");
-        Path java = projectRoot.resolve(Paths.get("src/main/java", namespace.replace('.', '/') + ".java"));
+        Path java =
+                projectRoot.resolve(
+                        Paths.get("src/main/java", namespace.replace('.', '/') + ".java"));
         if (!Files.isRegularFile(java)) {
             errors.add(path + "：接口不存在 " + namespace);
         } else {
@@ -351,7 +444,9 @@ class ArchitectureRulesTest {
                     resultTypes.put(element.getAttribute("id"), element.getAttribute("type"));
                 }
                 // resultMap 的 association/collection 等嵌套节点也可能携带类型，不能只查直接子节点。
-                for (String attribute : Arrays.asList("resultType", "parameterType", "type", "ofType", "javaType")) {
+                for (String attribute :
+                        Arrays.asList(
+                                "resultType", "parameterType", "type", "ofType", "javaType")) {
                     String value = element.getAttribute(attribute);
                     if (!value.isEmpty() && !typeExists(value, projectRoot)) {
                         errors.add(path + "：映射类型不存在 " + value);
@@ -365,7 +460,8 @@ class ArchitectureRulesTest {
                     continue;
                 }
                 Element element = (Element) node;
-                if (Arrays.asList("select", "insert", "update", "delete").contains(element.getTagName())) {
+                if (Arrays.asList("select", "insert", "update", "delete")
+                        .contains(element.getTagName())) {
                     String id = element.getAttribute("id");
                     statements.add(id);
                     if (!methods.contains(id)) {
@@ -378,9 +474,17 @@ class ArchitectureRulesTest {
                         if (mapped == null || mapped.isEmpty()) {
                             errors.add(path + "：select 必须有可解析的 resultType/resultMap " + id);
                         } else {
-                            String expectedType = returnElementType(declarations.get(id).getType(), unit);
+                            String expectedType =
+                                    returnElementType(declarations.get(id).getType(), unit);
                             if (!normalizeAlias(mapped).equals(expectedType)) {
-                                errors.add(path + "：返回类型不一致 " + id + "，Java=" + expectedType + "，XML=" + mapped);
+                                errors.add(
+                                        path
+                                                + "：返回类型不一致 "
+                                                + id
+                                                + "，Java="
+                                                + expectedType
+                                                + "，XML="
+                                                + mapped);
                             }
                         }
                     }
@@ -389,7 +493,11 @@ class ArchitectureRulesTest {
             if (!statements.equals(methods)) {
                 errors.add(path + "：Mapper/XML 方法集合不一致");
             }
-            String expected = "src/main/resources/mapper/" + namespace.split("\\.")[2] + "/" + java.getFileName().toString().replace(".java", ".xml");
+            String expected =
+                    "src/main/resources/mapper/"
+                            + namespace.split("\\.")[2]
+                            + "/"
+                            + java.getFileName().toString().replace(".java", ".xml");
             if (!path.toString().replace('\\', '/').equals(expected)) {
                 errors.add(path + "：映射路径与 namespace 不一致");
             }
@@ -397,7 +505,9 @@ class ArchitectureRulesTest {
         Matcher blocks = XML_BLOCK.matcher(source);
         int previousEnd = -1;
         while (blocks.find()) {
-            if (previousEnd >= 0 && !source.substring(previousEnd, blocks.start()).matches("(?s).*\\R[\\t ]*\\R.*")) {
+            if (previousEnd >= 0
+                    && !source.substring(previousEnd, blocks.start())
+                            .matches("(?s).*\\R[\\t ]*\\R.*")) {
                 errors.add(path + "：映射节点块之间缺少空行");
             }
             previousEnd = blocks.end();
@@ -433,7 +543,10 @@ class ArchitectureRulesTest {
      */
     private static boolean typeExists(String value, Path projectRoot) {
         String name = normalizeAlias(value);
-        if (projectRoot.resolve(Paths.get("src/main/java", name.replace('.', '/') + ".java")).toFile().isFile()) {
+        if (projectRoot
+                .resolve(Paths.get("src/main/java", name.replace('.', '/') + ".java"))
+                .toFile()
+                .isFile()) {
             return true;
         }
         try {
@@ -457,10 +570,13 @@ class ArchitectureRulesTest {
         }
         String name = type.asString();
         if (type.isClassOrInterfaceType()) {
-            com.github.javaparser.ast.type.ClassOrInterfaceType reference = type.asClassOrInterfaceType();
+            com.github.javaparser.ast.type.ClassOrInterfaceType reference =
+                    type.asClassOrInterfaceType();
             String simple = reference.getNameAsString();
-            if (Arrays.asList("List", "Collection", "Set", "Iterable", "Optional", "Cursor").contains(simple)
-                    && reference.getTypeArguments().isPresent() && reference.getTypeArguments().get().size() == 1) {
+            if (Arrays.asList("List", "Collection", "Set", "Iterable", "Optional", "Cursor")
+                            .contains(simple)
+                    && reference.getTypeArguments().isPresent()
+                    && reference.getTypeArguments().get().size() == 1) {
                 return returnElementType(reference.getTypeArguments().get().get(0), unit);
             }
             name = reference.getNameWithScope();
@@ -473,13 +589,17 @@ class ArchitectureRulesTest {
                 return imported.getNameAsString();
             }
         }
-        if (Arrays.asList("String", "Integer", "Long", "Boolean", "Double", "Object").contains(name)) {
+        if (Arrays.asList("String", "Integer", "Long", "Boolean", "Double", "Object")
+                .contains(name)) {
             return "java.lang." + name;
         }
         if (Arrays.asList("int", "long", "boolean", "double").contains(name)) {
             return normalizeAlias(name);
         }
-        return unit.getPackageDeclaration().map(declaration -> declaration.getNameAsString() + ".").orElse("") + name;
+        return unit.getPackageDeclaration()
+                        .map(declaration -> declaration.getNameAsString() + ".")
+                        .orElse("")
+                + name;
     }
 
     /**
@@ -491,7 +611,9 @@ class ArchitectureRulesTest {
      */
     private static void requireChineseDoc(String doc, String owner, List<String> errors) {
         if (!Pattern.compile("[\\u4e00-\\u9fff]").matcher(doc).find()
-                || doc.contains("相关业务说明") || doc.contains("执行对应业务操作") || doc.contains("参数说明")) {
+                || doc.contains("相关业务说明")
+                || doc.contains("执行对应业务操作")
+                || doc.contains("参数说明")) {
             errors.add(owner + "：缺少有效中文说明");
         }
     }

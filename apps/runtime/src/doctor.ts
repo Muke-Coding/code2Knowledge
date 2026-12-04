@@ -16,15 +16,31 @@ export interface DoctorResult {
  * @returns 诊断结果，不返回 null；网络失败表示 unavailable。
  * @throws {Error} 服务地址无效、含认证信息或非 origin 时抛出。
  */
-export async function diagnose(server?: string, nodeVersion = process.versions.node): Promise<DoctorResult> {
-  const result: DoctorResult = { nodeSupported: nodeVersion.split('.')[0] === '22', platform: 'not_checked' };
+export async function diagnose(
+  server?: string,
+  nodeVersion = process.versions.node,
+): Promise<DoctorResult> {
+  const result: DoctorResult = {
+    nodeSupported: nodeVersion.split('.')[0] === '22',
+    platform: 'not_checked',
+  };
   if (server === undefined) return result;
   const url = new URL(server);
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    url.pathname !== '/'
+  ) {
     throw new Error('服务地址必须是无凭证、无路径参数的 HTTP(S) origin');
   }
   try {
-    const response = await fetch(new URL('/actuator/health', url), { signal: AbortSignal.timeout(5000), redirect: 'error' });
+    const response = await fetch(new URL('/actuator/health', url), {
+      signal: AbortSignal.timeout(5000),
+      redirect: 'error',
+    });
     result.platform = (await readHealthResponse(response)).status === 'UP' ? 'up' : 'unavailable';
   } catch {
     result.platform = 'unavailable';

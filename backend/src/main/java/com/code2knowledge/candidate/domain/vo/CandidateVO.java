@@ -7,12 +7,16 @@ import lombok.Value;
 public class CandidateVO {
     /** 候选UUID。 */
     String id;
+
     /** 知识版本指纹，不是正式发布版本。 */
     String digest;
+
     /** 原始包字节数。 */
     long archiveBytes;
+
     /** 接收时间。 */
     String createdAt;
+
     /** IMPORTED为既有包导入，EXECUTED为当前租约执行回传；均未审核或发布。 */
     String mode;
 }
