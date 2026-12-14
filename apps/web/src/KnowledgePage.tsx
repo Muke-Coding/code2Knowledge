@@ -50,6 +50,7 @@ import {
 } from './api';
 import DeleteAction from './DeleteAction';
 import KnowledgeAccess from './KnowledgeAccess';
+import GitLabKnowledgeSettings from './GitLabKnowledgeSettings';
 import KnowledgeImport from './KnowledgeImport';
 import ListToolbar from './ListToolbar';
 import McpAccess from './McpAccess';
@@ -875,6 +876,23 @@ export default function KnowledgePage(props: Props) {
           activeKey={settingsTab}
           onChange={setSettingsTab}
           items={[
+            ...(collection && props.session.permissions.includes('knowledge.grant')
+              ? [
+                  {
+                    key: 'gitlab',
+                    label: 'GitLab',
+                    children: (
+                      <GitLabKnowledgeSettings
+                        key={collection.id}
+                        collectionId={collection.id}
+                        releaseId={collection.activeReleaseId}
+                        packages={packages}
+                        session={props.session}
+                      />
+                    ),
+                  },
+                ]
+              : []),
             {
               key: 'packages',
               label: '知识包',

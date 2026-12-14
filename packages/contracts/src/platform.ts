@@ -2,6 +2,13 @@
 import Ajv from 'ajv';
 import schema from './platform.schema.json' with { type: 'json' };
 import type {
+  GitLabScan,
+  GitLabConnection,
+  GitLabProfile,
+  GitLabSettings,
+  GitLabInspection,
+  GitLabDelivery,
+  GitLabTransfer,
   MemberDirectory,
   Profile,
   LockState,
@@ -72,6 +79,13 @@ import type {
   DirectorySelectionLease,
 } from './platform.generated.js';
 export type {
+  GitLabScan,
+  GitLabConnection,
+  GitLabProfile,
+  GitLabSettings,
+  GitLabInspection,
+  GitLabDelivery,
+  GitLabTransfer,
   MemberDirectory,
   Profile,
   LockState,
@@ -147,6 +161,20 @@ interface Payloads {
   EmbeddingSettings: EmbeddingSettings;
   /** 部署内置嵌入模型的安装状态，不含本机路径。 */
   BuiltinEmbeddingModel: BuiltinEmbeddingModel;
+  /** 固定版本分页扫描，不含正文。 */
+  GitLabScan: GitLabScan;
+  /** 部署连接的只读API诊断。 */
+  GitLabConnection: GitLabConnection;
+  /** GitLab公开响应，严格校验源契约。 */
+  GitLabProfile: GitLabProfile;
+  /** GitLab公开响应，严格校验源契约。 */
+  GitLabSettings: GitLabSettings;
+  /** GitLab公开响应，严格校验源契约。 */
+  GitLabInspection: GitLabInspection;
+  /** GitLab公开响应，严格校验源契约。 */
+  GitLabDelivery: GitLabDelivery;
+  /** GitLab公开响应，严格校验源契约。 */
+  GitLabTransfer: GitLabTransfer;
   /** 当前发布目录。 */
   KnowledgeFile: KnowledgeFile;
   /** 当前发布文件知识投影。 */

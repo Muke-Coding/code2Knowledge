@@ -83,7 +83,7 @@ public class CandidateContentService {
                 try (InputStream input = zip.getInputStream(entry)) {
                     while ((count = input.read(buffer)) != -1) {
                         total += count;
-                        if (output.size() + count > 524288 || total > 4194304) throw unavailable();
+                        if (output.size() + count > 4194304 || total > 8388608) throw unavailable();
                         output.write(buffer, 0, count);
                     }
                 }

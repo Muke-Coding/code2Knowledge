@@ -120,6 +120,15 @@ public class KnowledgePackageService {
     }
 
     /**
+     * @return 与4MiB资产字节预算一致的YAML字符预算，保留SnakeYAML默认别名与深度防护
+     */
+    private org.yaml.snakeyaml.LoaderOptions knowledgeYamlOptions() {
+        org.yaml.snakeyaml.LoaderOptions options = new org.yaml.snakeyaml.LoaderOptions();
+        options.setCodePointLimit(4194304);
+        return options;
+    }
+
+    /**
      * @param path 已核白名单文件相对路径
      * @param content 已核完整性的UTF8原文，不为空
      * @return 与单文件在线阅读完全相同的证据隔离投影
@@ -137,11 +146,12 @@ public class KnowledgePackageService {
         ObjectMapper parser =
                 new ObjectMapper(
                         YAMLFactory.builder()
+                                .loaderOptions(knowledgeYamlOptions())
                                 .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
                                 .streamReadConstraints(
                                         StreamReadConstraints.builder()
                                                 .maxNestingDepth(32)
-                                                .maxStringLength(524288)
+                                                .maxStringLength(4194304)
                                                 .build())
                                 .build());
         JsonNode root = parser.readTree(content);
@@ -159,11 +169,12 @@ public class KnowledgePackageService {
     public List<KnowledgeEntryDO> build(CandidateDO candidate, String release) throws Exception {
         YAMLFactory factory =
                 YAMLFactory.builder()
+                        .loaderOptions(knowledgeYamlOptions())
                         .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
                         .streamReadConstraints(
                                 StreamReadConstraints.builder()
                                         .maxNestingDepth(32)
-                                        .maxStringLength(524288)
+                                        .maxStringLength(4194304)
                                         .build())
                         .build();
         ObjectMapper yaml = new ObjectMapper(factory);

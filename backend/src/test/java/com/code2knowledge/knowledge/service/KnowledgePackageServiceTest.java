@@ -14,6 +14,28 @@ import org.junit.jupiter.api.Test;
 /** 知识投影单元测试；只替代已验证资产读取，验证证据隔离、未知版本和损坏结构，不冒充原包或模型验收。 */
 class KnowledgePackageServiceTest {
     /**
+     * 超过SnakeYAML旧3MiB默认预算的合法资产仍可构建发布条目并预览，条目正文限制继续由既有投影控制。
+     *
+     * @throws Exception 合成解析或断言失败
+     */
+    @Test
+    void largeYamlAssetBuildsAndPreviews() throws Exception {
+        String yaml =
+                "meta: {schema_version: '2.0'}\n#"
+                        + "a".repeat(3200000)
+                        + "\nrules:\n  - id: RULE:large\n    name: 大型业务资产\n    desc: 可读业务规则\n";
+        assertEquals(1, build(yaml).size());
+        CandidateContentService contents = mock(CandidateContentService.class);
+        CandidateDO candidate = new CandidateDO();
+        when(contents.read(candidate, "domains/rules.yaml"))
+                .thenReturn(new CandidateContentVO("domains/rules.yaml", "a", yaml));
+        assertTrue(
+                new KnowledgePackageService(contents, new ObjectMapper())
+                        .publishedFile(candidate, "domains/rules.yaml")
+                        .contains("大型业务资产"));
+    }
+
+    /**
      * 多文件导出只读取一次原包，仍对每个文件校验摘要并过滤嵌套证据；在线单文件投影保持相同结果。
      *
      * @throws Exception 合成ZIP生成或投影失败

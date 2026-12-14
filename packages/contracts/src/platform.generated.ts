@@ -988,3 +988,82 @@ export interface BuiltinEmbeddingModel {
   /** 安装或服务连接状态。 */
   status: string;
 }
+/** 部署维护的本企业GitLab连接摘要，不含URL与凭证。 */
+export interface GitLabProfile {
+  /** 部署连接标识。 */
+  id: string;
+  /** 显示名称。 */
+  name: string;
+  /** 部署是否准许回写。 */
+  writeEnabled: boolean;
+}
+/** 集合GitLab关联，不向页面传递秘密。 */
+export interface GitLabSettings {
+  /** 连接标识；空串为未关联。 */
+  profileId: string;
+  /** GitLab数字项目ID。 */
+  projectId: string;
+  /** 导入与回写基线分支。 */
+  branch: string;
+  /** 知识目录；空串为仓库根。 */
+  directory: string;
+  /** 关联乐观版本，零为从未配置。 */
+  revision: number;
+  /** 本企业可选连接。 */
+  profiles: (GitLabProfile)[];
+}
+/** 固定提交下的知识校验报告，导入须再次鉴权。 */
+export interface GitLabInspection {
+  /** 完整GitLab commit。 */
+  commit: string;
+  /** 预览时关联版本。 */
+  revision: number;
+  /** 共享契约校验清单，不含正文。 */
+  report: CandidateReport;
+}
+/** GitLab确认的独立分支提交，不代表合并或平台索引。 */
+export interface GitLabDelivery {
+  /** 平台生成的独立分支。 */
+  branch: string;
+  /** 远端已确认完整commit。 */
+  commit: string;
+}
+/** 最近成功交付回执，不记录密钥或正文。 */
+export interface GitLabTransfer {
+  /** 幂等传输UUID。 */
+  id: string;
+  /** IMPORT导入或EXPORT回写。 */
+  direction: string;
+  /** 导入commit或平台发布版本。 */
+  version: string;
+  /** 远端commit。 */
+  commit: string;
+  /** 读取或回写分支。 */
+  branch: string;
+  /** 执行时稳定部署连接ID。 */
+  profileId: string;
+  /** 执行时GitLab项目ID。 */
+  projectId: string;
+  /** 执行时精确知识目录，不随当前配置变化。 */
+  directory: string;
+}
+/** 固定提交的分页知识根扫描，不包含知识正文或源码。 */
+export interface GitLabScan {
+  /** 首次扫描固定的完整提交。 */
+  commit: string;
+  /** 固定关联版本。 */
+  revision: number;
+  /** 本页发现的知识根，跨页由客户端去重。 */
+  directories: (string)[];
+  /** 下一页页码，零表示扫描完成。 */
+  nextPage: number;
+}
+/** 配置对应项目及分支的真实只读连接结果，不代表回写权限或业务契约。 */
+export interface GitLabConnection {
+  /** 通过凭证读取分支成功。 */
+  status: "CONNECTED";
+  /** 实际分支完整提交。 */
+  commit: string;
+  /** 诊断时关联版本。 */
+  revision: number;
+}

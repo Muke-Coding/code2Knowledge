@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.code2knowledge.gitlab.mapper.GitLabMapper">
+    <!-- 关联只在可信企业内查找，不接受浏览器提供企业标识。 -->
+    <select id="binding" resultType="com.code2knowledge.gitlab.domain.entity.GitLabBindingDO">
+        SELECT tenant_id, collection_id, profile_id, project_id, branch, directory, revision
+        FROM c2k_gitlab_binding
+        WHERE tenant_id = #{tenant} AND collection_id = #{collection}
+    </select>
+
+    <!-- 企业锁内校验旧版本后写入；删除后版本取历史最大值，避免旧请求复活。 -->
+    <insert id="save">
+        INSERT INTO c2k_gitlab_binding(tenant_id, collection_id, profile_id, project_id, branch, directory, revision)
+        VALUES (#{row.tenantId}, #{row.collectionId}, #{row.profileId}, #{row.projectId}, #{row.branch}, #{row.directory}, #{row.revision})
+        ON CONFLICT (tenant_id, collection_id) DO UPDATE
+        SET profile_id = EXCLUDED.profile_id,
+            project_id = EXCLUDED.project_id,
+            branch = EXCLUDED.branch,
+            directory = EXCLUDED.directory,
+            revision = EXCLUDED.revision
+    </insert>
+
+    <!-- 停用后保留版本墓碑；不会重新接入原凭证配置。 -->
+    <update id="delete">
+        UPDATE c2k_gitlab_binding
+        SET profile_id = '', revision = revision + 1
+        WHERE tenant_id = #{tenant} AND collection_id = #{collection} AND revision = #{revision}
+    </update>
+
+    <!-- 成功回执幂等；来源/产物仍由原有候选、发布表保存。 -->
+    <insert id="receipt">
+        INSERT INTO c2k_gitlab_transfer(id, tenant_id, actor_id, collection_id, binding_revision, profile_id, project_id, directory, direction, version, package_id, candidate_id, remote_commit, remote_branch)
+        VALUES (#{row.id}, #{row.tenantId}, #{row.actorId}, #{row.collectionId}, #{row.bindingRevision}, #{row.profileId}, #{row.projectId}, #{row.directory}, #{row.direction}, #{row.version}, #{row.packageId}, #{row.candidateId}, #{row.remoteCommit}, #{row.remoteBranch})
+        ON CONFLICT (id) DO NOTHING
+    </insert>
+
+    <!-- 历史仅授权配置管理人员可见，不作为知识阅读能力。 -->
+    <select id="history" resultType="com.code2knowledge.gitlab.domain.entity.GitLabTransferDO">
+        SELECT id, tenant_id, actor_id, collection_id, binding_revision, profile_id, project_id, directory, direction, version,
+               package_id, candidate_id, remote_commit, remote_branch
+        FROM c2k_gitlab_transfer
+        WHERE tenant_id = #{tenant} AND collection_id = #{collection}
+        ORDER BY created_at DESC, id DESC
+        LIMIT 20
+    </select>
+</mapper>

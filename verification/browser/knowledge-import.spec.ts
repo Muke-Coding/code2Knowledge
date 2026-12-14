@@ -36,14 +36,64 @@ const source = {
   revision: 3,
   canAnalyze: true,
 };
-/** @param page 独立浏览器页面 @param permissions 当前合成权限动作 @param initial 当前知识URL，默认外层列表 @returns 以实际路由和主题挂载知识页，不依赖本机用户 */
+/** @param page 独立浏览器页面 @param permissions 当前合成权限动作 @param initial 当前知识URL，默认外层列表 @param published 是否提供已发布包，默认未发布 @returns 以实际路由和主题挂载知识页，不依赖本机用户 */
 async function mount(
   page: Page,
   permissions = ['candidate.import', 'source.analyze', 'knowledge.mcp.manage', 'knowledge.publish'],
   initial = '/knowledge',
+  published = false,
 ): Promise<void> {
+  const release = published ? 'release-test' : '';
   await page.route('**/api/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path === '/api/v1/knowledge/collection-test/gitlab/scan')
+      return route.fulfill({
+        json: { commit: 'e'.repeat(40), revision: 1, directories: ['knowledge'], nextPage: 0 },
+      });
+    if (path === '/api/v1/knowledge/collection-test/gitlab/check')
+      return route.fulfill({ json: { status: 'CONNECTED', commit: 'e'.repeat(40), revision: 1 } });
+    if (path === '/api/v1/knowledge/collection-test/gitlab/inspect')
+      return route.fulfill({ json: { commit: 'e'.repeat(40), revision: 1, report } });
+    if (path === '/api/v1/knowledge/collection-test/gitlab/imports') {
+      const input = route.request().postDataJSON();
+      expect(input.commit).toBe('e'.repeat(40));
+      expect(input.revision).toBe(1);
+      expect(input.bindings[0].sourceId).toBe(source.id);
+      return route.fulfill({
+        json: {
+          id: source.id,
+          digest: 'a'.repeat(64),
+          archiveBytes: 120,
+          createdAt: '2026-12-14T00:00:00Z',
+          mode: 'IMPORTED',
+        },
+      });
+    }
+    if (path === '/api/v1/knowledge/collection-test/gitlab')
+      return route.fulfill({
+        json: {
+          profileId: 'enterprise',
+          projectId: '7',
+          branch: 'main',
+          directory: 'knowledge',
+          revision: 1,
+          profiles: [{ id: 'enterprise', name: '企业GitLab', writeEnabled: true }],
+        },
+      });
+    if (path === '/api/v1/knowledge/collection-test/gitlab/history')
+      return route.fulfill({ json: [] });
+    if (path === '/api/v1/knowledge/collection-test/packages')
+      return route.fulfill({
+        json: published
+          ? [
+              {
+                id: '11111111-1111-4111-8111-111111111111',
+                name: '合成退款包',
+                originReleaseId: release,
+              },
+            ]
+          : [],
+      });
     if (path === '/api/v1/auth/session')
       return route.fulfill({ status: 401, json: { code: 'UNAUTHENTICATED', message: '合成测试' } });
     if (path === '/api/v1/auth/csrf')
@@ -51,14 +101,16 @@ async function mount(
     if (path === '/api/v1/knowledge')
       return route.fulfill({
         json: {
-          items: [{ id: 'collection-test', name: '合成知识库', activeReleaseId: '', revision: 0 }],
+          items: [
+            { id: 'collection-test', name: '合成知识库', activeReleaseId: release, revision: 0 },
+          ],
           page: 1,
           total: 1,
         },
       });
     if (path === '/api/v1/knowledge/collection-test')
       return route.fulfill({
-        json: { id: 'collection-test', name: '合成知识库', activeReleaseId: '', revision: 0 },
+        json: { id: 'collection-test', name: '合成知识库', activeReleaseId: release, revision: 0 },
       });
     if (path === '/api/v1/knowledge/collection-test/releases') return route.fulfill({ json: [] });
     if (path === '/api/v1/sources')
@@ -234,9 +286,9 @@ test('资料来源不在第一页仍可选择，导入失败保留映射重试',
   await page.getByRole('button', { name: '导入候选', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('知识包不符合契约，请重新导出');
   await expect(page.getByRole('button', { name: '导入候选', exact: true })).toBeEnabled();
-  await expect(page.getByRole('dialog').locator('.ant-select-selection-item')).toContainText(
-    '合成资料',
-  );
+  await expect(
+    page.getByRole('dialog').locator('.ant-select-selection-item').filter({ hasText: '合成资料' }),
+  ).toHaveCount(1);
 });
 
 // 文件格式本地拒绝应提供可操作原因，不发起ZIP解析请求。
@@ -322,4 +374,208 @@ test('深色导入弹窗支持键盘关闭并恢复入口焦点', async ({ page 
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: '导入知识库', exact: true })).toHaveCount(0);
   await expect(entry).toBeFocused();
+});
+
+for (const width of [380, 900, 1440]) {
+  // GitLab和ZIP共用来源关联；三个宽度检查溢出、固定commit和提交结果，截图仅含合成知识。
+  test(`GitLab固定提交导入与${width}px布局`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 380 ? 620 : 945 });
+    await mount(page);
+    await page.getByRole('button', { name: '导入知识库', exact: true }).click();
+    await page.getByRole('combobox', { name: '导入方式', exact: true }).focus();
+    await page.keyboard.press('ArrowDown');
+    await page.getByText('GitLab 知识仓库', { exact: true }).click();
+    await page.getByRole('combobox', { name: '已关联知识库' }).click();
+    await page.locator('.ant-select-item-option').filter({ hasText: '合成知识库' }).click();
+    await page.getByRole('button', { name: '扫描知识目录', exact: true }).click();
+    await page.getByRole('checkbox', { name: 'Select all' }).check();
+    await page.getByRole('button', { name: '检查选中目录', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: '固定提交', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '导入候选', exact: true })).toBeDisabled();
+    await page.getByRole('combobox', { name: '关联来源 fixture-core' }).click();
+    await page.locator('.ant-select-item-option').filter({ hasText: '合成仓库' }).click();
+    await page.getByRole('combobox', { name: '关联来源 fixture-core' }).press('Tab');
+    await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '导入候选', exact: true })).toBeEnabled();
+    await page.screenshot({ path: `test-results/gitlab-import-${width}.png`, fullPage: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await page.getByRole('button', { name: '导入候选', exact: true }).click();
+    await expect(page.getByText('已导入', { exact: true })).toBeVisible();
+  });
+}
+// 设置管理入口仅授权人员可见；保存和停用不改变平台知识，错误时保留输入。
+test('GitLab设置权限、表单和失败保留', async ({ page }) => {
+  await mount(
+    page,
+    ['knowledge.read', 'knowledge.publish', 'knowledge.grant'],
+    '/knowledge?collection=collection-test',
+  );
+  await page.getByRole('button', { name: '知识库设置', exact: true }).click();
+  await page.getByRole('tab', { name: 'GitLab', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: '项目ID', exact: true })).toHaveValue('7');
+  await page.getByRole('button', { name: '测试连接', exact: true }).click();
+  await expect(page.getByText('API连接成功 · ' + 'e'.repeat(12), { exact: true })).toBeVisible();
+  await page.getByRole('textbox', { name: '项目ID', exact: true }).fill('99');
+  await page.route('**/api/v1/knowledge/collection-test/gitlab', (route) =>
+    route.request().method() === 'PUT'
+      ? route.fulfill({
+          status: 409,
+          json: { code: 'GITLAB_BINDING_CHANGED', message: 'GitLab关联已变化，请刷新并重新预览' },
+        })
+      : route.fallback(),
+  );
+  await page.getByRole('button', { name: '保存关联', exact: true }).click();
+  await expect(page.getByText('GitLab关联已变化，请刷新并重新预览', { exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: '项目ID', exact: true })).toHaveValue('99');
+  await expect(page.getByRole('button', { name: '回写 GitLab', exact: true })).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/gitlab-settings-desktop.png', fullPage: true });
+});
+
+for (const width of [380, 900, 1440]) {
+  // 回写需要明确选择和二次确认，窗口变化不溢出；夜间主题覆盖同一设置面板。
+  test(`GitLab回写确认与${width}px设置布局`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 380 ? 620 : 945 });
+    if (width === 900)
+      await page.addInitScript(() => localStorage.setItem('c2k-appearance', 'dark'));
+    await mount(
+      page,
+      ['knowledge.read', 'knowledge.publish', 'knowledge.grant', 'knowledge.evidence.read'],
+      '/knowledge?collection=collection-test',
+      true,
+    );
+    await page.route('**/api/v1/knowledge/collection-test/gitlab/exports', async (route) => {
+      expect(route.request().postDataJSON()).toEqual({
+        releaseId: 'release-test',
+        packageId: '11111111-1111-4111-8111-111111111111',
+        revision: 1,
+      });
+      await route.fulfill({ json: { branch: 'c2k/package/release-1', commit: 'f'.repeat(40) } });
+    });
+    await page.getByRole('button', { name: '知识库设置', exact: true }).click();
+    await page.getByRole('tab', { name: 'GitLab', exact: true }).click();
+    const button = page.getByRole('button', { name: '回写 GitLab', exact: true });
+    await expect(button).toBeDisabled();
+    await page.getByRole('combobox', { name: '回写知识包', exact: true }).click();
+    await page.locator('.ant-select-item-option').filter({ hasText: '合成退款包' }).click();
+    await expect(button).toBeEnabled();
+    await page.screenshot({ path: `test-results/gitlab-settings-${width}.png`, fullPage: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await button.click();
+    await expect(page.getByText('回写已发布知识包？', { exact: true })).toBeVisible();
+    await page
+      .locator('.ant-popconfirm')
+      .getByRole('button', { name: '回写 GitLab', exact: true })
+      .click();
+    await expect(
+      page.getByText('已回写分支 c2k/package/release-1 · ffffffffffff', { exact: true }),
+    ).toBeVisible();
+  });
+}
+
+// 固定正文路由按JSON转义预算读取；大文件预览与候选、审核、发布三种入口保持一致。
+test('大知识正文的JSON转义不触发旧响应预算，契约仍验证原文', async ({ page }) => {
+  await page.goto('/diagnostics');
+  const content = '\\"\n'.repeat(700000);
+  await page.route('**/api/v1/**', (route) => {
+    const url = new URL(route.request().url());
+    return route.fulfill({
+      json: {
+        path: 'domains/overview.md',
+        ...(url.pathname.endsWith('/file') ? {} : { sha256: 'a'.repeat(64) }),
+        content,
+        ...(url.pathname.endsWith('/file')
+          ? { releaseId: 'release-test', packageId: '11111111-1111-4111-8111-111111111111' }
+          : {}),
+      },
+    });
+  });
+  const lengths = await page.evaluate(async () => {
+    const path = '/src/api.ts';
+    const api = await import(path);
+    const candidate = await api.getCandidateContent('candidate-test', 'domains/overview.md');
+    const review = await api.getReviewContent('review-test', 'domains/overview.md');
+    const published = await api.knowledgeFile(
+      'collection-test',
+      '11111111-1111-4111-8111-111111111111',
+      'domains/overview.md',
+      'release-test',
+    );
+    return [candidate.content.length, review.content.length, published.content.length];
+  });
+  expect(lengths).toEqual([content.length, content.length, content.length]);
+});
+
+// 多根固定提交分页、逐根失败隔离与显式重试；已成功项不再次提交，不触发发布。
+test('GitLab批量分页去重、独立校验失败与导入重试', async ({ page }) => {
+  await mount(page);
+  let scans = 0;
+  let attempts = 0;
+  const imported: string[] = [];
+  await page.route('**/gitlab/scan', (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown> | null;
+    scans++;
+    if (scans > 1) {
+      expect(body).toEqual({ commit: 'e'.repeat(40), revision: 1, page: 2 });
+    }
+    return route.fulfill({
+      json: {
+        commit: 'e'.repeat(40),
+        revision: 1,
+        directories:
+          scans === 1 ? ['knowledge/a', 'knowledge/b'] : ['knowledge/a', 'knowledge/invalid'],
+        nextPage: scans === 1 ? 2 : 0,
+      },
+    });
+  });
+  await page.route('**/gitlab/inspect', (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    expect(body.commit).toBe('e'.repeat(40));
+    expect(body.revision).toBe(1);
+    return body.directory === 'knowledge/invalid'
+      ? route.fulfill({
+          status: 422,
+          json: { code: 'INVALID_KNOWLEDGE', message: '知识契约不完整' },
+        })
+      : route.fulfill({ json: { commit: 'e'.repeat(40), revision: 1, report } });
+  });
+  await page.route('**/gitlab/imports', (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    imported.push(String(body.directory));
+    if (body.directory === 'knowledge/b' && attempts++ === 0)
+      return route.fulfill({ status: 502, json: { code: 'UNAVAILABLE', message: '连接暂不可用' } });
+    return route.fulfill({
+      json: {
+        id: source.id,
+        digest: 'a'.repeat(64),
+        archiveBytes: 120,
+        createdAt: '2026-12-14T00:00:00Z',
+        mode: 'IMPORTED',
+      },
+    });
+  });
+  await page.getByRole('button', { name: '导入知识库', exact: true }).click();
+  await page.getByRole('combobox', { name: '导入方式', exact: true }).focus();
+  await page.keyboard.press('ArrowDown');
+  await page.getByText('GitLab 知识仓库', { exact: true }).click();
+  await page.getByRole('combobox', { name: '已关联知识库' }).click();
+  await page.locator('.ant-select-item-option').filter({ hasText: '合成知识库' }).click();
+  await page.getByRole('button', { name: '扫描知识目录', exact: true }).click();
+  await page.getByRole('button', { name: '加载更多目录', exact: true }).click();
+  await expect(page.getByText('knowledge/a', { exact: true })).toHaveCount(1);
+  await page.getByRole('checkbox', { name: 'Select all' }).check();
+  await page.getByRole('button', { name: '检查选中目录', exact: true }).click();
+  await expect(page.getByText('知识契约不完整', { exact: true })).toBeVisible();
+  await page.getByRole('combobox', { name: '关联来源 fixture-core' }).click();
+  await page.locator('.ant-select-item-option').filter({ hasText: '合成仓库' }).click();
+  await page.locator('.ant-modal-title').click();
+  await page.getByRole('button', { name: '导入候选', exact: true }).click();
+  await expect(page.getByText('连接暂不可用', { exact: true })).toBeVisible();
+  await expect(page.getByText('已导入', { exact: true })).toHaveCount(1);
+  await page.getByRole('button', { name: '导入候选', exact: true }).click();
+  await expect(page.getByText('已导入', { exact: true })).toHaveCount(2);
+  expect(imported).toEqual(['knowledge/a', 'knowledge/b', 'knowledge/b']);
 });

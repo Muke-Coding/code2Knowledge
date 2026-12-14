@@ -26,7 +26,8 @@ import org.springframework.security.crypto.password.*;
     "com.code2knowledge.organization.mapper",
     "com.code2knowledge.workorder.mapper",
     "com.code2knowledge.knowledge.mapper",
-    "com.code2knowledge.mcp.mapper"
+    "com.code2knowledge.mcp.mapper",
+    "com.code2knowledge.gitlab.mapper"
 })
 @Configuration
 @Profile("platform")

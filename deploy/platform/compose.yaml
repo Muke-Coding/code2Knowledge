@@ -45,6 +45,7 @@ services:
       C2K_S3_BUCKET: ${C2K_S3_BUCKET:-}
       C2K_S3_ACCESS_KEY: ${C2K_S3_ACCESS_KEY:-}
       C2K_S3_SECRET_KEY: ${C2K_S3_SECRET_KEY:-}
+      C2K_GITLAB_PROFILES_FILE: ${C2K_GITLAB_PROFILES_FILE:-}
       C2K_EMBEDDING_BUILTIN_ENDPOINT: http://127.0.0.1:19090/v1/embeddings
     volumes:
       - platform:/data

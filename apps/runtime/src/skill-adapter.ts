@@ -104,7 +104,7 @@ function hash(bytes: Buffer | string): string {
 /**
  * 读取单个明确选择的ZIP，避免目录遍历期间祖先路径替换导致读取范围扩大；不在原路径解压。
  * @param archive 用户选择的ZIP普通文件，最终节点不跟随符号链接；最多8MiB。
- * @returns 不可变原始资产封套，128文件/256条目/512KiB单文件/4MiB正文；校验不代表业务正确。
+ * @returns 不可变原始资产封套，128文件/256条目/4MiB单文件/8MiB正文；校验不代表业务正确。
  * @throws {Error} ZIP、路径、限额、编码或Skill契约不符时固定拒绝。
  */
 export async function readSkillBundle(archive: string): Promise<SkillBundle> {
@@ -127,7 +127,9 @@ export async function readSkillBundle(archive: string): Promise<SkillBundle> {
       await handle.close();
     }
     return await readSkillBytes(input);
-  } catch {
+  } catch (error) {
+    // 仅保留已脱敏的固定契约位置，供本地迁移回执定位；其他异常继续固定拒绝。
+    if (error instanceof SkillContractFailure) throw error;
     throw new Error('Skill导出包不符合1.0.2/2.0契约或安全限额；未执行模型、同步来源或发送通知');
   }
 }
@@ -188,8 +190,8 @@ export async function readSkillBytes(input: Buffer): Promise<SkillBundle> {
           if (
             !/\.(md|ya?ml)$/i.test(name) ||
             files.length >= 128 ||
-            entry.uncompressedSize > 524288 ||
-            bytes + entry.uncompressedSize > 4194304
+            entry.uncompressedSize > 4194304 ||
+            bytes + entry.uncompressedSize > 8388608
           )
             throw new Error('size');
           const stream = await new Promise<import('node:stream').Readable>((resolve, fail) =>
@@ -202,7 +204,7 @@ export async function readSkillBytes(input: Buffer): Promise<SkillBundle> {
           for await (const value of stream) {
             const chunk = Buffer.from(value);
             count += chunk.length;
-            if (count > 524288 || bytes + count > 4194304) {
+            if (count > 4194304 || bytes + count > 8388608) {
               stream.destroy();
               throw new Error('limit');
             }

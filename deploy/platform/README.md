@@ -169,3 +169,55 @@ python3 deploy/platform/deploy.py up --state /absolute/restore-state --project c
 6. 在隔离项目恢复一致性备份，再核对同一知识文件和检索结果。
 
 健康检查、合成产物验收和真实设备/模型质量分别记录。当前不提供高可用、跨节点会话、自动证书或自动数据库主版本升级。
+
+## GitLab 知识接入与回写
+
+GitLab 保存协作版本，平台继续以不可变对象快照提供审核、发布、索引与 MCP；平台只通过 GitLab API 读取选定目录的知识文件，不 clone 业务源码。先将历史 Skill 产物整理为可校验的独立知识根，根下包含 `ontology/domains/graph/mappings/rules`；README 等无关普通文件不读取，符号链接和子模块拒绝接收。沿用候选单包契约：最多128个知识文件、256个ZIP条目、每文件4MiB、总解包8MiB；不代表逆向任务或日志限制。
+
+部署管理员准备私有 JSON 文件，环境变量 `C2K_GITLAB_PROFILES_FILE` 指向容器内绝对路径，例如 `/data/gitlab/profiles.json`。缺省为空时不启用任何连接；修改连接清单后重启后端。连接 ID 永久对应同一实例，换实例使用新 ID，避免历史追溯歧义。
+
+```json
+[
+  {
+    "id": "enterprise-knowledge",
+    "name": "企业知识仓库",
+    "tenantId": "当前部署的企业UUID",
+    "url": "https://gitlab.example.com",
+    "tokenFile": "/data/gitlab/knowledge.token",
+    "writeEnabled": false
+  }
+]
+```
+
+`tenantId` 使用数据库 `c2k_tenant.id`，不能填名称。URL 是受信任 GitLab 实例根（支持相对部署路径），不含项目、查询或凭证；HTTPS 证书须由 JVM 信任，禁止跳过证书校验。数字回环 HTTP 只用于本机隔离测试。
+
+使用项目专用 access token：只导入需 `read_api`，回写需 `api` 且拥有目标项目建分支/写提交权限，并将 `writeEnabled` 改为 `true`。这里调用 REST API，不能用仅有 `read_repository/write_repository` 的 Git 凭证或 Deploy Token 代替。将令牌内容写入 `tokenFile`，不要放进 JSON、命令参数、Web 或聊天。JSON 与令牌文件归后端运行用户所有、权限 `0600`，父目录 `0700`；容器用户为 `10001:10001`。可将文件复制到现有 `/data` 持久卷，或由部署方只读挂载；禁止提交仓库。更新令牌文件可直接轮换，下次请求重新读取。
+
+文件放入持久卷的示例（在仓库根执行，源文件均已由管理员私下准备；不输出其内容）：
+
+```sh
+docker compose -p code2knowledge --env-file deploy/platform/state/.env -f deploy/platform/compose.yaml exec --user 0 backend sh -c 'mkdir -p /data/gitlab && chown 10001:10001 /data/gitlab && chmod 700 /data/gitlab'
+docker compose -p code2knowledge --env-file deploy/platform/state/.env -f deploy/platform/compose.yaml cp /私有路径/profiles.json backend:/data/gitlab/profiles.json
+docker compose -p code2knowledge --env-file deploy/platform/state/.env -f deploy/platform/compose.yaml cp /私有路径/knowledge.token backend:/data/gitlab/knowledge.token
+docker compose -p code2knowledge --env-file deploy/platform/state/.env -f deploy/platform/compose.yaml exec --user 0 backend sh -c 'chown 10001:10001 /data/gitlab/profiles.json /data/gitlab/knowledge.token && chmod 600 /data/gitlab/profiles.json /data/gitlab/knowledge.token'
+```
+
+在私有 `.env` 设置 `C2K_GITLAB_PROFILES_FILE=/data/gitlab/profiles.json`，再运行部署工具 `up` 重建后端环境（源码更新先 `build`）。使用自定义 project/state 时同步调整以上 Compose 参数。
+
+- 配置：知识库 → 打开集合 → 知识库设置 → GitLab。选择部署连接、数字项目 ID、基线分支、知识目录，保存关联并点击“测试连接”，确认项目与分支只读可访问；该检查不证明写权限。需要 `knowledge.grant`；修改使用乐观版本保护。
+- 导入：知识库 → 导入知识库 → GitLab 知识仓库 → 选择已关联集合 → 扫描知识目录 → 按需加载后续目录页 → 多选目录并检查 → 关联有分析权的平台仓库/资料 → 导入选中目录。每个目录独立生成候选；校验失败可独立处理，导入失败只重试未成功项，不回滚其他目录。需 `candidate.import`、`source.analyze`、`knowledge.evidence.read`，并同时具有该集合 KNOWLEDGE/EVIDENCE 授权；导入每项来源仍须当前系统分析授权。管理员全资源能力沿用既有规则。检查和提交固定同一完整 commit，分支推进不改变本次导入；同人、配置版本、commit、知识目录和映射重复提交复用原候选。刷新会清空浏览器扫描/选择状态，已成功候选及回执保留；重新扫描相同commit及映射可幂等恢复，跨固定版本不视为同一批。
+- 治理：导入者继续预览、提交审核、审核确认、选择集合与包并发布；不会把 GitLab 文件视为已审核，不自动触发索引或开放 MCP。发布后复用既有关键词、向量索引及独立知识授权。
+- 回写：知识库设置 → GitLab → 选择已发布包 → 回写并确认。页面入口需要 `knowledge.grant`；回写接口另需 `knowledge.publish`、`knowledge.evidence.read` 和集合两项 ACL。原始知识包及必要证据写入 `<知识目录>/packages/<稳定包ID>`；其他包、已有 Skill 文件和基线分支保持原样。独立分支格式 `c2k/<包ID>/<发布ID>-<配置版本>`；基线内容相同则创建指向基线的分支，不制造空提交。用户在 GitLab 检查和合并，本版不自动创建 MR 或合并。
+- 恢复：相同发布版本与配置可重试；已存在分支必须与完整包一致，否则409拒绝覆盖。远端写入与平台回执不是跨系统原子事务，网络中断或权限/配置变化可能出现“GitLab已有分支、平台尚无成功回执”；先查看独立分支，保持同版重试，禁止强推。成功历史保留当时连接 ID、项目、目录、分支及 commit，配置变更不改历史。停用关联不删除已导入或已发布知识。
+
+GitLab传输使用四路有界读取，每个HTTP请求独立30秒超时，Web等待最多5分钟；失败不自动重跑，不影响已发布知识。当前不支持 Git LFS 知识正文、自动双向同步、Webhook 自动发布、任意源码读取。多目录批量导入逐根执行，不将多个知识根合并成一个候选。企业 GitLab 的网络、证书、凭证与具体版本必须在客户内网实测。
+
+### 历史Skill产物迁移
+
+本地迁移不修改或推送原仓库。更新并构建 contracts/runtime 后，在仓库根执行（输出目录须不存在，且与源仓库目录互不包含）：
+
+```sh
+node apps/runtime/dist/history-prepare.js /绝对路径/知识仓库 /绝对路径/迁移输出
+```
+
+工具发现独立五类知识根，编号目录保存 original.zip、migration.zip；只有通过完整平台校验的目录才生成 import.zip。report.json 记录原包/迁移包SHA256、降级数量与脱敏问题定位。confirmed/rejected统一恢复pending，保留原包供审计；不修改VERIFIED核验状态、不伪造来源commit、不修造映射路径。通过后使用“导入知识库 → ZIP”上传import.zip并逐项映射来源，再走现有审核发布。迁移失败项独立阻断，不影响其他根；禁止把migration.zip当作已通过文件。YAML格式可能因序列化变化，原字节以original.zip为准。该工具不自动关联GitLab连接或将迁移副本写回远端。

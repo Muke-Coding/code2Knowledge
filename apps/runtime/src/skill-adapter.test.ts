@@ -76,7 +76,7 @@ await test('链接、未知文件和超限资产拒绝，不读取额外材料',
     await assert.rejects(readFixture(root));
   });
   await withFixture(async (root) => {
-    await writeFile(join(root, 'domains/oversize.md'), Buffer.alloc(524289));
+    await writeFile(join(root, 'domains/oversize.md'), Buffer.alloc(4194305));
     await assert.rejects(readFixture(root));
   });
 });

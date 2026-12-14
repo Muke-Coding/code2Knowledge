@@ -11,6 +11,6 @@ public class CandidateContentVO {
     /** 原始UTF8字节摘要。 */
     String sha256;
 
-    /** 最大512KiB原文，不作为HTML执行。 */
+    /** 最大4MiB原文，不作为HTML执行。 */
     String content;
 }
