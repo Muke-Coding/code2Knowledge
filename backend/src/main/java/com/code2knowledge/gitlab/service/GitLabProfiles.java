@@ -3,7 +3,6 @@ package com.code2knowledge.gitlab.service;
 import com.code2knowledge.common.exception.ApiException;
 import com.fasterxml.jackson.databind.*;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.*;
@@ -18,13 +17,28 @@ public class GitLabProfiles {
     /** 可信部署配置，仅服务内部使用，不序列化秘密。 */
     private final JsonNode profiles;
 
+    /** 仅来自部署环境的连接令牌，独立于可列出的连接摘要。 */
+    private final JsonNode tokens;
+
     /**
      * @param file 部署JSON绝对路径，空串表示未配置
+     * @param credentials 环境变量中的连接ID到令牌的JSON对象，未配置可为空
      * @param json 固定JSON解析器
      * @throws Exception 字段、权限或URL非法时拒绝启动
      */
-    public GitLabProfiles(@Value("${C2K_GITLAB_PROFILES_FILE:}") String file, ObjectMapper json)
+    public GitLabProfiles(
+            @Value("${C2K_GITLAB_PROFILES_FILE:}") String file,
+            @Value("${C2K_GITLAB_TOKENS:}") String credentials,
+            ObjectMapper json)
             throws Exception {
+        try {
+            tokens = credentials.isEmpty() ? json.createObjectNode() : json.readTree(credentials);
+        } catch (Exception ignored) {
+            // JSON解析器异常可能包含原文，不能将部署令牌带入启动日志。
+            throw new IllegalStateException("GitLab令牌环境变量须为连接ID到令牌的JSON对象");
+        }
+        if (tokens == null || !tokens.isObject())
+            throw new IllegalStateException("GitLab令牌环境变量须为连接ID到令牌的JSON对象");
         profiles = file.isEmpty() ? json.createArrayNode() : json.readTree(readPrivate(file));
         if (!profiles.isArray()) throw new IllegalStateException("GitLab连接清单须为数组");
         Set<String> ids = new HashSet<>();
@@ -33,22 +47,16 @@ public class GitLabProfiles {
             p.fieldNames().forEachRemaining(fields::add);
             if (!fields.equals(
                             new HashSet<>(
-                                    Arrays.asList(
-                                            "id",
-                                            "name",
-                                            "tenantId",
-                                            "url",
-                                            "tokenFile",
-                                            "writeEnabled")))
+                                    Arrays.asList("id", "name", "tenantId", "url", "writeEnabled")))
                     || !p.path("id").asText().matches("[A-Za-z0-9_-]{1,80}")
                     || !ids.add(p.path("id").asText())
                     || !p.path("name").isTextual()
                     || p.path("name").asText().isBlank()
                     || !p.path("tenantId").asText().matches("[a-fA-F0-9-]{36}")
-                    || !p.path("tokenFile").isTextual()
-                    || !Paths.get(p.path("tokenFile").asText()).isAbsolute()
                     || !p.path("writeEnabled").isBoolean())
-                throw new IllegalStateException("GitLab部署连接字段不完整或重复");
+                throw new IllegalStateException(
+                        "GitLab部署连接字段不完整或重复；请移除旧tokenFile字段并配置C2K_GITLAB_TOKENS");
+            token(p);
             URI uri = URI.create(p.path("url").asText());
             if (uri.getHost() == null
                     || uri.getUserInfo() != null
@@ -94,15 +102,16 @@ public class GitLabProfiles {
 
     /**
      * @param profile 已授权配置
-     * @return 当前令牌，不记录或返回浏览器
-     * @throws Exception 私有文件不可用或含控制字符
+     * @return 部署环境令牌，不记录或返回浏览器，轮换须重建后端容器
+     * @throws IllegalStateException 对应连接令牌缺失或含非法字符
      */
-    public String token(JsonNode profile) throws Exception {
-        String value =
-                new String(readPrivate(profile.path("tokenFile").asText()), StandardCharsets.UTF_8)
-                        .strip();
-        if (value.isEmpty() || value.chars().anyMatch(c -> c <= 32 || c >= 127))
-            throw new IllegalStateException("GitLab凭证不可用");
+    public String token(JsonNode profile) {
+        JsonNode credential = tokens.path(profile.path("id").asText());
+        String value = credential.asText();
+        if (!credential.isTextual()
+                || value.isEmpty()
+                || value.chars().anyMatch(c -> c <= 32 || c >= 127))
+            throw new IllegalStateException("GitLab连接令牌缺失或无效，请检查C2K_GITLAB_TOKENS");
         return value;
     }
 

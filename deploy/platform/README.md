@@ -73,7 +73,7 @@ python3 deploy/platform/deploy.py check
 
 ## 配置
 
-私有 `.env` 使用 `KEY=value` 的字面形式；不支持引号、插值或命令替换。脚本以该文件为唯一部署配置，不继承shell中的C2K同名参数。
+私有 `.env` 使用 `KEY=value` 的字面形式；普通值不支持引号、插值或命令替换；`C2K_GITLAB_TOKENS`例外允许严格校验的JSON对象。脚本以该文件为唯一部署配置，不继承shell中的C2K同名参数。
 
 | 配置 | 默认/作用 |
 | --- | --- |
@@ -183,7 +183,6 @@ GitLab 保存协作版本，平台继续以不可变对象快照提供审核、�
     "name": "企业知识仓库",
     "tenantId": "当前部署的企业UUID",
     "url": "https://gitlab.example.com",
-    "tokenFile": "/data/gitlab/knowledge.token",
     "writeEnabled": false
   }
 ]
@@ -191,18 +190,26 @@ GitLab 保存协作版本，平台继续以不可变对象快照提供审核、�
 
 `tenantId` 使用数据库 `c2k_tenant.id`，不能填名称。URL 是受信任 GitLab 实例根（支持相对部署路径），不含项目、查询或凭证；HTTPS 证书须由 JVM 信任，禁止跳过证书校验。数字回环 HTTP 只用于本机隔离测试。
 
-使用项目专用 access token：只导入需 `read_api`，回写需 `api` 且拥有目标项目建分支/写提交权限，并将 `writeEnabled` 改为 `true`。这里调用 REST API，不能用仅有 `read_repository/write_repository` 的 Git 凭证或 Deploy Token 代替。将令牌内容写入 `tokenFile`，不要放进 JSON、命令参数、Web 或聊天。JSON 与令牌文件归后端运行用户所有、权限 `0600`，父目录 `0700`；容器用户为 `10001:10001`。可将文件复制到现有 `/data` 持久卷，或由部署方只读挂载；禁止提交仓库。更新令牌文件可直接轮换，下次请求重新读取。
+使用项目专用 access token：只导入需 `read_api`，回写需 `api` 且拥有目标项目建分支/写提交权限，并将 `writeEnabled` 改为 `true`。这里调用 REST API，不能用仅有 `read_repository/write_repository` 的 Git 凭证或 Deploy Token 代替。
 
-文件放入持久卷的示例（在仓库根执行，源文件均已由管理员私下准备；不输出其内容）：
+令牌仅从后端环境变量 `C2K_GITLAB_TOKENS` 读取，不再支持 `tokenFile`。值为连接ID到令牌的单行JSON对象，支持多连接独立令牌。在服务器私有编辑器修改state/.env，不放命令参数、Web或聊天：
 
-```sh
-docker compose -p code2knowledge --env-file deploy/platform/state/.env -f deploy/platform/compose.yaml exec --user 0 backend sh -c 'mkdir -p /data/gitlab && chown 10001:10001 /data/gitlab && chmod 700 /data/gitlab'
-docker compose -p code2knowledge --env-file deploy/platform/state/.env -f deploy/platform/compose.yaml cp /私有路径/profiles.json backend:/data/gitlab/profiles.json
-docker compose -p code2knowledge --env-file deploy/platform/state/.env -f deploy/platform/compose.yaml cp /私有路径/knowledge.token backend:/data/gitlab/knowledge.token
-docker compose -p code2knowledge --env-file deploy/platform/state/.env -f deploy/platform/compose.yaml exec --user 0 backend sh -c 'chown 10001:10001 /data/gitlab/profiles.json /data/gitlab/knowledge.token && chmod 600 /data/gitlab/profiles.json /data/gitlab/knowledge.token'
+```dotenv
+C2K_GITLAB_PROFILES_FILE=/data/gitlab/profiles.json
+C2K_GITLAB_TOKENS={"enterprise-knowledge":"替换为GitLab令牌"}
 ```
 
-在私有 `.env` 设置 `C2K_GITLAB_PROFILES_FILE=/data/gitlab/profiles.json`，再运行部署工具 `up` 重建后端环境（源码更新先 `build`）。使用自定义 project/state 时同步调整以上 Compose 参数。
+上例中文占位必须替换；令牌仅接受ASCII字母、数字、下划线、点和短横线。不要在整个JSON外再加引号。连接JSON保留id/name/tenantId/url/writeEnabled五个字段，删除旧tokenFile字段。JSON文件归10001:10001、0600，目录0700；令牌只存服务器私有.env（0600），容器环境及备份也包含秘密，禁止分享docker inspect原文。修改令牌后执行新版release.py up重建容器，单纯restart不更新环境。
+
+文件放入持久卷的示例（源配置由管理员私下准备）：
+
+```sh
+docker exec --user 0 code2knowledge-backend-1 sh -c 'mkdir -p /data/gitlab && chown 10001:10001 /data/gitlab && chmod 700 /data/gitlab'
+docker cp /私有路径/profiles.json code2knowledge-backend-1:/data/gitlab/profiles.json
+docker exec --user 0 code2knowledge-backend-1 sh -c 'chown 10001:10001 /data/gitlab/profiles.json && chmod 600 /data/gitlab/profiles.json'
+```
+
+从旧版迁移时，先准备新JSON和.env，再安装本次新版release.py并执行后端包upgrade；旧deploy.py不支持令牌JSON。无GitLab连接时不必设置该变量。启动发现连接缺少令牌、旧tokenFile字段或令牌格式非法会拒绝启动，错误不回显令牌。完成验证后可删除旧令牌文件。HTTPS证书必须可信，不关闭TLS校验。
 
 - 配置：知识库 → 打开集合 → 知识库设置 → GitLab。选择部署连接、数字项目 ID、基线分支、知识目录，保存关联并点击“测试连接”，确认项目与分支只读可访问；该检查不证明写权限。需要 `knowledge.grant`；修改使用乐观版本保护。
 - 导入：知识库 → 导入知识库 → GitLab 知识仓库 → 选择已关联集合 → 扫描知识目录 → 按需加载后续目录页 → 多选目录并检查 → 关联有分析权的平台仓库/资料 → 导入选中目录。每个目录独立生成候选；校验失败可独立处理，导入失败只重试未成功项，不回滚其他目录。需 `candidate.import`、`source.analyze`、`knowledge.evidence.read`，并同时具有该集合 KNOWLEDGE/EVIDENCE 授权；导入每项来源仍须当前系统分析授权。管理员全资源能力沿用既有规则。检查和提交固定同一完整 commit，分支推进不改变本次导入；同人、配置版本、commit、知识目录和映射重复提交复用原候选。刷新会清空浏览器扫描/选择状态，已成功候选及回执保留；重新扫描相同commit及映射可幂等恢复，跨固定版本不视为同一批。

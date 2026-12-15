@@ -26,9 +26,6 @@ class GitLabClientTest {
      * @param server 合成回环服务 @param write 是否允许写入 @return 私有部署配置 @throws Exception 文件或配置校验失败
      */
     private GitLabProfiles profiles(HttpServer server, boolean write) throws Exception {
-        Path token = root.resolve("private-token");
-        Files.writeString(token, "synthetic-gitlab-credential");
-        Files.setPosixFilePermissions(token, PosixFilePermissions.fromString("rw-------"));
         Path file = root.resolve("profiles.json");
         Files.writeString(
                 file,
@@ -43,12 +40,55 @@ class GitLabClientTest {
                                         "11111111-1111-4111-8111-111111111111",
                                         "url",
                                         "http://127.0.0.1:" + server.getAddress().getPort(),
-                                        "tokenFile",
-                                        token.toString(),
                                         "writeEnabled",
                                         write))));
         Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
-        return new GitLabProfiles(file.toString(), json);
+        return new GitLabProfiles(
+                file.toString(),
+                json.writeValueAsString(Map.of("local", "synthetic-gitlab-credential")),
+                json);
+    }
+
+    /** 无效环境令牌拒绝启动，异常和浏览器摘要均不包含凭证。 @throws Exception 配置文件写入失败 */
+    @Test
+    void environmentCredentialsAreValidatedAndNotExposed() throws Exception {
+        HttpServer server = HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        try {
+            GitLabProfiles configured = profiles(server, true);
+            assertFalse(
+                    json.writeValueAsString(configured.list("11111111-1111-4111-8111-111111111111"))
+                            .contains("synthetic-gitlab-credential"));
+            for (String value :
+                    List.of(
+                            "{private-invalid",
+                            "{}",
+                            "{\"local\":42}",
+                            "{\"local\":\"bad token\"}")) {
+                Exception failure =
+                        assertThrows(
+                                IllegalStateException.class,
+                                () ->
+                                        new GitLabProfiles(
+                                                root.resolve("profiles.json").toString(),
+                                                value,
+                                                json));
+                assertFalse(failure.toString().contains("private-invalid"));
+                assertNull(failure.getCause());
+            }
+            JsonNode old = json.readTree(Files.readString(root.resolve("profiles.json")));
+            ((com.fasterxml.jackson.databind.node.ObjectNode) old.get(0))
+                    .put("tokenFile", "/old/token");
+            Files.writeString(root.resolve("profiles.json"), json.writeValueAsString(old));
+            assertThrows(
+                    IllegalStateException.class,
+                    () ->
+                            new GitLabProfiles(
+                                    root.resolve("profiles.json").toString(),
+                                    "{\"local\":\"synthetic\"}",
+                                    json));
+        } finally {
+            server.stop(0);
+        }
     }
 
     /**
@@ -240,11 +280,9 @@ class GitLabClientTest {
             assertFalse(client.safePath("../domains/overview.md"));
             assertFalse(client.safePath("domains/../secrets.md"));
             assertFalse(client.safePath("src/Main.java"));
-            Files.setPosixFilePermissions(
-                    root.resolve("private-token"), PosixFilePermissions.fromString("rw-r--r--"));
             assertThrows(
-                    IllegalStateException.class,
-                    () -> profiles.token(profiles.get(binding().getTenantId(), "local")));
+                    ApiException.class,
+                    () -> profiles.get("22222222-2222-4222-8222-222222222222", "local"));
         } finally {
             server.stop(0);
         }

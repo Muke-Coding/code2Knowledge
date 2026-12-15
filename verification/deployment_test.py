@@ -70,6 +70,20 @@ class DeploymentTest(unittest.TestCase):
                 self.assertNotIn('private-test-secret', str(caught.exception))
                 self.assertNotIn('secret-command', str(caught.exception))
 
+    def test_gitlab_token_json_environment_is_literal_and_private(self):
+        """令牌JSON允许引号但拒绝插值，错误不回显秘密；普通环境值仍禁止引号。"""
+        with tempfile.TemporaryDirectory() as root:
+            config = DEPLOY.initialize(Path(root))
+            original = config.read_text()
+            value = '{"enterprise":"synthetic-credential"}'
+            config.write_text(original + 'C2K_GITLAB_TOKENS=' + value + '\n')
+            self.assertEqual(DEPLOY.settings(config)['C2K_GITLAB_TOKENS'], value)
+            for invalid in ('{private-invalid', '{"enterprise":"$private"}', '{"enterprise":42}'):
+                config.write_text(original + 'C2K_GITLAB_TOKENS=' + invalid + '\n')
+                with self.assertRaises(ValueError) as caught:
+                    DEPLOY.settings(config)
+                self.assertNotIn('private', str(caught.exception))
+
     def test_docker_failures_are_redacted(self):
         """Docker底层错误可能包含环境凭证，公开异常不回显stderr。"""
         result = types.SimpleNamespace(returncode=1, stderr=b'private-test-secret', stdout=b'')

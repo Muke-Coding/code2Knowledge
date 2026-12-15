@@ -69,7 +69,19 @@ def settings(config):
         key, separator, value = line.partition('=')
         if not separator or not re.fullmatch(r'[A-Z][A-Z0-9_]*', key) or key in result:
             raise ValueError('部署配置格式错误或重复键')
-        if any(char in value for char in ('\r', '\n', '$', '"', "'", '`')):
+        if key == 'C2K_GITLAB_TOKENS':
+            try:
+                tokens = json.loads(value)
+            except ValueError:
+                raise ValueError('GitLab令牌须为连接ID到令牌的JSON对象') from None
+            if not isinstance(tokens, dict) or any(
+                not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', identity)
+                or not isinstance(token, str)
+                or not re.fullmatch(r'[A-Za-z0-9_.-]+', token)
+                for identity, token in tokens.items()
+            ):
+                raise ValueError('GitLab令牌映射无效；连接标识和令牌仅接受安全字面字符')
+        elif any(char in value for char in ('\r', '\n', '$', '"', "'", '`')):
             raise ValueError('部署配置仅接受不含插值或引号的字面值')
         result[key] = value
     for key in ('C2K_DATABASE_PASSWORD', 'C2K_BOOTSTRAP_PASSWORD'):
