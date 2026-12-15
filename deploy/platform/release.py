@@ -56,6 +56,10 @@ def pack(args):
         for service in ('backend', 'web', 'embedding'):
             tag = f'code2knowledge/{service}:{args.version}'
             command = ['docker', 'buildx', 'build', '--platform', args.platform, '--load', '-t', tag]
+            if args.registry_prefix:
+                sources = {'BASE_IMAGE': 'python:3.12.12-slim'} if service == 'embedding' else {'NODE_IMAGE': 'node:22-bookworm-slim', 'MAVEN_IMAGE': 'maven:3.9.11-eclipse-temurin-21', 'JAVA_IMAGE': 'eclipse-temurin:21-jre-jammy', 'NGINX_IMAGE': 'nginx:1.28-alpine'}
+                for key, source in sources.items():
+                    command += ['--build-arg', key + '=' + args.registry_prefix.rstrip('/') + '/library/' + source]
             if service == 'embedding':
                 command += [str(repository / 'deploy/local-embedding')]
             else:
@@ -63,7 +67,10 @@ def pack(args):
             subprocess.run(command, check=True)
             images[service] = tag
         postgres = 'pgvector/pgvector:0.8.1-pg17'
-        subprocess.run(['docker', 'pull', '--platform', args.platform, postgres], check=True)
+        postgres_source = args.registry_prefix.rstrip('/') + '/' + postgres if args.registry_prefix else postgres
+        subprocess.run(['docker', 'pull', '--platform', args.platform, postgres_source], check=True)
+        if postgres_source != postgres:
+            subprocess.run(['docker', 'tag', postgres_source, postgres], check=True)
         images['postgres'] = postgres
         identities = {}
         for service, image in images.items():
@@ -224,6 +231,7 @@ def main():
     commands = parser.add_subparsers(dest='command', required=True)
     build = commands.add_parser('pack')
     build.add_argument('--version', required=True)
+    build.add_argument('--registry-prefix', default='', help='构建机可选镜像代理前缀，不写入服务器配置')
     build.add_argument('--platform', choices=['linux/amd64', 'linux/arm64'], default='linux/amd64')
     build.add_argument('--output', required=True, type=Path)
     update = commands.add_parser('upgrade')
