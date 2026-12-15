@@ -224,15 +224,25 @@ node apps/runtime/dist/history-prepare.js /绝对路径/知识仓库 /绝对路�
 
 ## 推荐：内网离线镜像升级
 
-生产服务器不再执行源码构建。构建机和服务器需Docker Engine 28+（支持按平台检查/导出镜像）、Docker Compose v2及Python 3.10+；构建机另需Buildx和完整依赖网络。当前入口用于接管已有部署，不自动初始化空实例。发布包包含数据库、前后端、CPU向量服务镜像；模型权重与GitLab凭证单独安装一次，不随发布分发。
+生产服务器不再执行源码构建。构建机和服务器需Docker Engine 28+（支持按平台检查/导出镜像）、Docker Compose v2及Python 3.10+；构建机另需Buildx和完整依赖网络。当前入口用于接管已有部署，不自动初始化空实例。默认日常更新包仅包含前后端；首次接管使用完整包，包含数据库、前后端和CPU向量服务。模型权重与GitLab凭证单独安装一次，不随发布分发。
 
 构建机在干净、已通过工程检查的提交执行（服务器为x86_64时使用amd64）：
 
 ```sh
-python3 deploy/platform/release.py pack --version 2026.12.15-1 --platform linux/amd64 --output /absolute/output/code2knowledge-2026.12.15-1.tar.gz
+# 日常应用更新：仅前端和后端
+python3 deploy/platform/release.py pack --version 2026.12.15-2 --output /absolute/output/code2knowledge-app-2026.12.15-2.tar.gz
+
+# 仅前端发生变化时；后端同理使用 --services backend
+python3 deploy/platform/release.py pack --version 2026.12.15-2 --services web --output /absolute/output/code2knowledge-web-2026.12.15-2.tar.gz
+
+# 向量推理软件独立升级，不携带模型权重
+python3 deploy/platform/release.py pack --version 2026.12.15-2 --services embedding --output /absolute/output/code2knowledge-embedding-2026.12.15-2.tar.gz
+
+# 首次离线接管或本机缺少基础镜像
+python3 deploy/platform/release.py pack --version 2026.12.15-2 --full --output /absolute/output/code2knowledge-full-2026.12.15-2.tar.gz
 ```
 
-生成归档、SHA256文件和独立release.py启动入口。只从可信交付方取得这三份文件；清单摘要校验用于发现损坏，不是数字签名或不可信发布者的认证。不要上传state或私密配置。镜像构建会运行现有构建检查，但打包成功不代表完整业务验收。
+生成归档、SHA256文件、可读manifest清单和独立release.py启动入口。按服务选择打包，不自动推断代码变更，也不是Docker镜像层差分；每个选中服务仍携带完整镜像。`--reuse-images`仅用于复用已经构建验证的同版本目标架构镜像，不重新构建。只从可信交付方取得这三份文件；清单摘要校验用于发现损坏，不是数字签名或不可信发布者的认证。不要上传state或私密配置。镜像构建会运行现有构建检查，但打包成功不代表完整业务验收。
 
 将三份文件上传堡垒机目录，先校验外层归档：
 
@@ -244,7 +254,9 @@ install -m 755 release.py /opt/code2knowledge/release.py
 python3 /opt/code2knowledge/release.py upgrade /tmp/kxh/code2knowledge-2026.12.15-1.tar.gz --state /root/code2Knowledge/code/code2Knowledge/deploy/platform/state --embedding
 ```
 
-升级自动校验包内文件和镜像架构、导入全部镜像、取得原项目锁、创建一致性备份、更新镜像版本、禁止构建和拉取、启动并健康检查。必须沿用原project（默认code2knowledge）和原state路径；首次启用内置模型前先安装完整权重到state/models。embedding选择会保存在配置里，后续升级可省略--embedding。GitLab连接仍需按本文配置一次；升级不会自动创建令牌或对外开放权限。
+新格式部分包必须配套上传并安装新版release.py；新入口也支持旧完整包。未携带的服务沿用原配置，要求对应目标架构镜像已在本机存在，缺失时在加载和备份前报错；此时使用完整包或先安装缺少的服务包。日常更新无需重传模型权重。
+
+升级自动校验包内文件和镜像架构、仅导入随包镜像、取得原项目锁、创建一致性备份、更新镜像版本、禁止构建和拉取、启动并健康检查。必须沿用原project（默认code2knowledge）和原state路径；首次启用内置模型前先安装完整权重到state/models。embedding选择会保存在配置里，后续升级可省略--embedding。GitLab连接仍需按本文配置一次；升级不会自动创建令牌或对外开放权限。
 
 原源码目录和state继续保留，无需git pull；服务使用的compose脚本副本保存在state/releases，成功版本记录在state/active-release.json。数据库主版本不随离线包自动变更。S3部署暂拒绝自动升级备份，需先单独设计外部对象一致性流程。升级失败保留备份、诊断与新配置，不自动降级已迁移数据库。业务任务应空闲时升级。
 

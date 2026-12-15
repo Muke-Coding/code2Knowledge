@@ -40,7 +40,7 @@ def module(directory):
 
 
 def pack(args):
-    """构建目标Linux架构的三类应用镜像并打包数据库镜像；不包含状态、模型或凭证。"""
+    """按显式服务列表构建离线包，默认仅后端与前端；完整包才携带基础服务，不含模型或凭证。"""
     if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}', args.version):
         raise ValueError('发布版本格式无效')
     output = args.output.absolute()
@@ -53,7 +53,10 @@ def pack(args):
     with tempfile.TemporaryDirectory(prefix='c2k-release-') as temporary:
         directory = Path(temporary)
         images = {}
-        for service in ('backend', 'web', 'embedding'):
+        selected = SERVICES if args.full else tuple(args.services)
+        for service in selected:
+            if service == 'postgres':
+                continue
             tag = f'code2knowledge/{service}:{args.version}'
             command = ['docker', 'buildx', 'build', '--platform', args.platform, '--load', '-t', tag]
             if args.registry_prefix:
@@ -64,14 +67,17 @@ def pack(args):
                 command += [str(repository / 'deploy/local-embedding')]
             else:
                 command += ['--target', service, '-f', str(ROOT / 'Dockerfile'), str(repository)]
-            subprocess.run(command, check=True)
+            if not args.reuse_images:
+                subprocess.run(command, check=True)
             images[service] = tag
         postgres = 'pgvector/pgvector:0.8.1-pg17'
         postgres_source = args.registry_prefix.rstrip('/') + '/' + postgres if args.registry_prefix else postgres
-        subprocess.run(['docker', 'pull', '--platform', args.platform, postgres_source], check=True)
-        if postgres_source != postgres:
-            subprocess.run(['docker', 'tag', postgres_source, postgres], check=True)
-        images['postgres'] = postgres
+        if 'postgres' in selected:
+            if not args.reuse_images:
+                subprocess.run(['docker', 'pull', '--platform', args.platform, postgres_source], check=True)
+                if postgres_source != postgres:
+                    subprocess.run(['docker', 'tag', postgres_source, postgres], check=True)
+            images['postgres'] = postgres
         identities = {}
         for service, image in images.items():
             inspected = json.loads(run(['docker', 'image', 'inspect', '--platform', args.platform, image]))[0]
@@ -81,8 +87,9 @@ def pack(args):
         subprocess.run(['docker', 'image', 'save', '--platform', args.platform, '-o', str(directory / 'images.tar'), *images.values()], check=True)
         for name in ('deploy.py', 'compose.yaml', 'release.py'):
             shutil.copyfile(ROOT / name, directory / name)
-        metadata = {'format': 1, 'version': args.version, 'platform': args.platform,
+        metadata = {'format': 2, 'version': args.version, 'platform': args.platform,
                     'commit': run(['git', '-C', str(repository), 'rev-parse', 'HEAD']),
+                    'imageSource': 'existing-local-images' if args.reuse_images else 'built-from-commit',
                     'images': identities,
                     'files': {name: digest(directory / name) for name in ('images.tar', 'deploy.py', 'compose.yaml', 'release.py')}}
         (directory / 'manifest.json').write_text(json.dumps(metadata, indent=2) + '\n')
@@ -95,6 +102,7 @@ def pack(args):
         finally:
             partial.unlink(missing_ok=True)
         output.with_name(output.name + '.sha256').write_text(digest(output) + '  ' + output.name + '\n')
+        output.with_name(output.name + '.manifest.json').write_text(json.dumps(metadata, indent=2) + '\n')
         # 首次接管只需上传启动脚本和离线包，之后固定使用此入口。
         shutil.copyfile(ROOT / 'release.py', output.parent / 'release.py')
         print('离线包已生成：' + str(output))
@@ -113,10 +121,11 @@ def unpack(archive, destination):
     metadata = json.loads((destination / 'manifest.json').read_text())
     if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}', str(metadata.get('version', ''))):
         raise ValueError('发布版本格式无效')
-    if metadata.get('format') != 1 or set(metadata.get('files', {})) != expected - {'manifest.json'}:
+    if metadata.get('format') not in (1, 2) or set(metadata.get('files', {})) != expected - {'manifest.json'}:
         raise ValueError('发布清单版本或文件列表无效')
-    if set(metadata.get('images', {})) != set(SERVICES):
-        raise ValueError('发布包缺少必要镜像')
+    included = set(metadata.get('images', {}))
+    if not included or not included <= set(SERVICES) or (metadata['format'] == 1 and included != set(SERVICES)):
+        raise ValueError('发布包镜像列表无效')
     for service, image in metadata['images'].items():
         expected_tag = 'pgvector/pgvector:0.8.1-pg17' if service == 'postgres' else f'code2knowledge/{service}:{metadata["version"]}'
         if image.get('tag') != expected_tag or not re.fullmatch(r'sha256:[a-f0-9]{64}', image.get('id', '')):
@@ -142,6 +151,25 @@ def update_config(path, values):
         temporary.unlink(missing_ok=True)
 
 
+
+def inherited_images(metadata, values, embedding):
+    """校验未随包交付的已安装服务镜像，返回身份以保留完整版本记录；缺失时要求完整包。"""
+    inherited = {}
+    for service in SERVICES:
+        if service in metadata['images'] or (service == 'embedding' and not embedding):
+            continue
+        key = 'POSTGRES_IMAGE' if service == 'postgres' else f'C2K_{service.upper()}_IMAGE'
+        tag = values.get(key, 'pgvector/pgvector:0.8.1-pg17' if service == 'postgres' else f'code2knowledge/{service}:local')
+        try:
+            inspected = json.loads(run(['docker', 'image', 'inspect', '--platform', metadata['platform'], tag]))[0]
+        except (subprocess.CalledProcessError, ValueError, IndexError) as failure:
+            raise ValueError('缺少本地服务镜像：' + service + '；请使用完整包或先安装对应服务包') from failure
+        if inspected['Os'] + '/' + inspected['Architecture'] != metadata['platform']:
+            raise ValueError('已有服务镜像架构不匹配：' + service)
+        inherited[service] = {'tag': tag, 'id': inspected['Id']}
+    return inherited
+
+
 def upgrade(args):
     """校验离线包、镜像架构与已有部署，锁内备份后启用固定镜像；失败保留诊断，不降级数据库。"""
     state = args.state.absolute()
@@ -163,7 +191,7 @@ def upgrade(args):
         shutil.copytree(directory, active, ignore=shutil.ignore_patterns('images.tar'))
         deploy = module(active)
         values = deploy.settings(state / '.env')
-        if values.get('POSTGRES_IMAGE', 'pgvector/pgvector:0.8.1-pg17') != metadata['images']['postgres']['tag']:
+        if 'postgres' in metadata['images'] and values.get('POSTGRES_IMAGE', 'pgvector/pgvector:0.8.1-pg17') != metadata['images']['postgres']['tag']:
             raise ValueError('数据库镜像版本与交付包不一致，禁止隐式升级数据库')
         env = {key: value for key, value in os.environ.items() if not key.startswith('C2K_') and key not in ('POSTGRES_IMAGE', 'COMPOSE_PROFILES')}
         env.update(values)
@@ -173,6 +201,8 @@ def upgrade(args):
         operation = types.SimpleNamespace(project=args.project, state=state, embedding=selected)
         if selected and (not Path(env['C2K_MODEL_DIRECTORY']).is_dir() or not any(Path(env['C2K_MODEL_DIRECTORY']).glob('*/modules.json'))):
             raise ValueError('请先在模型目录安装完整模型权重，再启用内置向量服务')
+        # 增量包未携带的服务必须已在本机可用；加载与备份前阻断缺失，禁止联网补拉。
+        inherited = inherited_images(metadata, values, selected)
         subprocess.run(['docker', 'image', 'load', '-i', str(directory / 'images.tar')], check=True)
         for image in metadata['images'].values():
             if run(['docker', 'image', 'inspect', '--platform', metadata['platform'], '--format', '{{.Id}}', image['tag']]) != image['id']:
@@ -184,8 +214,7 @@ def upgrade(args):
                 if container:
                     previous[service] = run(['docker', 'inspect', '--format', '{{.Image}}', container])
             deploy.backup(operation, env)
-            replacements = {f'C2K_{service.upper()}_IMAGE': metadata['images'][service]['tag'] for service in ('backend', 'web', 'embedding')}
-            replacements['POSTGRES_IMAGE'] = metadata['images']['postgres']['tag']
+            replacements = {('POSTGRES_IMAGE' if service == 'postgres' else f'C2K_{service.upper()}_IMAGE'): image['tag'] for service, image in metadata['images'].items()}
             replacements['C2K_RELEASE_EMBEDDING'] = str(selected).lower()
             update_config(state / '.env', replacements)
             env.update(replacements)
@@ -196,7 +225,7 @@ def upgrade(args):
             except Exception:
                 print('升级未通过；备份和新配置已保留。请检查私有diagnostic.log；不要直接降级数据库。')
                 raise
-            (state / 'active-release.json').write_text(json.dumps({'directory': str(active), 'images': metadata['images'], 'embedding': selected, 'previousImages': previous}, indent=2))
+            (state / 'active-release.json').write_text(json.dumps({'directory': str(active), 'images': {**inherited, **metadata['images']}, 'embedding': selected, 'previousImages': previous}, indent=2))
             (state / 'pending-release.json').unlink(missing_ok=True)
             print('升级完成：' + metadata['version'] + '；原数据卷及配置已沿用，需重新登录。')
 
@@ -234,6 +263,10 @@ def main():
     build.add_argument('--registry-prefix', default='', help='构建机可选镜像代理前缀，不写入服务器配置')
     build.add_argument('--platform', choices=['linux/amd64', 'linux/arm64'], default='linux/amd64')
     build.add_argument('--output', required=True, type=Path)
+    selection = build.add_mutually_exclusive_group()
+    selection.add_argument('--full', action='store_true', help='首次离线接管：包含应用、向量服务与固定数据库镜像')
+    selection.add_argument('--services', nargs='+', choices=['backend', 'web', 'embedding'], default=['backend', 'web'], help='仅携带指定变更服务；默认backend web')
+    build.add_argument('--reuse-images', action='store_true', help='复用本机已构建的同版本目标架构镜像，不执行构建或拉取')
     update = commands.add_parser('upgrade')
     update.add_argument('archive', type=Path)
     update.add_argument('--state', required=True, type=Path)

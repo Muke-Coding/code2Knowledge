@@ -102,6 +102,93 @@ class ReleaseTest(unittest.TestCase):
                     self.assertTrue((Path(pending['directory']) / 'manifest.json').exists())
                     self.assertFalse((state / 'active-release.json').exists())
 
+    def test_partial_upgrade_preserves_other_services(self):
+        """只更新web时保留其他镜像和端口，成功记录仍包含全部启用服务。"""
+        with tempfile.TemporaryDirectory() as temporary:
+            state = Path(temporary)
+            settings = {'C2K_BACKEND_IMAGE': 'code2knowledge/backend:old',
+                        'C2K_EMBEDDING_IMAGE': 'code2knowledge/embedding:old',
+                        'POSTGRES_IMAGE': 'pgvector/pgvector:0.8.1-pg17',
+                        'C2K_HTTP_PORT': '8179', 'C2K_RELEASE_EMBEDDING': 'true'}
+            (state / '.env').write_text(''.join(key + '=' + value + '\n' for key, value in settings.items()))
+            models = state / 'models' / 'test'
+            models.mkdir(parents=True)
+            (models / 'modules.json').write_text('[]')
+            identity = 'sha256:' + 'b' * 64
+            metadata = {'version': 'new', 'platform': 'linux/amd64',
+                        'images': {'web': {'tag': 'code2knowledge/web:new', 'id': identity}}}
+
+            def unpack(archive, directory):
+                """生成已验证包的隔离清单占位，不加载真实镜像。"""
+                (directory / 'manifest.json').write_text('{}')
+                return metadata
+
+            def run(command):
+                """模拟目标架构镜像及导入后身份，不访问Docker。"""
+                if command[1] == 'info':
+                    return 'amd64'
+                if '{{.Id}}' in command:
+                    return identity
+                return json.dumps([{'Os': 'linux', 'Architecture': 'amd64', 'Id': identity}])
+
+            fake = types.SimpleNamespace(settings=lambda path: settings,
+                                         project_lock=lambda *args: nullcontext(), backup=lambda *args: None,
+                                         compose=lambda *args, **kwargs: '', check=lambda *args: None)
+            args = types.SimpleNamespace(state=state, project='code2knowledge', embedding=False, archive=state / 'archive')
+            with patch.object(RELEASE, 'unpack', side_effect=unpack), patch.object(RELEASE, 'module', return_value=fake), patch.object(RELEASE, 'run', side_effect=run), patch.object(RELEASE.subprocess, 'run'):
+                RELEASE.upgrade(args)
+            result = (state / '.env').read_text()
+            for key, value in settings.items():
+                self.assertIn(key + '=' + value + '\n', result)
+            self.assertIn('C2K_WEB_IMAGE=code2knowledge/web:new', result)
+            active = json.loads((state / 'active-release.json').read_text())
+            self.assertEqual(set(active['images']), set(RELEASE.SERVICES))
+
+    def test_missing_inherited_image_stops_before_load_and_backup(self):
+        """部分包缺少基础镜像时阻断加载与备份，不修改配置。"""
+        with tempfile.TemporaryDirectory() as temporary:
+            state = Path(temporary)
+            (state / '.env').write_text('C2K_HTTP_PORT=8179\n')
+            metadata = {'version': 'new', 'platform': 'linux/amd64', 'images': {'web': {'tag': 'web'}}}
+            fake = types.SimpleNamespace(settings=lambda path: {}, backup=__import__('unittest.mock').mock.Mock())
+
+            def run(command):
+                """模拟Docker存在但本机缺少应用依赖镜像。"""
+                if command[1] == 'info':
+                    return 'amd64'
+                raise __import__('subprocess').CalledProcessError(1, command)
+
+            with patch.object(RELEASE, 'unpack', return_value=metadata), patch.object(RELEASE, 'module', return_value=fake), patch.object(RELEASE, 'run', side_effect=run), patch.object(RELEASE.subprocess, 'run') as process:
+                with self.assertRaisesRegex(ValueError, '缺少本地服务镜像'):
+                    RELEASE.upgrade(types.SimpleNamespace(state=state, project='code2knowledge', embedding=False, archive=state / 'archive'))
+                process.assert_not_called()
+                fake.backup.assert_not_called()
+            self.assertEqual((state / '.env').read_text(), 'C2K_HTTP_PORT=8179\n')
+
+    def test_format_two_accepts_partial_and_rejects_unknown_services(self):
+        """新格式允许单服务归档，未知服务和空镜像列表拒绝。"""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for services in ({'web'}, {'other'}, set()):
+                files = {name: b'content' for name in ('images.tar', 'deploy.py', 'compose.yaml', 'release.py')}
+                manifest = {'format': 2, 'version': 'test', 'platform': 'linux/amd64',
+                            'images': {service: {'tag': f'code2knowledge/{service}:test', 'id': 'sha256:' + 'a' * 64} for service in services},
+                            'files': {name: __import__('hashlib').sha256(value).hexdigest() for name, value in files.items()}}
+                files['manifest.json'] = json.dumps(manifest).encode()
+                archive = root / 'package.tar.gz'
+                with tarfile.open(archive, 'w:gz') as stream:
+                    for name, value in files.items():
+                        entry = tarfile.TarInfo(name)
+                        entry.size = len(value)
+                        stream.addfile(entry, io.BytesIO(value))
+                destination = root / ('-'.join(services) or 'empty')
+                destination.mkdir()
+                if services == {'web'}:
+                    self.assertEqual(set(RELEASE.unpack(archive, destination)['images']), {'web'})
+                else:
+                    with self.assertRaisesRegex(ValueError, '镜像列表无效'):
+                        RELEASE.unpack(archive, destination)
+
     def test_archive_path_escape_is_rejected(self):
         """归档不能写出临时目录，也不接受符号链接。"""
         with tempfile.TemporaryDirectory() as temporary:
