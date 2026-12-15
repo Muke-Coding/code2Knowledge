@@ -74,11 +74,11 @@ def pack(args):
         images['postgres'] = postgres
         identities = {}
         for service, image in images.items():
-            inspected = json.loads(run(['docker', 'image', 'inspect', image]))[0]
+            inspected = json.loads(run(['docker', 'image', 'inspect', '--platform', args.platform, image]))[0]
             if inspected['Os'] + '/' + inspected['Architecture'] != args.platform:
                 raise ValueError('镜像架构与发布目标不一致')
             identities[service] = {'tag': image, 'id': inspected['Id']}
-        subprocess.run(['docker', 'image', 'save', '-o', str(directory / 'images.tar'), *images.values()], check=True)
+        subprocess.run(['docker', 'image', 'save', '--platform', args.platform, '-o', str(directory / 'images.tar'), *images.values()], check=True)
         for name in ('deploy.py', 'compose.yaml', 'release.py'):
             shutil.copyfile(ROOT / name, directory / name)
         metadata = {'format': 1, 'version': args.version, 'platform': args.platform,
@@ -175,7 +175,7 @@ def upgrade(args):
             raise ValueError('请先在模型目录安装完整模型权重，再启用内置向量服务')
         subprocess.run(['docker', 'image', 'load', '-i', str(directory / 'images.tar')], check=True)
         for image in metadata['images'].values():
-            if run(['docker', 'image', 'inspect', '--format', '{{.Id}}', image['tag']]) != image['id']:
+            if run(['docker', 'image', 'inspect', '--platform', metadata['platform'], '--format', '{{.Id}}', image['tag']]) != image['id']:
                 raise ValueError('加载后的镜像身份与清单不符')
         with deploy.project_lock(operation, env):
             previous = {}
