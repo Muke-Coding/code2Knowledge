@@ -20,6 +20,9 @@ def validate_state(state):
     """拒绝把私有配置与备份放入构建源码目录；state为绝对部署目录，无返回；避免自定义位置穿过源码白名单。"""
     repository = ROOT.parents[1]
     actual = state.resolve()
+    # 离线交付的固定发布目录位于state/releases/<version>，只读脚本不参与源码构建。
+    if ROOT.parent == actual / 'releases' and (ROOT / 'manifest.json').is_file():
+        return
     if actual in (repository, ROOT, ROOT.parent):
         raise ValueError('部署状态必须使用专用私有子目录，不能使用仓库或部署源码目录本身')
     for name in ('apps', 'packages', 'backend', 'scripts', 'verification', 'deploy/local-embedding'):
@@ -219,6 +222,7 @@ def main():
         print('私有配置已就绪：' + str(initialize(args.state)) + '；账号admin，初始密码在该文件，不输出到日志。')
         return
     values = settings(args.state / '.env')
+    args.embedding = args.embedding or values.get('C2K_RELEASE_EMBEDDING') == 'true'
     # 使用私有文件作为唯一部署配置来源；不继承shell中同名C2K配置造成端口或凭证静默漂移。
     env = {key: value for key, value in os.environ.items() if not key.startswith('C2K_') and key not in ('POSTGRES_IMAGE', 'COMPOSE_PROFILES')}
     env.update(values)

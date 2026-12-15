@@ -221,3 +221,47 @@ node apps/runtime/dist/history-prepare.js /绝对路径/知识仓库 /绝对路�
 ```
 
 工具发现独立五类知识根，编号目录保存 original.zip、migration.zip；只有通过完整平台校验的目录才生成 import.zip。report.json 记录原包/迁移包SHA256、降级数量与脱敏问题定位。confirmed/rejected统一恢复pending，保留原包供审计；不修改VERIFIED核验状态、不伪造来源commit、不修造映射路径。通过后使用“导入知识库 → ZIP”上传import.zip并逐项映射来源，再走现有审核发布。迁移失败项独立阻断，不影响其他根；禁止把migration.zip当作已通过文件。YAML格式可能因序列化变化，原字节以original.zip为准。该工具不自动关联GitLab连接或将迁移副本写回远端。
+
+## 推荐：内网离线镜像升级
+
+生产服务器不再执行源码构建。构建机需Docker Buildx、Python 3.10+和完整依赖网络；服务器需Docker Compose v2、Python 3.10+。当前入口用于接管已有部署，不自动初始化空实例。发布包包含数据库、前后端、CPU向量服务镜像；模型权重与GitLab凭证单独安装一次，不随发布分发。
+
+构建机在干净、已通过工程检查的提交执行（服务器为x86_64时使用amd64）：
+
+```sh
+python3 deploy/platform/release.py pack --version 2026.12.15-1 --platform linux/amd64 --output /absolute/output/code2knowledge-2026.12.15-1.tar.gz
+```
+
+生成归档、SHA256文件和独立release.py启动入口。只从可信交付方取得这三份文件；清单摘要校验用于发现损坏，不是数字签名或不可信发布者的认证。不要上传state或私密配置。镜像构建会运行现有构建检查，但打包成功不代表完整业务验收。
+
+将三份文件上传堡垒机目录，先校验外层归档：
+
+```sh
+cd /tmp/kxh
+sha256sum -c code2knowledge-2026.12.15-1.tar.gz.sha256
+install -d -m 755 /opt/code2knowledge
+install -m 755 release.py /opt/code2knowledge/release.py
+python3 /opt/code2knowledge/release.py upgrade /tmp/kxh/code2knowledge-2026.12.15-1.tar.gz --state /root/code2Knowledge/code/code2Knowledge/deploy/platform/state --embedding
+```
+
+升级自动校验包内文件和镜像架构、导入全部镜像、取得原项目锁、创建一致性备份、更新镜像版本、禁止构建和拉取、启动并健康检查。必须沿用原project（默认code2knowledge）和原state路径；首次启用内置模型前先安装完整权重到state/models。embedding选择会保存在配置里，后续升级可省略--embedding。GitLab连接仍需按本文配置一次；升级不会自动创建令牌或对外开放权限。
+
+原源码目录和state继续保留，无需git pull；服务使用的compose脚本副本保存在state/releases，成功版本记录在state/active-release.json。数据库主版本不随离线包自动变更。S3部署暂拒绝自动升级备份，需先单独设计外部对象一致性流程。升级失败保留备份、诊断与新配置，不自动降级已迁移数据库。业务任务应空闲时升级。
+
+验收新版本后可清理接管时记录的旧应用镜像：
+
+```sh
+python3 /opt/code2knowledge/release.py cleanup --state /root/code2Knowledge/code/code2Knowledge/deploy/platform/state
+```
+
+清理不使用force/prune，不删除数据卷、备份、模型、源码或其他项目；被引用的镜像保留。原构建进程需要在原终端Ctrl+C结束，不用kill Docker。生产源码目录包含state，禁止整目录删除。旧备份由运维按保留策略管理，不随升级自动清理。
+
+离线接管后维护统一通过稳定入口（status也适用于升级失败后的排查）：
+
+```sh
+python3 /opt/code2knowledge/release.py status --state /root/code2Knowledge/code/code2Knowledge/deploy/platform/state
+python3 /opt/code2knowledge/release.py check --state /root/code2Knowledge/code/code2Knowledge/deploy/platform/state
+python3 /opt/code2knowledge/release.py backup --state /root/code2Knowledge/code/code2Knowledge/deploy/platform/state
+```
+
+也支持up/down；优先使用pending-release.json记录的待修复版本，成功后使用active-release.json。新发布脚本在停服务前持久化，失败仍可维护；up仅用于修复当前版本，不是数据库回滚。
