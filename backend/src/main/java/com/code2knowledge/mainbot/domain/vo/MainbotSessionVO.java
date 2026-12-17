@@ -11,7 +11,7 @@ public class MainbotSessionVO {
     /** 会话名称。 */
     String title;
 
-    /** 固定系统。 */
+    /** 固定系统；空字符串表示不绑定业务系统的普通对话。 */
     String systemId;
 
     /** 固定本人设备。 */

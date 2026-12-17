@@ -59,7 +59,7 @@ import './mainbot.css';
 
 /** 新会话执行上下文；首次发送后固定，后续消息不能悄悄更换系统和设备。 */
 interface Configuration {
-  /** 已授权的业务系统。 */
+  /** 已授权的业务系统；空字符串表示普通对话。 */
   systemId: string;
   /** 本人的执行设备。 */
   deviceId: string;
@@ -338,6 +338,7 @@ export default function MainbotPage(props: {
           id: request.sessionId,
           title: content.trim().slice(0, 60),
           ...configuration,
+          systemId: configuration.systemId || '',
         });
         accept(created);
         const next = new URLSearchParams();
@@ -499,7 +500,7 @@ export default function MainbotPage(props: {
         </header>
         {current && (
           <div className="mainbot-context">
-            <span>{currentSystem?.name ?? '当前系统'}</span>
+            <span>{currentSystem?.name ?? (current.systemId ? '所选系统' : '普通对话')}</span>
             <span>{currentDevice?.name ?? '所选设备'}</span>
             <span className="mainbot-cli">
               <img src={`/agents/${current.agentId}.svg`} alt="" className="agent-brand" />
@@ -642,17 +643,13 @@ export default function MainbotPage(props: {
                       />
                     )}
                     <div className="mainbot-configuration-fields">
-                      <Form.Item
-                        name="systemId"
-                        className="mainbot-system-picker"
-                        label="系统"
-                        rules={[{ required: true, message: '请选择系统' }]}
-                      >
+                      <Form.Item name="systemId" className="mainbot-system-picker" label="系统">
                         <Select
                           aria-label="系统"
+                          allowClear
                           prefix={<FolderOutlined aria-hidden />}
                           variant="borderless"
-                          placeholder="选择系统"
+                          placeholder="选择系统（可选）"
                           showSearch
                           optionFilterProp="label"
                           options={systems.map((item) => ({ value: item.id, label: item.name }))}

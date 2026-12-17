@@ -11,7 +11,7 @@ public class MainbotCreateDTO {
     /** 会话名称。 */
     private String title;
 
-    /** 已授权系统。 */
+    /** 可选已授权系统；空值创建普通对话，不授予系统数据访问权。 */
     private String systemId;
 
     /** 本人设备。 */

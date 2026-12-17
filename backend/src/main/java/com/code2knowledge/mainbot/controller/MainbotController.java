@@ -34,7 +34,7 @@ public class MainbotController {
     }
 
     /**
-     * @param input 固定系统设备CLI @return 新会话；身份/CSRF及mainbot.use，400/404/409，无模型调用。
+     * @param input 可选系统及固定设备CLI @return 新会话；身份/CSRF及mainbot.use，400/404/409，无模型调用。
      */
     @PostMapping("/api/v1/mainbot/sessions")
     public MainbotSessionVO create(@RequestBody MainbotCreateDTO input) {

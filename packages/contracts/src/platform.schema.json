@@ -2879,7 +2879,7 @@
         },
         "systemId": {
           "type": "string",
-          "description": "固定所属系统UUID。"
+          "description": "固定所属系统UUID；普通对话为空字符串。"
         },
         "deviceId": {
           "type": "string",
@@ -2952,7 +2952,7 @@
         },
         "systemId": {
           "type": "string",
-          "description": "已授权系统UUID。"
+          "description": "已授权系统UUID；普通对话为空字符串。"
         },
         "deviceId": {
           "type": "string",

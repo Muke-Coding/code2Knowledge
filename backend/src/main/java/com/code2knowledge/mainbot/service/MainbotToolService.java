@@ -93,6 +93,15 @@ public class MainbotToolService {
                     "knowledge.publish");
 
     /**
+     * @param session 当前会话 @param name 固定工具 @throws ApiException 未选系统时拒绝业务数据及写入，设备清单仍独立鉴权。
+     */
+    private void requireSystem(MainbotSessionDO session, String name) {
+        if ((session.getSystemId() == null || session.getSystemId().isBlank())
+                && !"list_devices".equals(name))
+            throw new ApiException(409, "MAINBOT_SYSTEM_REQUIRED", "请先选择系统，再查询系统数据或执行逆向操作");
+    }
+
+    /**
      * @param name 固定工具 @return 是否为需人工确认的写操作。
      */
     public boolean write(String name) {
@@ -126,6 +135,7 @@ public class MainbotToolService {
      * @param session 固定会话 @param name 既有工具 @param args 已保存参数 @throws ApiException 撤权或删除后拒绝旧正文。
      */
     public void access(MainbotSessionDO session, String name, Map<String, Object> args) {
+        requireSystem(session, name);
         if (write(name)) identity.require(WRITES.get(name));
         if ("list_systems".equals(name) || "get_system_overview".equals(name))
             identity.require("catalog.read", "catalog.read.all");
@@ -178,6 +188,7 @@ public class MainbotToolService {
      * @param session 固定会话 @param name 固定写工具 @param args 精确参数 @throws ApiException 非法字段、无权或范围不符。
      */
     public void validateWrite(MainbotSessionDO session, String name, Map<String, Object> args) {
+        requireSystem(session, name);
         if (!write(name)) throw new ApiException(400, "UNKNOWN_TOOL", "工具未开放");
         identity.require(WRITES.get(name));
         if ("create_workorders".equals(name)) {
@@ -298,6 +309,7 @@ public class MainbotToolService {
      */
     public Map<String, Object> read(MainbotSessionDO session, String name, Map<String, Object> args)
             throws Exception {
+        requireSystem(session, name);
         switch (name) {
             case "list_systems":
                 exact(args);

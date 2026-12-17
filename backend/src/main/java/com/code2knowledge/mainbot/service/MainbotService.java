@@ -136,7 +136,7 @@ public class MainbotService {
     }
 
     /**
-     * @param input 固定系统、设备和CLI @return 新会话或同输入幂等结果。
+     * @param input 可选系统、固定设备和CLI @return 新会话或同输入幂等结果。
      */
     @Transactional
     public MainbotSessionVO create(MainbotCreateDTO input) {
@@ -144,12 +144,15 @@ public class MainbotService {
         if (input == null) invalid();
         uuid(input.getId());
         String title = IdentityService.text(input.getTitle(), 120, "会话名称");
+        String systemId = input.getSystemId();
+        if (systemId == null || systemId.isBlank()) systemId = null;
+        else uuid(systemId);
         if (input.getAgentId() == null || !List.of("claude", "codex").contains(input.getAgentId()))
             invalid();
         MainbotSessionDO old = mapper.find(actor.getTenantId(), actor.getId(), input.getId());
         if (old != null) {
             if (!old.getTitle().equals(title)
-                    || !old.getSystemId().equals(input.getSystemId())
+                    || !Objects.equals(old.getSystemId(), systemId)
                     || !old.getDeviceId().equals(input.getDeviceId())
                     || !old.getAgentId().equals(input.getAgentId())) conflict();
             authorize(actor, old, true);
@@ -160,7 +163,7 @@ public class MainbotService {
         row.setTenantId(actor.getTenantId());
         row.setOwnerId(actor.getId());
         row.setOwnerVersion(actor.getAuthVersion());
-        row.setSystemId(input.getSystemId());
+        row.setSystemId(systemId);
         row.setDeviceId(input.getDeviceId());
         row.setAgentId(input.getAgentId());
         row.setTitle(title);
@@ -325,7 +328,7 @@ public class MainbotService {
                                 row.getId(),
                                 turn.getId(),
                                 token,
-                                row.getSystemId(),
+                                row.getSystemId() == null ? "" : row.getSystemId(),
                                 row.getDeviceId(),
                                 row.getAgentId(),
                                 mapper.messages(row.getId()),
@@ -404,8 +407,10 @@ public class MainbotService {
         return asOwner(
                 device,
                 () -> {
-                    validate(device, turn, input, false);
-                    return catalog.catalog();
+                    MainbotSessionDO row = validate(device, turn, input, false);
+                    return row.getSystemId() == null
+                            ? Map.of("tools", Collections.emptyList())
+                            : catalog.catalog();
                 });
     }
 
@@ -525,8 +530,9 @@ public class MainbotService {
      */
     private void authorize(AccountDO actor, MainbotSessionDO row, boolean online) {
         if (actor.getAuthVersion() != row.getOwnerVersion()) missing();
-        if (catalogAccess.find(actor.getTenantId(), row.getSystemId(), actor.getId(), false)
-                == null) {
+        if (row.getSystemId() != null
+                && catalogAccess.find(actor.getTenantId(), row.getSystemId(), actor.getId(), false)
+                        == null) {
             com.code2knowledge.knowledge.domain.vo.KnowledgeCollectionVO collection =
                     knowledgeSystems.bySystem(actor.getTenantId(), row.getSystemId());
             if (collection == null
@@ -585,7 +591,8 @@ public class MainbotService {
      * @param row 新会话 @return 当前系统所有获授权代码仓库，不访问Git。
      */
     private List<AnalysisSourceVO> snapshot(MainbotSessionDO row) {
-        if (!identity.permissions(identity.current())
+        if (row.getSystemId() == null
+                || !identity.permissions(identity.current())
                         .containsAll(List.of("source.analyze", "source.read"))
                 || catalogAccess.find(row.getTenantId(), row.getSystemId(), row.getOwnerId(), false)
                         == null) return Collections.emptyList();
@@ -651,7 +658,7 @@ public class MainbotService {
         return new MainbotSessionVO(
                 row.getId(),
                 row.getTitle(),
-                row.getSystemId(),
+                row.getSystemId() == null ? "" : row.getSystemId(),
                 row.getDeviceId(),
                 row.getAgentId(),
                 row.getState(),

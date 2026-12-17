@@ -307,6 +307,105 @@ class MainbotIT {
     }
 
     /**
+     * @throws Exception 无系统普通会话可发送、领取和恢复，但业务工具不得退化为跨系统查询或写入。
+     */
+    @Test
+    void generalConversationNeedsNoSystemAndCannotAccessBusinessTools() throws Exception {
+        String owner = member(List.of("mainbot.use", "device.read"));
+        String token =
+                Base64.getUrlEncoder()
+                        .withoutPadding()
+                        .encodeToString(
+                                UUID.randomUUID()
+                                        .toString()
+                                        .substring(0, 32)
+                                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String device = provisionDevice(owner, token), session = id(), turn = id();
+        MockHttpSession user = login(owner);
+        Map<String, Object> input =
+                Map.of("id", session, "title", "你是谁", "deviceId", device, "agentId", "codex");
+        JsonNode created = call(user, post("/api/v1/mainbot/sessions"), input, 200);
+        assertEquals("", created.path("systemId").asText());
+        call(user, post("/api/v1/mainbot/sessions"), input, 200);
+        Map<String, Object> blank = new HashMap<>(input);
+        blank.put("systemId", "");
+        call(user, post("/api/v1/mainbot/sessions"), blank, 200);
+        assertNull(
+                db.queryForObject(
+                        "SELECT system_id FROM c2k_mainbot_session WHERE id=?",
+                        String.class,
+                        session));
+        call(
+                user,
+                post("/api/v1/mainbot/sessions/" + session + "/messages"),
+                Map.of("id", turn, "content", "你是谁"),
+                200);
+        JsonNode lease = device(token, "/runtime/v1/mainbot/claim", Map.of(), 200);
+        assertTrue(lease.path("available").asBoolean());
+        assertEquals("", lease.path("systemId").asText());
+        assertEquals(0, lease.path("sources").size());
+        String claim = lease.path("claimToken").asText(),
+                base = "/runtime/v1/mainbot/turns/" + turn;
+        assertEquals(
+                0,
+                device(token, base + "/catalog", Map.of("claimToken", claim), 200)
+                        .path("tools")
+                        .size());
+        for (String name :
+                List.of(
+                        "list_repositories",
+                        "get_system_overview",
+                        "search_knowledge",
+                        "create_workorders")) {
+            JsonNode failure =
+                    device(
+                            token,
+                            base + "/tools",
+                            Map.of(
+                                    "claimToken",
+                                    claim,
+                                    "id",
+                                    id(),
+                                    "name",
+                                    name,
+                                    "arguments",
+                                    Map.of()),
+                            200);
+            assertFalse(failure.path("ok").asBoolean());
+            assertTrue(failure.path("error").asText().contains("请先选择系统"));
+        }
+        JsonNode ownDevices =
+                device(
+                        token,
+                        base + "/tools",
+                        Map.of(
+                                "claimToken",
+                                claim,
+                                "id",
+                                id(),
+                                "name",
+                                "list_devices",
+                                "arguments",
+                                Map.of()),
+                        200);
+        assertTrue(ownDevices.path("ok").asBoolean());
+        device(
+                token,
+                base + "/complete",
+                Map.of("claimToken", claim, "state", "IDLE", "error", ""),
+                200);
+        JsonNode restored = call(user, get("/api/v1/mainbot/sessions/" + session), Map.of(), 200);
+        assertEquals("IDLE", restored.path("state").asText());
+        assertEquals("", restored.path("systemId").asText());
+        assertEquals(
+                0,
+                db.queryForObject(
+                        "SELECT count(*) FROM c2k_mainbot_action WHERE session_id=?",
+                        Integer.class,
+                        session));
+    }
+
+    /**
      * @throws Exception 本人隔离、源授权撤销、取消和租约到期必须阻止后续执行。
      */
     @Test

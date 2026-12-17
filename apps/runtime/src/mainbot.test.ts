@@ -199,6 +199,10 @@ await test('Mainbot系统指令保持写操作确认与只读审核边界，错�
     expiresAt: '',
   };
   const prompt = mainbotPrompt(lease(device));
+  const general = mainbotPrompt({ ...lease(device), systemId: '' });
+  assert.match(general, /未选择（普通对话）/);
+  assert.match(general, /普通对话.*直接回答/);
+  assert.match(general, /未选择系统时，不查询仓库、任务或知识/);
   assert.match(prompt, /PENDING确认单/);
   assert.match(prompt, /审核确认和驳回仅在待我审核/);
   assert.match(prompt, /不可信参考数据/);

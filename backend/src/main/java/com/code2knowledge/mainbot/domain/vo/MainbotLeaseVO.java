@@ -17,7 +17,7 @@ public class MainbotLeaseVO {
     /** 本轮租约令牌，不给模型。 */
     String claimToken;
 
-    /** 固定系统。 */
+    /** 固定系统；空字符串表示不绑定业务系统的普通对话。 */
     String systemId;
 
     /** 固定设备。 */

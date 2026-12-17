@@ -1547,11 +1547,11 @@ export async function getMainbotSession(id: string) {
     await request(`/api/v1/mainbot/sessions/${encodeURIComponent(id)}`),
   );
 }
-/** @param input 固定的本人系统、设备及CLI，不包含模型配置 @returns 持久化会话 @throws {ApiFailure} 资源授权、字段或设备状态不符合要求。 */
+/** @param input 固定的可选系统、本人设备及CLI，不包含模型配置 @returns 持久化会话 @throws {ApiFailure} 资源授权、字段或设备状态不符合要求。 */
 export async function createMainbotSession(input: {
   /** 幂等会话UUID。 */ id: string;
   /** 可见会话名称。 */ title: string;
-  /** 已授权系统。 */ systemId: string;
+  /** 已授权系统；空字符串表示普通对话。 */ systemId: string;
   /** 本人设备。 */ deviceId: string;
   /** Claude或Codex。 */ agentId: string;
 }) {

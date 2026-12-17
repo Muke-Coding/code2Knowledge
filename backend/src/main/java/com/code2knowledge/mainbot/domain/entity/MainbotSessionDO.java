@@ -17,7 +17,7 @@ public class MainbotSessionDO {
     /** 创建时账户认证版本。 */
     private int ownerVersion;
 
-    /** 固定业务系统。 */
+    /** 固定业务系统；null表示不绑定系统的普通对话。 */
     private String systemId;
 
     /** 本人设备。 */

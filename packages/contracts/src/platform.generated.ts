@@ -1119,7 +1119,7 @@ export interface MainbotSession {
   id: string;
   /** 会话名称。 */
   title: string;
-  /** 固定所属系统UUID。 */
+  /** 固定所属系统UUID；普通对话为空字符串。 */
   systemId: string;
   /** 所选本人设备UUID。 */
   deviceId: string;
@@ -1146,7 +1146,7 @@ export interface MainbotLease {
   turnId: string;
   /** 仅供设备父协调器请求的租约凭证。 */
   claimToken: string;
-  /** 已授权系统UUID。 */
+  /** 已授权系统UUID；普通对话为空字符串。 */
   systemId: string;
   /** 当前设备UUID。 */
   deviceId: string;

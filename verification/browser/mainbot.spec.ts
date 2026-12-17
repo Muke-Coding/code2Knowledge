@@ -434,3 +434,39 @@ test('侧栏新建对话清空未发送输入且不创建草稿', async ({ page 
   await expect(page.getByRole('textbox', { name: '发送给 Mainbot 的消息' })).toHaveValue('');
   expect(state.creates).toBe(0);
 });
+
+/** 普通对话不依赖业务系统，创建请求明确空上下文且仍要求设备与CLI。 */
+test('不选择系统也可发送普通对话并刷新恢复', async ({ page }) => {
+  const state = await fixture(page);
+  await page.route('**/api/v1/mainbot/systems', (route) => route.fulfill({ json: [] }));
+  await page.goto('/home');
+  await expect(page.locator('.mainbot-cli-picker')).toContainText('Codex');
+  await page.getByRole('textbox', { name: '发送给 Mainbot 的消息' }).fill('你是谁');
+  const created = page.waitForRequest(
+    (request) => request.url().endsWith('/mainbot/sessions') && request.method() === 'POST',
+  );
+  await page.route('**/api/v1/mainbot/sessions', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const input = route.request().postDataJSON() as {
+      /** 新会话幂等标识。 */
+      id: string;
+      /** 空字符串明确不选择系统。 */
+      systemId: string;
+    };
+    state.creates++;
+    state.value.id = input.id;
+    state.value.systemId = input.systemId;
+    return route.fulfill({ json: state.value });
+  });
+  await page.getByRole('button', { name: '发送消息', exact: true }).click();
+  expect((await created).postDataJSON()).toMatchObject({
+    systemId: '',
+    deviceId: 'device-1',
+    agentId: 'codex',
+  });
+  await expect(page.getByText('普通对话', { exact: true })).toBeVisible();
+  expect(state.sends).toBe(1);
+  await page.reload();
+  await expect(page.getByText('普通对话', { exact: true })).toBeVisible();
+  expect(state.creates).toBe(1);
+});
