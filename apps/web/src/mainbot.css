@@ -136,7 +136,7 @@
   font-size: 14px;
   line-height: 1.7;
 }
-.mainbot-composer textarea.ant-input:focus {
+.mainbot-page .mainbot-composer textarea.ant-input:focus {
   box-shadow: none;
 }
 .mainbot-composer-footer {

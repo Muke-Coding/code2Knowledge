@@ -250,6 +250,10 @@ for (const width of [380, 900, 1440]) {
     await expect(page.getByRole('navigation', { name: '主导航' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Code2Knowledge' })).toBeVisible();
     await page.getByRole('button', { name: /分析系统$/ }).click();
+    const composerInput = page.getByRole('textbox', { name: '发送给 Mainbot 的消息' });
+    await expect(composerInput).toBeFocused();
+    await expect(composerInput).toHaveCSS('box-shadow', 'none');
+    await expect(composerInput).toHaveCSS('outline-style', 'none');
     expect(state.creates).toBe(0);
     expect(state.sends).toBe(0);
     await expect(page.locator('.mainbot-cli-picker')).toContainText('Codex');
