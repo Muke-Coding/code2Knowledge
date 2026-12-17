@@ -660,29 +660,6 @@ export default function MainbotPage(props: {
                           loading={configurationLoading}
                         />
                       </Form.Item>
-                      <Form.Item
-                        name="deviceId"
-                        className="mainbot-device-picker"
-                        label="设备"
-                        rules={[{ required: true, message: '请选择在线设备' }]}
-                      >
-                        <Select
-                          aria-label="设备"
-                          prefix={<LaptopOutlined aria-hidden />}
-                          variant="borderless"
-                          placeholder="选择在线设备"
-                          showSearch
-                          optionFilterProp="label"
-                          onChange={() => form.setFieldValue('agentId', undefined)}
-                          options={availableDevices.map((item) => ({
-                            value: item.id,
-                            label: `${item.name}${item.status === 'OFFLINE' ? ' · 离线' : ''}`,
-                            disabled: item.status !== 'ONLINE',
-                          }))}
-                          notFoundContent="暂无本人设备"
-                          loading={configurationLoading}
-                        />
-                      </Form.Item>
                     </div>
                   </div>
                 )}
@@ -710,13 +687,38 @@ export default function MainbotPage(props: {
                   />
                   <div className="mainbot-composer-footer">
                     {!current ? (
-                      <Form.Item
-                        name="agentId"
-                        className="mainbot-cli-picker"
-                        rules={[{ required: true, message: '请选择执行 CLI' }]}
-                      >
-                        <ExecutionAgentSelect deviceId={currentDeviceId} autoSelect compact />
-                      </Form.Item>
+                      <div className="mainbot-execution-pickers">
+                        <Form.Item
+                          name="deviceId"
+                          className="mainbot-device-picker"
+                          label="设备"
+                          rules={[{ required: true, message: '请选择在线设备' }]}
+                        >
+                          <Select
+                            aria-label="设备"
+                            prefix={<LaptopOutlined aria-hidden />}
+                            variant="borderless"
+                            placeholder="选择在线设备"
+                            showSearch
+                            optionFilterProp="label"
+                            onChange={() => form.setFieldValue('agentId', undefined)}
+                            options={availableDevices.map((item) => ({
+                              value: item.id,
+                              label: `${item.name}${item.status === 'OFFLINE' ? ' · 离线' : ''}`,
+                              disabled: item.status !== 'ONLINE',
+                            }))}
+                            notFoundContent="暂无本人设备"
+                            loading={configurationLoading}
+                          />
+                        </Form.Item>
+                        <Form.Item
+                          name="agentId"
+                          className="mainbot-cli-picker"
+                          rules={[{ required: true, message: '请选择执行 CLI' }]}
+                        >
+                          <ExecutionAgentSelect deviceId={currentDeviceId} autoSelect compact />
+                        </Form.Item>
+                      </div>
                     ) : (
                       <span className="mainbot-composer-hint">Enter 发送 · Shift + Enter 换行</span>
                     )}
@@ -748,31 +750,43 @@ export default function MainbotPage(props: {
               {!hasContent && !current && (
                 <div className="mainbot-starters">
                   <Button
+                    className="mainbot-shortcut mainbot-shortcut-analyze"
                     icon={<FileSearchOutlined />}
                     onClick={() => {
                       setInput('分析当前系统的仓库，按业务域拆分逆向工单，先提出方案。');
                       inputRef.current?.focus();
                     }}
                   >
-                    分析系统
+                    <span>分析系统</span>
+                    <span className="mainbot-shortcut-arrow" aria-hidden>
+                      ↗
+                    </span>
                   </Button>
                   <Button
+                    className="mainbot-shortcut mainbot-shortcut-tasks"
                     icon={<UnorderedListOutlined />}
                     onClick={() => {
                       setInput('查看当前系统的逆向工单及执行状态。');
                       inputRef.current?.focus();
                     }}
                   >
-                    查看任务
+                    <span>查看任务</span>
+                    <span className="mainbot-shortcut-arrow" aria-hidden>
+                      ↗
+                    </span>
                   </Button>
                   <Button
+                    className="mainbot-shortcut mainbot-shortcut-knowledge"
                     icon={<MessageOutlined />}
                     onClick={() => {
                       setInput('检索当前系统已经发布的知识。');
                       inputRef.current?.focus();
                     }}
                   >
-                    查询知识
+                    <span>查询知识</span>
+                    <span className="mainbot-shortcut-arrow" aria-hidden>
+                      ↗
+                    </span>
                   </Button>
                 </div>
               )}

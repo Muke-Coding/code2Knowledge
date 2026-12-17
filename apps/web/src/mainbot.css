@@ -743,3 +743,92 @@
     min-width: 110px;
   }
 }
+
+/* 系统是会话归属，设备与CLI是底部执行环境；快捷卡片仅填入意图。 */
+.mainbot-execution-pickers {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+.mainbot-execution-pickers .ant-form-item {
+  margin: 0;
+  min-width: 0;
+}
+.mainbot-execution-pickers .mainbot-device-picker {
+  width: 200px;
+}
+.mainbot-execution-pickers .mainbot-cli-picker {
+  width: 225px;
+}
+.mainbot-execution-pickers .ant-form-item-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.mainbot-page:not(.mainbot-active) .mainbot-starters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 22px;
+}
+.mainbot-page:not(.mainbot-active) .mainbot-starters .mainbot-shortcut {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  height: 92px;
+  padding: 18px;
+  gap: 12px;
+  border-radius: 14px;
+  text-align: left;
+  font-weight: 500;
+  color: var(--ink);
+}
+.mainbot-shortcut > .ant-btn-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border-radius: 11px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-size: 18px;
+}
+.mainbot-shortcut-arrow {
+  margin-left: auto;
+  color: var(--faint);
+  font-size: 16px;
+}
+.mainbot-page:not(.mainbot-active) .mainbot-starters .mainbot-shortcut:hover {
+  border-color: var(--accent);
+  background: var(--soft);
+}
+@media (max-width: 600px) {
+  .mainbot-execution-pickers {
+    gap: 4px;
+  }
+  .mainbot-execution-pickers .mainbot-device-picker,
+  .mainbot-execution-pickers .mainbot-cli-picker {
+    width: 100%;
+    max-width: 240px;
+  }
+  .mainbot-page:not(.mainbot-active) .mainbot-starters {
+    gap: 6px;
+  }
+  .mainbot-page:not(.mainbot-active) .mainbot-starters .mainbot-shortcut {
+    flex-direction: column;
+    height: 94px;
+    padding: 10px 4px;
+    gap: 8px;
+    font-size: 12px;
+    justify-content: center;
+  }
+  .mainbot-shortcut-arrow {
+    display: none;
+  }
+}
