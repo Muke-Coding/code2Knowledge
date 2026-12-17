@@ -580,9 +580,28 @@
       "group": "enterprise",
       "groupName": "系统设置",
       "order": 90
+    },
+    {
+      "code": "mainbot.use",
+      "name": "使用智能助手",
+      "description": "使用本人设备上的智能助手规划和处理已授权系统；具体读写仍需原业务动作和资源权限，写操作须人工确认。",
+      "module": "mainbot",
+      "moduleName": "智能助手",
+      "group": "runtime",
+      "groupName": "工作台",
+      "order": 0
     }
   ],
   "menus": [
+    {
+      "key": "mainbot",
+      "title": "首页",
+      "group": "runtime",
+      "groupTitle": "工作台",
+      "path": "/home",
+      "permission": "mainbot.use",
+      "order": -2
+    },
     {
       "key": "workorder",
       "title": "逆向工单",
@@ -811,7 +830,8 @@
     "workorder.delete": ["analysis.read"],
     "candidate.delete": ["candidate.read"],
     "knowledge.delete": ["knowledge.read"],
-    "embedding.configure": []
+    "embedding.configure": [],
+    "mainbot.use": []
   },
   "groups": [
     {

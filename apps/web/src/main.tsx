@@ -2,6 +2,7 @@
 import OperationNotice from './OperationNotice';
 import {
   ApartmentOutlined,
+  HomeOutlined,
   AppstoreOutlined,
   AuditOutlined,
   BookOutlined,
@@ -42,6 +43,7 @@ import './workspace.css';
 const LockScreen = lazy(() => import('./LockScreen'));
 /** 登录表单独立按需加载；未认证时由无业务数据占位承接，避免表单依赖进入工作壳首包。 */
 const LoginPage = lazy(() => import('./LoginPage'));
+const MainbotPage = lazy(() => import('./MainbotPage'));
 const ModelsPage = lazy(() => import('./ModelsPage'));
 const KnowledgePage = lazy(() => import('./KnowledgePage'));
 const WorkordersPage = lazy(() => import('./WorkordersPage'));
@@ -61,6 +63,7 @@ const DiagnosticPage = lazy(() => import('./DiagnosticPage'));
 
 /** 已注册页面的语义图标；按稳定路由绑定，菜单改名、排序或换分组不会丢失图标，尺寸与间距由Ant Design统一管理。 */
 const navigationIcons: Record<string, ReactNode> = {
+  '/home': <HomeOutlined aria-hidden />,
   '/workorders': <FileTextOutlined aria-hidden />,
   '/knowledge': <BookOutlined aria-hidden />,
   '/systems': <DeploymentUnitOutlined aria-hidden />,
@@ -89,7 +92,7 @@ interface NavigationGroup {
   rows: Session['navigation'];
 }
 /** 页面在侧栏中的兼容路由；路由仍可访问，但不再暴露重复入口。 */
-const sidebarHiddenPaths = new Set(['/home']);
+const sidebarHiddenPaths = new Set<string>();
 /** @param navigation 服务端过滤后的导航 @returns 第一个可用且非兼容直达的页面路径 */
 function preferredPath(navigation: Session['navigation']): string {
   return (
@@ -387,7 +390,7 @@ function Workspace() {
   const routeContent = (
     <Suspense fallback={<Loading />}>
       <Routes key={session.id + session.permissions.join(',')}>
-        <Route path="/home" element={<Navigate to={home} replace />} />
+        <Route path="/home" element={page('/home', <MainbotPage session={session} />)} />
         <Route
           path="/knowledge"
           element={page('/knowledge', <KnowledgePage session={session} />)}

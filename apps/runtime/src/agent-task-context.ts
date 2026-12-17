@@ -18,6 +18,13 @@ export interface TaskCheckpoint {
 }
 /** 任务私有资源与当前会话阶段，不暴露给平台。 */
 interface TaskContext {
+  /** 当前Mainbot专属MCP桥接；仅随机短期回环能力，不含设备或平台租约令牌。 */
+  mainbot?: {
+    /** 执行器写入的私有桥接清单。 */
+    manifest: string;
+    /** 本轮固定平台及设备工具名称。 */
+    tools: string[];
+  };
   /** 本次任务受控文件工具契约；缺省为独立协议探针，不开放工具。 */
   workspace?: string;
   /** 当前阶段用于隔离范围规划、阅读、合并与最终产物。 */

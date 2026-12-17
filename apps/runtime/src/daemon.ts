@@ -1,5 +1,7 @@
 /** 交互与系统服务共用的常驻心跳循环；OS安装由service模块负责；仅领取显式许可任务，Git及Agent在隔离子进程执行。 */
 import { replayResults } from './result-outbox.js';
+import { MainbotLane } from './mainbot-lane.js';
+import { MainbotOutbox } from './mainbot-outbox.js';
 import { replayExecutionOutboxes } from './execution-outbox.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -152,10 +154,15 @@ export async function start(home: string, once = false, options: StartOptions = 
   const current = { pid: process.pid, instance: randomUUID() };
   let quitting = false;
   let taskController: AbortController | null = null;
+  const mainbotController = new AbortController();
+  const mainbotLane = new MainbotLane();
+  let mainbotWork: Promise<void> | undefined;
+  let mainbotFailure: unknown;
   /** @returns 标记本次实例停止，等待当前有界请求完成，无业务返回。 */
   function quit(): void {
     quitting = true;
     taskController?.abort();
+    mainbotController.abort();
   }
   process.once('SIGINT', quit);
   process.once('SIGTERM', quit);
@@ -174,10 +181,14 @@ export async function start(home: string, once = false, options: StartOptions = 
       try {
         const result = await heartbeat(device.server, device.token);
         if (result.id !== device.id) throw new ConnectionFailure(401);
-        if (!replaying && announced && options.shouldUpgrade?.()) break;
+        if (!replaying && announced && !mainbotLane.busy && options.shouldUpgrade?.()) break;
         if (!replaying) {
           replaying = true;
-          void Promise.all([replayExecutionOutboxes(home, device), replayResults(home, device)])
+          void Promise.all([
+            replayExecutionOutboxes(home, device),
+            replayResults(home, device),
+            MainbotOutbox.replayAll(home, device),
+          ])
             .catch(() => {
               console.error('日志补传暂不可用；设备继续运行。');
             })
@@ -212,6 +223,13 @@ export async function start(home: string, once = false, options: StartOptions = 
         } else console.log('平台连接已恢复');
         reportedFailure = false;
         announced = true;
+        if (!once && !mainbotWork)
+          mainbotWork = mainbotLane
+            .run(home, device, mainbotController.signal)
+            .catch((error: unknown) => {
+              mainbotFailure = error;
+              quit();
+            });
         if (!once) {
           const diagnostic = await claimReadiness(device.server, device.token);
           if (quitting) break;
@@ -344,7 +362,10 @@ export async function start(home: string, once = false, options: StartOptions = 
         await new Promise((done) => setTimeout(done, 1000));
       }
     }
+    if (mainbotFailure) throw mainbotFailure;
   } finally {
+    mainbotController.abort();
+    await mainbotWork;
     process.removeListener('SIGINT', quit);
     process.removeListener('SIGTERM', quit);
     options.signal?.removeEventListener('abort', quit);

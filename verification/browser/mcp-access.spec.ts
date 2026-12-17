@@ -11,6 +11,9 @@ interface DeleteCalls {
 async function mount(page: Page, width: number, canDelete: boolean): Promise<DeleteCalls> {
   const calls = { deleted: 0 };
   let removed = false;
+  await page.route('**/api/v1/auth/csrf', (route) =>
+    route.fulfill({ json: { headerName: 'X-CSRF-TOKEN', token: 'fixture' } }),
+  );
   await page.route('**/api/v1/mcp-endpoints**', async (route) => {
     if (route.request().method() === 'DELETE') {
       calls.deleted++;

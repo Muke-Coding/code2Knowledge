@@ -224,3 +224,66 @@ await test('细分权限前置闭包与取消联动不增加无关管理权', as
   assert(!permissionPrerequisites(permissionCatalog.baseline).includes('source.analyze'));
   assert(!permissionPrerequisites(['catalog.read.all']).includes('candidate.read'));
 });
+
+await test('Mainbot公开会话保留确认状态且拒绝租约与未知角色泄漏', () => {
+  const message = {
+    id: 'fixture-message',
+    role: 'assistant',
+    kind: 'message',
+    content: '已整理建议，等待确认。',
+    createdAt: '2026-12-17T06:30:00Z',
+    toolName: '',
+    toolCallId: '',
+    state: 'done',
+  };
+  const action = {
+    id: 'fixture-action',
+    toolName: 'create_workorders',
+    title: '创建工单草稿',
+    arguments: { workorders: [{ name: '商品档案' }] },
+    status: 'PENDING',
+    result: {},
+    error: '',
+    createdAt: message.createdAt,
+  };
+  const session = {
+    id: 'fixture-session',
+    title: '商品中心',
+    systemId: 'fixture-system',
+    deviceId: 'fixture-device',
+    agentId: 'codex',
+    state: 'IDLE',
+    error: '',
+    updatedAt: message.createdAt,
+    messages: [message],
+    actions: [action],
+  };
+  assert.equal(parsePlatform('MainbotSession', session).actions[0]?.status, 'PENDING');
+  assert.throws(() => parsePlatform('MainbotSession', { ...session, claimToken: 'fixture' }));
+  assert.throws(() => parsePlatform('MainbotMessage', { ...message, role: 'system' }));
+  assert.throws(() => parsePlatform('MainbotAction', { ...action, status: 'APPROVED' }));
+  assert.throws(() => parsePlatform('MainbotSession', { ...session, ownerId: 'other' }));
+  assert.throws(() => parsePlatform('MainbotMessage', { ...message, secret: 'fixture' }));
+});
+
+await test('Mainbot设备租约与工具响应拒绝未知载荷且不伪造业务成功', () => {
+  const lease = {
+    available: false,
+    sessionId: '',
+    turnId: '',
+    claimToken: '',
+    systemId: '',
+    deviceId: '',
+    agentId: '',
+    messages: [],
+    sources: [],
+  };
+  assert.equal(parsePlatform('MainbotLease', lease).available, false);
+  assert.throws(() => parsePlatform('MainbotLease', { ...lease, token: 'fixture' }));
+  assert.throws(() => parsePlatform('MainbotLease', { ...lease, sources: [{}] }));
+  assert.equal(parsePlatform('MainbotAck', { valid: false }).valid, false);
+  assert.throws(() => parsePlatform('MainbotAck', { valid: true, success: true }));
+  const failed = { ok: false, data: {}, error: '没有系统分析权限' };
+  assert.equal(parsePlatform('MainbotToolResult', failed).ok, false);
+  assert.throws(() => parsePlatform('MainbotToolResult', { ...failed, stack: 'internal' }));
+});

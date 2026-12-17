@@ -1,0 +1,274 @@
+/** Mainbot本机只读仓库工具；按领取快照懒拉取固定提交，禁止Shell、符号链接与授权范围外路径。 */
+import type { AnalysisSource } from '@c2k/contracts';
+import { createHash } from 'node:crypto';
+import { localTool } from './analysis-materials.js';
+import { fetchSource } from './remote-sources.js';
+import { materialExclusion } from './material-policy.js';
+import { sourceLines } from './knowledge-lines.js';
+import type { MainbotToolDefinition } from './mainbot-connection.js';
+/** Git树中的原始blob；不含宿主绝对路径。 */
+interface RepositoryFile {
+  /** 固定提交内相对路径。 */
+  path: string;
+  /** Git对象ID，不能由模型提供。 */
+  blob: string;
+}
+/** 当前轮次懒加载的固定版本，不跨会话缓存本机权限。 */
+interface RepositorySnapshot {
+  /** 独立任务私有Git目录。 */
+  directory: string;
+  /** 完整固定commit。 */
+  commit: string;
+  /** 授权且通过工程安全过滤的文件表。 */
+  files: RepositoryFile[];
+}
+/** 本机只读工具声明，页面大小只是窗口，可继续翻页。 */
+export const mainbotRepositoryTools: MainbotToolDefinition[] = [
+  {
+    name: 'inspect_repository',
+    description:
+      '在设备拉取当前授权仓库的指定分支并分页列出文件。仓库正文不上传平台；返回commit和nextOffset，继续翻页可覆盖完整范围。',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['sourceId'],
+      properties: {
+        sourceId: { type: 'string' },
+        prefix: { type: 'string' },
+        offset: { type: 'integer', minimum: 0 },
+      },
+    },
+  },
+  {
+    name: 'read_repository_file',
+    description:
+      '读取设备授权仓库原文件的指定行窗口；只能读取inspect_repository返回的路径，返回commit及原始行号。',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['sourceId', 'path'],
+      properties: {
+        sourceId: { type: 'string' },
+        path: { type: 'string' },
+        startLine: { type: 'integer', minimum: 1 },
+        lineCount: { type: 'integer', minimum: 1, maximum: 200 },
+      },
+    },
+  },
+  {
+    name: 'search_repository',
+    description: '按字面文本分页搜索设备上的授权仓库，返回路径与行号；nextOffset不为空继续读取。',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['sourceId', 'query'],
+      properties: {
+        sourceId: { type: 'string' },
+        query: { type: 'string', minLength: 1 },
+        prefix: { type: 'string' },
+        offset: { type: 'integer', minimum: 0 },
+      },
+    },
+  },
+];
+/** @param value 模型提供的相对路径或前缀 @param empty 是否允许空前缀 @returns 规范路径，不做猜测或隐式修正 @throws {Error} 越界、控制字符或Git元数据路径拒绝 */
+function repositoryPath(value: unknown, empty = false): string {
+  if (empty && (value === undefined || value === '')) return '';
+  if (
+    typeof value !== 'string' ||
+    !value ||
+    value.length > 4096 ||
+    value.startsWith('/') ||
+    value.includes('\\') ||
+    value.includes(':') ||
+    value.split('/').some((part) => !part || part === '.' || part === '..' || part === '.git') ||
+    /[\r\n\0]/.test(value)
+  )
+    throw new Error('请选择授权仓库内的相对路径');
+  return value;
+}
+/** @param value 可信工具输入的可选窗口偏移 @returns 非负整数，缺省0 @throws {Error} 非整数、负数或安全整数外拒绝 */
+function offsetValue(value: unknown): number {
+  if (value === undefined) return 0;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
+    throw new Error('分页位置不合法');
+  return value;
+}
+/** @param path Git树路径 @param source 领取时固定的系统仓库范围 @returns 路径处于明确授权范围且非工程或敏感文件 */
+function included(path: string, source: AnalysisSource): boolean {
+  try {
+    repositoryPath(path);
+  } catch {
+    return false;
+  }
+  return (
+    !materialExclusion(path) &&
+    (!source.paths.length ||
+      source.paths.some(
+        (prefix) => path === prefix || path.startsWith(prefix.replace(/\/$/, '') + '/'),
+      ))
+  );
+}
+/** 单个Mainbot轮次的只读仓库访问器；Git拉取仅用设备权限，不运行仓库内容。 */
+export class MainbotRepositories {
+  /** 当前轮次已冻结的仓库快照Promise，防止并发拉取相同目录。 */
+  private readonly snapshots = new Map<string, Promise<RepositorySnapshot>>();
+  /** @param sources 领取时固定的来源快照 @param directory 本轮私有任务根 @param signal 当前设备、租约与取消信号 */
+  constructor(
+    private readonly sources: AnalysisSource[],
+    private readonly directory: string,
+    private readonly signal: AbortSignal,
+  ) {}
+  /** @param source 本轮固定仓库 @returns 固定提交和文件清单，不含宿主或凭证 @throws {Error} Git拉取、文件类型或对象读取失败 */
+  private async load(source: AnalysisSource): Promise<RepositorySnapshot> {
+    const directory = await fetchSource(
+      source.sourceId,
+      source.locator,
+      source.branch,
+      this.directory,
+      this.signal,
+    );
+    const commit = (
+      await localTool(
+        'git',
+        ['rev-parse', '--verify', 'refs/heads/' + source.branch],
+        directory,
+        1024,
+        this.signal,
+      )
+    )
+      .toString('utf8')
+      .trim();
+    if (!/^[a-f0-9]{40,64}$/.test(commit)) throw new Error('仓库版本不合法');
+    const tree = await localTool(
+      'git',
+      ['ls-tree', '-r', '-z', '--full-tree', commit],
+      directory,
+      64 * 1024 * 1024,
+      this.signal,
+    );
+    const files: RepositoryFile[] = [];
+    for (const entry of tree.toString('utf8').split('\0')) {
+      const match = /^(100644|100755) blob ([a-f0-9]{40,64})\t([\s\S]+)$/.exec(entry);
+      if (match && included(match[3]!, source)) files.push({ path: match[3]!, blob: match[2]! });
+    }
+    return { directory, commit, files };
+  }
+  /** @param id 平台来源UUID，仅允许本轮来源 @returns 固定快照；同轮次重复访问复用 @throws {Error} 未授权、资料来源或当前取消时拒绝 */
+  private async snapshot(id: unknown): Promise<RepositorySnapshot> {
+    this.signal.throwIfAborted();
+    const source = this.sources.find(
+      (value) => value.sourceId === id && value.kind === 'REPOSITORY',
+    );
+    if (!source) throw new Error('仓库不在当前会话授权范围');
+    let snapshot = this.snapshots.get(source.sourceId);
+    if (!snapshot) {
+      snapshot = this.load(source);
+      this.snapshots.set(source.sourceId, snapshot);
+    }
+    return snapshot;
+  }
+  /** @param snapshot 固定提交 @param file 已从白名单选择的blob @returns 原文行数组，二进制拒绝 @throws {Error} 工具读取失败或非文本文件 */
+  private async lines(snapshot: RepositorySnapshot, file: RepositoryFile): Promise<string[]> {
+    const bytes = await localTool(
+      'git',
+      ['cat-file', 'blob', file.blob],
+      snapshot.directory,
+      16 * 1024 * 1024,
+      this.signal,
+    );
+    if (bytes.includes(0)) throw new Error('该文件不是文本文件');
+    return sourceLines(bytes.toString('utf8'));
+  }
+  /** @param name 固定本机工具名 @param args 经过MCP校验但仍需业务校验的参数 @returns 相对路径、版本与原文窗口；仅进入所选模型，不直接上传平台 @throws {Error} 授权、路径或输入不合法 */
+  async call(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const snapshot = await this.snapshot(args.sourceId);
+    if (name === 'read_repository_file') {
+      const path = repositoryPath(args.path);
+      const file = snapshot.files.find((value) => value.path === path);
+      if (!file) throw new Error('文件不存在或不在授权范围');
+      const start = args.startLine === undefined ? 1 : args.startLine;
+      const count = args.lineCount === undefined ? 100 : args.lineCount;
+      if (
+        typeof start !== 'number' ||
+        !Number.isSafeInteger(start) ||
+        start < 1 ||
+        typeof count !== 'number' ||
+        !Number.isSafeInteger(count) ||
+        count < 1 ||
+        count > 200
+      )
+        throw new Error('请提供有效的行窗口');
+      const lines = await this.lines(snapshot, file);
+      return {
+        sourceId: args.sourceId,
+        path,
+        commit: snapshot.commit,
+        lines: lines
+          .slice(start - 1, start - 1 + count)
+          .map((content, index) => ({ line: start + index, content })),
+        nextLine: start - 1 + count < lines.length ? start + count : null,
+      };
+    }
+    const prefix = repositoryPath(args.prefix, true),
+      offset = offsetValue(args.offset);
+    const selected = snapshot.files.filter(
+      (file) =>
+        !prefix ||
+        file.path === prefix ||
+        file.path.startsWith(prefix.endsWith('/') ? prefix : prefix + '/'),
+    );
+    if (name === 'inspect_repository')
+      return {
+        sourceId: args.sourceId,
+        commit: snapshot.commit,
+        files: selected.slice(offset, offset + 100).map((file) => file.path),
+        total: selected.length,
+        nextOffset: offset + 100 < selected.length ? offset + 100 : null,
+      };
+    if (
+      name !== 'search_repository' ||
+      typeof args.query !== 'string' ||
+      !args.query ||
+      args.query.length > 1000
+    )
+      throw new Error('请提供文本搜索词');
+    const hits: Record<string, unknown>[] = [];
+    let seen = 0,
+      more = false;
+    for (const file of selected) {
+      this.signal.throwIfAborted();
+      let lines: string[];
+      try {
+        lines = await this.lines(snapshot, file);
+      } catch {
+        this.signal.throwIfAborted();
+        continue;
+      }
+      for (let index = 0; index < lines.length; index++) {
+        const content = lines[index]!;
+        if (!content.includes(args.query)) continue;
+        if (seen++ < offset) continue;
+        if (hits.length === 100) {
+          more = true;
+          break;
+        }
+        hits.push({
+          path: file.path,
+          line: index + 1,
+          content,
+          evidenceId: createHash('sha256')
+            .update(snapshot.commit + ':' + file.path + ':' + index)
+            .digest('hex'),
+        });
+      }
+      if (more) break;
+    }
+    return {
+      sourceId: args.sourceId,
+      commit: snapshot.commit,
+      matches: hits,
+      nextOffset: more ? offset + hits.length : null,
+    };
+  }
+}

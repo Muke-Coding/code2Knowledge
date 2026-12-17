@@ -1,0 +1,376 @@
+/** Mainbot 交互验收；合成 API 验证显式发送、不可变确认、刷新、权限撤销与响应式布局，不冒充真实模型验收。 */
+import { expect, test, type Page } from '@playwright/test';
+import type { MainbotSession, MainbotAction } from '@c2k/contracts';
+
+/** 合成场景的计数和状态控制，供断言无隐式写入及重复操作。 */
+interface PostedIntent {
+  /** 浏览器生成的幂等键。 */
+  id: string;
+  /** 用户意图；创建会话时可缺省。 */
+  content?: string;
+}
+
+/** 合成场景计数器。 */
+interface Fixture {
+  /** 创建会话数。 */
+  creates: number;
+  /** 用户消息数。 */
+  sends: number;
+  /** 已确认业务操作数。 */
+  confirms: number;
+  /** 当前可恢复的会话。 */
+  value: MainbotSession;
+  /** 撤权后所有会话读取拒绝。 */
+  revoked: boolean;
+}
+
+/** @returns 固定不可变创建草稿方案，不使用真实企业资源 */
+function proposal(): MainbotAction {
+  return {
+    id: 'action-1',
+    toolName: 'create_workorders',
+    title: '创建工单草稿',
+    status: 'PENDING',
+    createdAt: '2026-12-17T02:00:00Z',
+    result: {},
+    error: '',
+    arguments: {
+      workorders: [
+        {
+          name: '商品中心逆向',
+          scope: '商品建档、类目与上下架流程',
+          product: 'retail',
+          domain: 'product',
+          sources: [
+            {
+              sourceId: 'repository-1',
+              alias: 'product',
+              revision: 1,
+              branch: 'main',
+              paths: ['src/'],
+            },
+          ],
+          documentsChoice: 'NONE',
+        },
+      ],
+    },
+  };
+}
+
+/** @param page 独立浏览器页面 @param ready 是否直接展示待确认会话 @returns 内存场景控制器；全部业务写入仅更新合成对象 */
+async function fixture(page: Page, ready = false): Promise<Fixture> {
+  const state: Fixture = {
+    creates: 0,
+    sends: 0,
+    confirms: 0,
+    revoked: false,
+    value: {
+      id: '11111111-1111-4111-8111-111111111111',
+      title: '供应链系统知识建设',
+      systemId: 'system-1',
+      deviceId: 'device-1',
+      agentId: 'codex',
+      state: 'IDLE',
+      error: '',
+      updatedAt: '2026-12-17T02:00:00Z',
+      messages: ready
+        ? [
+            {
+              id: 'message-1',
+              role: 'user',
+              kind: 'message',
+              content: '按业务域分析供应链系统',
+              createdAt: '2026-12-17T02:00:00Z',
+              state: 'done',
+              toolName: '',
+              toolCallId: '',
+            },
+            {
+              id: 'message-2',
+              role: 'assistant',
+              kind: 'message',
+              content: '建议先分析 **商品中心**，检查商品建档和上下架流程。',
+              createdAt: '2026-12-17T02:00:01Z',
+              state: 'done',
+              toolName: '',
+              toolCallId: '',
+            },
+          ]
+        : [],
+      actions: ready ? [proposal()] : [],
+    },
+  };
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request(),
+      path = new URL(request.url()).pathname;
+    if (path === '/api/v1/auth/session')
+      return route.fulfill({
+        json: {
+          id: 'member',
+          username: 'operator',
+          displayName: '操作员',
+          tenantName: '合成企业',
+          role: 'MEMBER',
+          permissions: [
+            'mainbot.use',
+            'analysis.create',
+            'analysis.read',
+            'source.analyze',
+            'device.read',
+          ],
+          navigation: [
+            {
+              path: '/home',
+              title: '首页',
+              group: 'runtime',
+              groupTitle: '工作台',
+              groupOrder: 0,
+              permission: 'mainbot.use',
+              visible: true,
+            },
+            {
+              path: '/workorders',
+              title: '逆向工单',
+              group: 'runtime',
+              groupTitle: '工作台',
+              groupOrder: 0,
+              permission: 'analysis.read',
+              visible: true,
+            },
+          ],
+        },
+      });
+    if (path === '/api/v1/auth/csrf')
+      return route.fulfill({ json: { headerName: 'X-CSRF-TOKEN', token: 'synthetic-only' } });
+    if (path === '/api/v1/mainbot/systems')
+      return route.fulfill({ json: [{ id: 'system-1', name: '供应链系统', description: '' }] });
+    if (path === '/api/v1/devices')
+      return route.fulfill({
+        json: [
+          {
+            id: 'device-1',
+            name: '研发设备',
+            os: 'darwin',
+            arch: 'arm64',
+            version: '1',
+            status: 'ONLINE',
+            lastSeen: '2026-12-17T02:00:00Z',
+          },
+        ],
+      });
+    if (path === '/api/v1/devices/device-1/runtimes')
+      return route.fulfill({
+        json: {
+          scannedAt: '2026-12-17T02:00:00Z',
+          agents: JSON.stringify([{ id: 'codex', state: 'FOUND', version: '1.0' }]),
+        },
+      });
+    if (path.startsWith('/api/v1/mainbot/') && state.revoked)
+      return route.fulfill({
+        status: 404,
+        json: { code: 'NOT_FOUND', message: '会话不存在或无权限' },
+      });
+    if (path === '/api/v1/mainbot/sessions' && request.method() === 'GET')
+      return route.fulfill({ json: [state.value] });
+    if (path === '/api/v1/mainbot/sessions' && request.method() === 'POST') {
+      const value = request.postDataJSON() as PostedIntent;
+      state.creates++;
+      state.value.id = value.id;
+      return route.fulfill({ json: state.value });
+    }
+    if (path.endsWith('/messages')) {
+      const message = request.postDataJSON() as PostedIntent;
+      state.sends++;
+      state.value.messages.push({
+        id: message.id,
+        role: 'user',
+        kind: 'message',
+        content: message.content ?? '',
+        createdAt: '2026-12-17T02:00:00Z',
+        state: 'done',
+        toolName: '',
+        toolCallId: '',
+      });
+      state.value.messages.push({
+        id: `reply-${state.sends}`,
+        role: 'assistant',
+        kind: 'message',
+        content: '建议先分析 **商品中心**，检查商品建档和上下架流程。',
+        createdAt: '2026-12-17T02:00:01Z',
+        state: 'done',
+        toolName: '',
+        toolCallId: '',
+      });
+      state.value.actions = [proposal()];
+      return route.fulfill({ json: state.value });
+    }
+    if (path.endsWith('/confirm')) {
+      state.confirms++;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      state.value.actions[0]!.status = 'SUCCEEDED';
+      state.value.actions[0]!.result = {
+        items: [{ id: 'order-1', definition: { name: '商品中心逆向' }, state: 'DRAFT' }],
+      };
+      return route.fulfill({ json: state.value });
+    }
+    if (path.endsWith('/reject')) {
+      state.value.actions[0]!.status = 'REJECTED';
+      return route.fulfill({ json: state.value });
+    }
+    if (path.startsWith('/api/v1/mainbot/sessions/')) return route.fulfill({ json: state.value });
+    return route.fulfill({ status: 403, json: { code: 'FORBIDDEN', message: '合成场景未授权' } });
+  });
+  return state;
+}
+
+for (const width of [380, 900, 1440]) {
+  test(`首页显式发送、确认与刷新 ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 380 ? 740 : 960 });
+    const state = await fixture(page);
+    await page.goto('/home');
+    await expect(page.getByRole('heading', { name: '今天需要处理什么？' })).toBeVisible();
+    await page.getByRole('button', { name: /分析系统$/ }).click();
+    expect(state.creates).toBe(0);
+    expect(state.sends).toBe(0);
+    await page.getByRole('combobox', { name: '执行 CLI', exact: true }).click();
+    await page.getByRole('combobox', { name: '执行 CLI', exact: true }).press('ArrowDown');
+    await page.getByRole('combobox', { name: '执行 CLI', exact: true }).press('Enter');
+    await page.screenshot({ path: `.local/mainbot-home-${width}.png`, fullPage: true });
+    await page.getByRole('button', { name: '发送消息', exact: true }).click();
+    await expect(page.getByRole('region', { name: '业务面板', exact: true })).toBeVisible();
+    expect(state.creates).toBe(1);
+    expect(state.sends).toBe(1);
+    expect(state.confirms).toBe(0);
+    await expect(page.getByRole('button', { name: '确认创建工单草稿', exact: true })).toBeVisible();
+    await page.screenshot({ path: `.local/mainbot-proposal-${width}.png`, fullPage: true });
+    await page.reload();
+    const panel = page.getByRole('region', { name: '业务面板', exact: true });
+    await expect(panel).toBeVisible();
+    await panel.getByRole('button', { name: '确认创建工单草稿', exact: true }).click();
+    const dialog = page
+      .getByRole('dialog')
+      .filter({ has: page.getByText('确认创建工单草稿', { exact: true }) })
+      .last();
+    await expect(dialog.getByText('商品中心逆向', { exact: true })).toBeVisible();
+    expect(state.confirms).toBe(0);
+    await dialog.getByRole('button', { name: '确认创建工单草稿', exact: true }).click();
+    await expect(panel.getByText('执行结果', { exact: true })).toBeVisible();
+    expect(state.confirms).toBe(1);
+    await expect(panel.getByRole('link', { name: '查看商品中心逆向' })).toBeVisible();
+    await page.screenshot({ path: `.local/mainbot-result-${width}.png`, fullPage: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  });
+}
+
+test('权限撤销销毁对话和确认单，不保留已加载内容', async ({ page }) => {
+  const state = await fixture(page, true);
+  await page.goto(`/home?session=${state.value.id}`);
+  await expect(page.getByRole('region', { name: '业务面板', exact: true })).toBeVisible();
+  state.revoked = true;
+  await expect(page.getByRole('alert')).toContainText('会话不存在或无权限');
+  await expect(page.getByRole('region', { name: '业务面板', exact: true })).toHaveCount(0);
+  await expect(page.getByText('建议先分析', { exact: false })).toHaveCount(0);
+  expect(state.confirms).toBe(0);
+});
+
+test('历史会话恢复且关闭业务面板不会被轮询反复打开', async ({ page }) => {
+  const state = await fixture(page, true);
+  await page.goto('/home');
+  await page.getByRole('button', { name: '历史会话', exact: true }).click();
+  await page.getByRole('button', { name: '打开', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`session=${state.value.id}`));
+  await expect(page.getByRole('region', { name: '业务面板', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '关闭业务面板', exact: true }).click();
+  await expect(page.getByRole('region', { name: '业务面板', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '打开业务面板', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '打开业务面板', exact: true }).click();
+  await expect(page.getByRole('region', { name: '业务面板', exact: true })).toBeVisible();
+});
+
+test('模型 Markdown 不执行 HTML、脚本链接或远程图片，暗色布局可读', async ({ page }) => {
+  const state = await fixture(page, true);
+  state.value.actions = [];
+  state.value.messages[1]!.content =
+    '# 商品规则\n<img src="https://invalid.example/track" onerror="alert(1)">\n[危险](javascript:alert(1))\n![外部图](https://invalid.example/track.png)\n\n**引用**：规则 R-001';
+  await page.addInitScript(() => localStorage.setItem('c2k-appearance', 'dark'));
+  const external: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('invalid.example')) external.push(request.url());
+  });
+  await page.goto(`/home?session=${state.value.id}`);
+  await expect(page.getByText('规则 R-001', { exact: false })).toBeVisible();
+  await expect(page.locator('.mainbot-markdown a[href^="javascript:"]')).toHaveCount(0);
+  await expect(page.locator('.mainbot-markdown img')).toHaveCount(0);
+  expect(external).toEqual([]);
+  await page.screenshot({ path: '.local/mainbot-dark.png', fullPage: true });
+});
+
+/** 同一轮工具开始和结束事件共享调用标识；即使模型轮次结束也不能把失败或未完成工具改成成功。 */
+test('工具调用按轮次合并，失败保持失败且未完成保持执行中', async ({ page }) => {
+  const state = await fixture(page, true);
+  state.value.actions = [];
+  state.value.messages.push(
+    {
+      id: 'tool-start',
+      role: 'tool',
+      kind: 'tool',
+      toolName: 'inspect_repository',
+      toolCallId: 'call-1',
+      content: '',
+      state: 'running',
+      createdAt: '2026-12-17T02:00:02Z',
+    },
+    {
+      id: 'tool-error',
+      role: 'tool',
+      kind: 'tool',
+      toolName: 'inspect_repository',
+      toolCallId: 'call-1',
+      content: '',
+      state: 'error',
+      createdAt: '2026-12-17T02:00:03Z',
+    },
+    {
+      id: 'tool-wait',
+      role: 'tool',
+      kind: 'tool',
+      toolName: 'search_repository',
+      toolCallId: 'call-2',
+      content: '',
+      state: 'running',
+      createdAt: '2026-12-17T02:00:04Z',
+    },
+  );
+  await page.goto(`/home?session=${state.value.id}`);
+  const tools = page.locator('.mainbot-tool-button');
+  await expect(tools).toHaveCount(2);
+  await expect(tools.filter({ hasText: '检查仓库' })).toContainText('失败');
+  await expect(tools.filter({ hasText: '搜索仓库' })).toContainText('执行中');
+  state.value.messages.push(
+    {
+      id: 'next-turn',
+      role: 'user',
+      kind: 'message',
+      toolName: '',
+      toolCallId: '',
+      content: '再试一次',
+      state: 'done',
+      createdAt: '2026-12-17T02:00:05Z',
+    },
+    {
+      id: 'tool-next',
+      role: 'tool',
+      kind: 'tool',
+      toolName: 'inspect_repository',
+      toolCallId: 'call-1',
+      content: '',
+      state: 'done',
+      createdAt: '2026-12-17T02:00:06Z',
+    },
+  );
+  await expect(tools).toHaveCount(3);
+  await expect(tools.filter({ hasText: '检查仓库' }).first()).toContainText('失败');
+  await expect(tools.filter({ hasText: '检查仓库' }).last()).toContainText('已完成');
+});

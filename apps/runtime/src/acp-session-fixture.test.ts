@@ -79,8 +79,13 @@ const app = agent()
           kind: 'execute',
           status: 'in_progress',
           rawInput: {
-            server: scenario === 'mcp-other' ? 'other' : 'c2k_knowledge',
-            tool: 'write_asset',
+            server:
+              scenario === 'mcp-other'
+                ? 'other'
+                : scenario === 'mcp-mainbot'
+                  ? 'c2k_mainbot'
+                  : 'c2k_knowledge',
+            tool: scenario === 'mcp-mainbot' ? 'list_systems' : 'write_asset',
           },
           _meta: { is_mcp_tool_call: true },
         },

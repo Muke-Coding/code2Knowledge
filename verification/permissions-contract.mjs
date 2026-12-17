@@ -92,6 +92,7 @@ const migrationCodes = new Set(
       'candidate.delete',
       'knowledge.delete',
       'embedding.configure',
+      'mainbot.use',
     ),
 );
 for (const code of codes)
@@ -315,3 +316,17 @@ for (const code of ['knowledge.publish', 'knowledge.delete']) {
     'V56系统知识权限说明与源契约不一致',
   );
 }
+
+// Mainbot入口独立授权；新动作通过追加迁移发布，不借助手入口赋予业务写权限。
+const mainbotPermission = catalog.permissions.find((item) => item.code === 'mainbot.use');
+const mainbotMigration = readFileSync(
+  new URL('backend/src/main/resources/db/migration/V57__mainbot.sql', root),
+  'utf8',
+);
+assert(
+  mainbotMigration.includes(
+    `(${literal(mainbotPermission.code)},${literal(mainbotPermission.name)},${literal(mainbotPermission.description)});`,
+  ),
+  'V57助手动作与源契约不一致',
+);
+assert.deepEqual(catalog.dependencies['mainbot.use'], [], '助手入口不得隐式授予其他业务动作');

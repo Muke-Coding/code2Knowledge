@@ -2756,6 +2756,260 @@
           "minimum": 1
         }
       }
+    },
+    "MainbotMessage": {
+      "description": "本人Mainbot会话消息；正文为不可信内容，不授权执行。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "role", "kind", "content", "createdAt", "toolName", "toolCallId", "state"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "消息幂等UUID。"
+        },
+        "role": {
+          "type": "string",
+          "description": "消息来源。",
+          "enum": ["user", "assistant", "tool"]
+        },
+        "kind": {
+          "type": "string",
+          "description": "可读消息类别。",
+          "enum": ["message", "thinking", "tool", "error"]
+        },
+        "content": {
+          "type": "string",
+          "description": "消息正文；只按文本或安全Markdown展示。"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "服务端接收时间。"
+        },
+        "toolName": {
+          "type": "string",
+          "description": "固定工具名，无工具为空。"
+        },
+        "state": {
+          "type": "string",
+          "description": "消息观察状态，不等于业务执行结果。",
+          "enum": ["running", "done", "error"]
+        },
+        "toolCallId": {
+          "type": "string",
+          "description": "同一次工具调用的稳定关联标识；非工具消息为空串，不作为授权。"
+        }
+      }
+    },
+    "MainbotAction": {
+      "description": "绑定不可变参数的人工确认操作；不授予额外业务权限。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "toolName",
+        "title",
+        "arguments",
+        "status",
+        "result",
+        "error",
+        "createdAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "待确认操作UUID。"
+        },
+        "toolName": {
+          "type": "string",
+          "description": "服务端注册写工具名。"
+        },
+        "title": {
+          "type": "string",
+          "description": "具体业务动作名称。"
+        },
+        "arguments": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "已校验并持久化的精确参数，不包含账号密钥。"
+        },
+        "status": {
+          "type": "string",
+          "description": "确认执行状态。",
+          "enum": ["PENDING", "SUCCEEDED", "REJECTED", "FAILED"]
+        },
+        "result": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "当前用户有权读取的实际业务结果。"
+        },
+        "error": {
+          "type": "string",
+          "description": "失败原因，无错误为空。"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "操作创建时间。"
+        }
+      }
+    },
+    "MainbotSession": {
+      "description": "平台持久化的本人Mainbot会话，模型在所选设备执行。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "systemId",
+        "deviceId",
+        "agentId",
+        "state",
+        "error",
+        "updatedAt",
+        "messages",
+        "actions"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "本人会话UUID。"
+        },
+        "title": {
+          "type": "string",
+          "description": "会话名称。"
+        },
+        "systemId": {
+          "type": "string",
+          "description": "固定所属系统UUID。"
+        },
+        "deviceId": {
+          "type": "string",
+          "description": "所选本人设备UUID。"
+        },
+        "agentId": {
+          "type": "string",
+          "description": "所选ACP CLI。"
+        },
+        "state": {
+          "type": "string",
+          "description": "当前轮次的实际状态。",
+          "enum": ["IDLE", "QUEUED", "RUNNING", "FAILED", "CANCELLED"]
+        },
+        "error": {
+          "type": "string",
+          "description": "受控错误原因，无错误为空。"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "最近更新时间。"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MainbotMessage"
+          },
+          "description": "当前可读会话消息，列表接口为空。"
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MainbotAction"
+          },
+          "description": "当前可读确认操作，列表接口为空。"
+        }
+      }
+    },
+    "MainbotLease": {
+      "description": "设备独占的Mainbot轮次租约；令牌不得交给模型进程。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "available",
+        "sessionId",
+        "turnId",
+        "claimToken",
+        "systemId",
+        "deviceId",
+        "agentId",
+        "messages",
+        "sources"
+      ],
+      "properties": {
+        "available": {
+          "type": "boolean",
+          "description": "是否成功领取轮次。"
+        },
+        "sessionId": {
+          "type": "string",
+          "description": "会话UUID，无任务为空。"
+        },
+        "turnId": {
+          "type": "string",
+          "description": "轮次UUID，无任务为空。"
+        },
+        "claimToken": {
+          "type": "string",
+          "description": "仅供设备父协调器请求的租约凭证。"
+        },
+        "systemId": {
+          "type": "string",
+          "description": "已授权系统UUID。"
+        },
+        "deviceId": {
+          "type": "string",
+          "description": "当前设备UUID。"
+        },
+        "agentId": {
+          "type": "string",
+          "description": "固定Claude或Codex。"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MainbotMessage"
+          },
+          "description": "当前轮次上下文。"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AnalysisSource"
+          },
+          "description": "已授权且版本固定的仓库材料。"
+        }
+      }
+    },
+    "MainbotAck": {
+      "description": "Mainbot设备租约确认，不代表业务写入成功。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["valid"],
+      "properties": {
+        "valid": {
+          "type": "boolean",
+          "description": "当前租约仍可使用。"
+        }
+      }
+    },
+    "MainbotToolResult": {
+      "description": "经过业务权限校验的Mainbot工具响应。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "data", "error"],
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "description": "调用是否成功。"
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "固定工具对应的业务返回，写工具仅返回待确认单。"
+        },
+        "error": {
+          "type": "string",
+          "description": "受控错误，无错误为空。"
+        }
+      }
     }
   }
 }

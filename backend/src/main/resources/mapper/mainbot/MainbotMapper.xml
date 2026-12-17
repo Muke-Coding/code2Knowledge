@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.code2knowledge.mainbot.mapper.MainbotMapper">
+    <!-- 统一UTC时间序列化，不从JDBC时区推断浏览器时区。 -->
+    <sql id="sessionFields">
+        id,tenant_id,owner_id,owner_version,system_id,device_id,agent_id,title,state,error,
+        to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS updated_at
+    </sql>
+
+    <!-- 本人列表，不附会话正文。 -->
+    <select id="list" resultType="com.code2knowledge.mainbot.domain.entity.MainbotSessionDO">
+        SELECT <include refid="sessionFields"/> FROM c2k_mainbot_session
+        WHERE tenant_id=#{tenant} AND owner_id=#{owner} ORDER BY updated_at DESC,id
+    </select>
+
+    <!-- 企业和所有者共同过滤；企业写锁在服务取得。 -->
+    <select id="find" resultType="com.code2knowledge.mainbot.domain.entity.MainbotSessionDO">
+        SELECT <include refid="sessionFields"/> FROM c2k_mainbot_session
+        WHERE tenant_id=#{tenant} AND owner_id=#{owner} AND id=#{id}
+    </select>
+
+    <!-- 只插入已验证的固定业务归属与来源快照。 -->
+    <insert id="insert">
+        INSERT INTO c2k_mainbot_session(id,tenant_id,owner_id,owner_version,system_id,device_id,agent_id,title,sources)
+        VALUES(#{row.id},#{row.tenantId},#{row.ownerId},#{row.ownerVersion},#{row.systemId},#{row.deviceId},#{row.agentId},#{row.title},CAST(#{sources} AS jsonb))
+    </insert>
+
+    <!-- 本人会话验证后读取来源；不存本机路径或Git凭证。 -->
+    <select id="sources" resultType="string">
+        SELECT sources::text FROM c2k_mainbot_session WHERE id=#{session}
+    </select>
+
+    <!-- 消息严格按插入序号，时间相同时也不乱序。 -->
+    <select id="messages" resultType="com.code2knowledge.mainbot.domain.vo.MainbotMessageVO">
+        SELECT id,role,kind,content,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at,tool_name,tool_call_id,state
+        FROM c2k_mainbot_message WHERE session_id=#{session} ORDER BY seq
+    </select>
+
+    <!-- 全局消息UUID只用于同内容幂等比对，禁止据此获取会话详情。 -->
+    <select id="message" resultType="com.code2knowledge.mainbot.domain.vo.MainbotMessageVO">
+        SELECT id,role,kind,content,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at,tool_name,tool_call_id,state
+        FROM c2k_mainbot_message WHERE id=#{id}
+    </select>
+
+    <!-- 一条消息只追加一次，不使用冲突覆盖正文。 -->
+    <insert id="messageInsert">
+        INSERT INTO c2k_mainbot_message(id,session_id,turn_id,role,kind,content,tool_name,tool_call_id,state)
+        VALUES(#{row.id},#{session},#{turn},#{row.role},#{row.kind},#{row.content},#{row.toolName},#{row.toolCallId},#{row.state})
+    </insert>
+
+    <!-- 状态由受控轮次转换，不由模型直接设置。 -->
+    <update id="state">
+        UPDATE c2k_mainbot_session SET state=#{state},error=#{error},updated_at=clock_timestamp() WHERE id=#{session}
+    </update>
+
+    <!-- 轮次UUID与用户消息UUID相同，数据库保证单一活动轮次。 -->
+    <insert id="turnInsert">
+        INSERT INTO c2k_mainbot_turn(id,session_id,tenant_id,owner_id,device_id)
+        VALUES(#{row.id},#{row.sessionId},#{row.tenantId},#{row.ownerId},#{row.deviceId})
+    </insert>
+
+    <!-- 租约期限只依赖数据库时钟。 -->
+    <select id="turn" resultType="com.code2knowledge.mainbot.domain.entity.MainbotTurnDO">
+        SELECT *,COALESCE(lease_until &lt;= clock_timestamp(),false) AS expired FROM c2k_mainbot_turn WHERE id=#{id}
+    </select>
+
+    <!-- 同设备队列先进先出；当前凭证已锁定企业。 -->
+    <select id="pending" resultType="com.code2knowledge.mainbot.domain.entity.MainbotTurnDO">
+        SELECT *,false AS expired FROM c2k_mainbot_turn
+        WHERE tenant_id=#{tenant} AND device_id=#{device} AND state='QUEUED' ORDER BY created_at,id LIMIT 1
+    </select>
+
+    <!-- 只从排队进入运行，不重领已运行轮次。 -->
+    <update id="claim">
+        UPDATE c2k_mainbot_turn SET state='RUNNING',claim_hash=#{hash},lease_until=clock_timestamp()+interval '60 seconds'
+        WHERE id=#{id} AND state='QUEUED'
+    </update>
+
+    <!-- 有效租约可无限续期，不设置总执行时限。 -->
+    <update id="renew">
+        UPDATE c2k_mainbot_turn SET lease_until=clock_timestamp()+interval '60 seconds'
+        WHERE id=#{id} AND state='RUNNING' AND lease_until>clock_timestamp()
+    </update>
+
+    <!-- 终态不可变，取消与完成以企业锁建立先后顺序。 -->
+    <update id="finish">
+        UPDATE c2k_mainbot_turn SET state=#{state} WHERE id=#{id} AND state IN ('QUEUED','RUNNING')
+    </update>
+
+    <!-- 不自动恢复模型；过期状态由访问惰性结算。 -->
+    <update id="expire">
+        WITH expired AS (
+            UPDATE c2k_mainbot_turn SET state='FAILED'
+            WHERE tenant_id=#{tenant} AND owner_id=#{owner} AND state='RUNNING' AND lease_until&lt;=clock_timestamp()
+            RETURNING session_id
+        ) UPDATE c2k_mainbot_session SET state='FAILED',error='设备连接中断，请检查设备后重新发送消息',updated_at=clock_timestamp()
+        WHERE id IN (SELECT session_id FROM expired)
+    </update>
+
+    <!-- 供取消定位唯一活动轮次。 -->
+    <select id="activeTurn" resultType="com.code2knowledge.mainbot.domain.entity.MainbotTurnDO">
+        SELECT *,COALESCE(lease_until &lt;= clock_timestamp(),false) AS expired FROM c2k_mainbot_turn
+        WHERE session_id=#{session} AND state IN ('QUEUED','RUNNING')
+    </select>
+
+    <!-- 确认参数不可变，历史结果保留。 -->
+    <select id="actions" resultType="com.code2knowledge.mainbot.domain.entity.MainbotActionDO">
+        SELECT id,session_id,tool_name,arguments::text AS arguments_json,status,result::text AS result_json,error,
+        to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at
+        FROM c2k_mainbot_action WHERE session_id=#{session} ORDER BY created_at,id
+    </select>
+
+    <!-- 确认单必须属于当前已授权本人会话。 -->
+    <select id="action" resultType="com.code2knowledge.mainbot.domain.entity.MainbotActionDO">
+        SELECT id,session_id,tool_name,arguments::text AS arguments_json,status,result::text AS result_json,error,
+        to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at
+        FROM c2k_mainbot_action WHERE session_id=#{session} AND id=#{id}
+    </select>
+
+    <!-- 工具只提出操作，绝不直接执行业务写入。 -->
+    <insert id="actionInsert">
+        INSERT INTO c2k_mainbot_action(id,session_id,tool_name,arguments)
+        VALUES(#{row.id},#{row.sessionId},#{row.toolName},CAST(#{row.argumentsJson} AS jsonb))
+    </insert>
+
+    <!-- 业务提交与结果更新共享事务，重放只返回既有结果。 -->
+    <update id="actionFinish">
+        UPDATE c2k_mainbot_action SET status=#{status},result=CAST(#{result} AS jsonb) WHERE id=#{id} AND status='PENDING'
+    </update>
+
+    <!-- 设备工具请求幂等记录，不可通过变更参数复用ID。 -->
+    <select id="receipt" resultType="map">
+        SELECT turn_id AS "turnId",name,arguments::text AS args,result::text AS result FROM c2k_mainbot_tool_receipt WHERE id=#{id}
+    </select>
+
+    <!-- 工具结果只存当前授权的业务投影，不存设备凭证。 -->
+    <insert id="receiptInsert">
+        INSERT INTO c2k_mainbot_tool_receipt(id,turn_id,name,arguments,result)
+        VALUES(#{id},#{turn},#{name},CAST(#{args} AS jsonb),CAST(#{result} AS jsonb))
+    </insert>
+
+    <!-- 工具使用当前成果归属限制跨系统访问。 -->
+    <select id="candidateSystem" resultType="string">
+        SELECT COALESCE(c.target_system_id,(
+            SELECT NULLIF(w.definition-&gt;&gt;'systemId','') FROM c2k_workorder w
+            JOIN c2k_workorder_execution e ON e.workorder_id=w.id
+            WHERE w.tenant_id=c.tenant_id AND e.task_id=c.task_id LIMIT 1
+        )) FROM c2k_candidate c WHERE c.tenant_id=#{tenant} AND c.id=#{candidate} AND c.deleted_at IS NULL
+    </select>
+
+    <!-- 已保存业务输出只在当前所有权限仍成立时展示，不把历史权限当授权。 -->
+    <select id="footprints" resultType="map">
+        SELECT r.name,r.arguments::text AS args FROM c2k_mainbot_tool_receipt r
+        JOIN c2k_mainbot_turn t ON t.id=r.turn_id WHERE t.session_id=#{session}
+          AND (r.result-&gt;&gt;'ok')::boolean=true
+        ORDER BY r.created_at,r.id
+    </select>
+
+    <!-- 事件重放必须匹配原轮次，不能跨轮次借用UUID。 -->
+    <select id="eventOwned" resultType="int">
+        SELECT count(*) FROM c2k_mainbot_message WHERE id=#{id} AND turn_id=#{turn}
+    </select>
+
+    <!-- 助手独立单并发，使正式任务执行时仍能查询与提议取消。 -->
+    <select id="active" resultType="int">
+        SELECT count(*) FROM c2k_mainbot_turn
+        WHERE tenant_id=#{tenant} AND device_id=#{device} AND state='RUNNING' AND lease_until>clock_timestamp()
+    </select>
+</mapper>

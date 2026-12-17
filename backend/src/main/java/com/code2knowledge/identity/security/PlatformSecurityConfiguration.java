@@ -37,6 +37,7 @@ public class PlatformSecurityConfiguration {
                                                 "/api/v1/auth/csrf")
                                         .permitAll()
                                         .requestMatchers(
+                                                "/api/v1/mainbot/**",
                                                 "/api/v1/embedding-settings",
                                                 "/api/v1/embedding-settings/test",
                                                 "/api/v1/embedding-settings/models",

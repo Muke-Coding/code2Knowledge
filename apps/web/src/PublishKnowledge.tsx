@@ -238,7 +238,8 @@ export default function PublishKnowledge(props: Props) {
         cancelText="取消"
         closable={!busy}
         okButtonProps={{
-          disabled: !collectionId || loading || !packagesReady,
+          'aria-label': '构建并发布',
+          disabled: !collectionId || loading || !packagesReady || busy,
         }}
         onOk={() => void publish()}
         onCancel={() => {

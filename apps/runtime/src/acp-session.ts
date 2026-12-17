@@ -112,6 +112,8 @@ async function runAcpConnection(command: AcpCommand): Promise<string> {
   let shuttingDown = false;
   let invocation = randomUUID();
   const workspace = currentAgentTask()?.workspace;
+  const mainbot = currentAgentTask()?.mainbot;
+  const hasTools = Boolean(workspace || mainbot);
   const emit =
     command.onEvent ??
     ((event: AgentSessionEvent) => {
@@ -200,7 +202,7 @@ async function runAcpConnection(command: AcpCommand): Promise<string> {
     .onRequest('session/request_permission', ({ params }) => {
       // 供应商权限请求必须关联当前会话、此前观察到的自有MCP工具调用；绝不授权宿主能力。
       if (
-        workspace &&
+        hasTools &&
         sessionId &&
         params.sessionId === sessionId &&
         params._meta?.is_mcp_tool_approval === true &&
@@ -240,7 +242,7 @@ async function runAcpConnection(command: AcpCommand): Promise<string> {
               text: 'Agent 返回本机诊断提示，详情保留在设备',
               state: 'done',
             });
-          } else if (workspace) {
+          } else if (hasTools) {
             emit({
               type: 'c2k.agent',
               id: invocation + ':message',
@@ -257,7 +259,7 @@ async function runAcpConnection(command: AcpCommand): Promise<string> {
         update.sessionUpdate === 'tool_call' ||
         update.sessionUpdate === 'tool_call_update'
       ) {
-        if (!workspace) {
+        if (!hasTools) {
           fail();
           return;
         }
@@ -269,16 +271,18 @@ async function runAcpConnection(command: AcpCommand): Promise<string> {
         ) {
           const raw = update.rawInput as Record<string, unknown>;
           if (
-            raw.server === 'c2k_knowledge' &&
-            [
-              'list_files',
-              'read_file',
-              'search_files',
-              'write_asset',
-              'write_object',
-              'read_asset',
-              'check_assets',
-            ].includes(String(raw.tool))
+            (mainbot && raw.server === 'c2k_mainbot' && mainbot.tools.includes(String(raw.tool))) ||
+            (workspace &&
+              raw.server === 'c2k_knowledge' &&
+              [
+                'list_files',
+                'read_file',
+                'search_files',
+                'write_asset',
+                'write_object',
+                'read_asset',
+                'check_assets',
+              ].includes(String(raw.tool)))
           )
             authorizedToolCalls.add(update.toolCallId);
         }
@@ -365,19 +369,31 @@ async function runAcpConnection(command: AcpCommand): Promise<string> {
             if (sessionId) await connection.agent.request('session/close', { sessionId });
             const created = await connection.agent.request('session/new', {
               cwd: command.directory,
-              mcpServers: workspace
+              mcpServers: mainbot
                 ? [
                     {
-                      name: 'c2k_knowledge',
+                      name: 'c2k_mainbot',
                       command: process.execPath,
                       args: [
-                        fileURLToPath(new URL('./knowledge-mcp.js', import.meta.url)),
-                        workspace,
+                        fileURLToPath(new URL('./mainbot-mcp.js', import.meta.url)),
+                        mainbot.manifest,
                       ],
                       env: [],
                     },
                   ]
-                : [],
+                : workspace
+                  ? [
+                      {
+                        name: 'c2k_knowledge',
+                        command: process.execPath,
+                        args: [
+                          fileURLToPath(new URL('./knowledge-mcp.js', import.meta.url)),
+                          workspace,
+                        ],
+                        env: [],
+                      },
+                    ]
+                  : [],
               _meta: command.meta,
             });
             if (

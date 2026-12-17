@@ -2,6 +2,12 @@
 import Ajv from 'ajv';
 import schema from './platform.schema.json' with { type: 'json' };
 import type {
+  MainbotMessage,
+  MainbotAction,
+  MainbotSession,
+  MainbotLease,
+  MainbotAck,
+  MainbotToolResult,
   GitLabScan,
   GitLabConnection,
   GitLabProfile,
@@ -79,6 +85,12 @@ import type {
   DirectorySelectionLease,
 } from './platform.generated.js';
 export type {
+  MainbotMessage,
+  MainbotAction,
+  MainbotSession,
+  MainbotLease,
+  MainbotAck,
+  MainbotToolResult,
   GitLabScan,
   GitLabConnection,
   GitLabProfile,
@@ -157,6 +169,19 @@ export type {
 } from './platform.generated.js';
 /** 源Schema定义名与生成类型的对照，不包含客户端权限判定。 */
 interface Payloads {
+  /** Mainbot公开契约；逐请求重新校验身份与对象授权。 */
+  MainbotMessage: MainbotMessage;
+  /** Mainbot公开契约；逐请求重新校验身份与对象授权。 */
+  MainbotAction: MainbotAction;
+  /** Mainbot公开契约；逐请求重新校验身份与对象授权。 */
+  MainbotSession: MainbotSession;
+  /** Mainbot公开契约；逐请求重新校验身份与对象授权。 */
+  MainbotLease: MainbotLease;
+  /** Mainbot公开契约；逐请求重新校验身份与对象授权。 */
+  MainbotAck: MainbotAck;
+  /** Mainbot公开契约；逐请求重新校验身份与对象授权。 */
+  MainbotToolResult: MainbotToolResult;
+
   /** 平台模型配置白名单。 */
   EmbeddingSettings: EmbeddingSettings;
   /** 部署内置嵌入模型的安装状态，不含本机路径。 */

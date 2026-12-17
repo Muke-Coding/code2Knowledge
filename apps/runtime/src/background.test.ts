@@ -299,11 +299,12 @@ await test(
       paths.length = 0;
       delay = true;
       await start(home, false, { signal: controller.signal });
-      assert.deepEqual(paths, [
-        '/runtime/v1/heartbeat',
-        '/runtime/v1/inventory',
-        '/runtime/v1/readiness/claim',
-      ]);
+      // 握手后的独立Mainbot通道可并发领取；取消后不得出现重复领取或正式任务执行。
+      assert.deepEqual(
+        paths.filter((path) => path !== '/runtime/v1/mainbot/claim'),
+        ['/runtime/v1/heartbeat', '/runtime/v1/inventory', '/runtime/v1/readiness/claim'],
+      );
+      assert.ok(paths.filter((path) => path === '/runtime/v1/mainbot/claim').length <= 1);
       assert.equal(existsSync(join(home, 'running')), false);
     } finally {
       controller.abort();

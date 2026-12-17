@@ -1075,3 +1075,99 @@ export interface GitLabConnection {
   /** 诊断时关联版本。 */
   revision: number;
 }
+/** 本人Mainbot会话消息；正文为不可信内容，不授权执行。 */
+export interface MainbotMessage {
+  /** 消息幂等UUID。 */
+  id: string;
+  /** 消息来源。 */
+  role: "user" | "assistant" | "tool";
+  /** 可读消息类别。 */
+  kind: "message" | "thinking" | "tool" | "error";
+  /** 消息正文；只按文本或安全Markdown展示。 */
+  content: string;
+  /** 服务端接收时间。 */
+  createdAt: string;
+  /** 固定工具名，无工具为空。 */
+  toolName: string;
+  /** 消息观察状态，不等于业务执行结果。 */
+  state: "running" | "done" | "error";
+  /** 同一次工具调用的稳定关联标识；非工具消息为空串，不作为授权。 */
+  toolCallId: string;
+}
+/** 绑定不可变参数的人工确认操作；不授予额外业务权限。 */
+export interface MainbotAction {
+  /** 待确认操作UUID。 */
+  id: string;
+  /** 服务端注册写工具名。 */
+  toolName: string;
+  /** 具体业务动作名称。 */
+  title: string;
+  /** 已校验并持久化的精确参数，不包含账号密钥。 */
+  arguments: Record<string, unknown>;
+  /** 确认执行状态。 */
+  status: "PENDING" | "SUCCEEDED" | "REJECTED" | "FAILED";
+  /** 当前用户有权读取的实际业务结果。 */
+  result: Record<string, unknown>;
+  /** 失败原因，无错误为空。 */
+  error: string;
+  /** 操作创建时间。 */
+  createdAt: string;
+}
+/** 平台持久化的本人Mainbot会话，模型在所选设备执行。 */
+export interface MainbotSession {
+  /** 本人会话UUID。 */
+  id: string;
+  /** 会话名称。 */
+  title: string;
+  /** 固定所属系统UUID。 */
+  systemId: string;
+  /** 所选本人设备UUID。 */
+  deviceId: string;
+  /** 所选ACP CLI。 */
+  agentId: string;
+  /** 当前轮次的实际状态。 */
+  state: "IDLE" | "QUEUED" | "RUNNING" | "FAILED" | "CANCELLED";
+  /** 受控错误原因，无错误为空。 */
+  error: string;
+  /** 最近更新时间。 */
+  updatedAt: string;
+  /** 当前可读会话消息，列表接口为空。 */
+  messages: (MainbotMessage)[];
+  /** 当前可读确认操作，列表接口为空。 */
+  actions: (MainbotAction)[];
+}
+/** 设备独占的Mainbot轮次租约；令牌不得交给模型进程。 */
+export interface MainbotLease {
+  /** 是否成功领取轮次。 */
+  available: boolean;
+  /** 会话UUID，无任务为空。 */
+  sessionId: string;
+  /** 轮次UUID，无任务为空。 */
+  turnId: string;
+  /** 仅供设备父协调器请求的租约凭证。 */
+  claimToken: string;
+  /** 已授权系统UUID。 */
+  systemId: string;
+  /** 当前设备UUID。 */
+  deviceId: string;
+  /** 固定Claude或Codex。 */
+  agentId: string;
+  /** 当前轮次上下文。 */
+  messages: (MainbotMessage)[];
+  /** 已授权且版本固定的仓库材料。 */
+  sources: (AnalysisSource)[];
+}
+/** Mainbot设备租约确认，不代表业务写入成功。 */
+export interface MainbotAck {
+  /** 当前租约仍可使用。 */
+  valid: boolean;
+}
+/** 经过业务权限校验的Mainbot工具响应。 */
+export interface MainbotToolResult {
+  /** 调用是否成功。 */
+  ok: boolean;
+  /** 固定工具对应的业务返回，写工具仅返回待确认单。 */
+  data: Record<string, unknown>;
+  /** 受控错误，无错误为空。 */
+  error: string;
+}

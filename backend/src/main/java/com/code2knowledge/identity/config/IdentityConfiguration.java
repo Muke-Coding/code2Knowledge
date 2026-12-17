@@ -25,6 +25,7 @@ import org.springframework.security.crypto.password.*;
     "com.code2knowledge.review.mapper",
     "com.code2knowledge.organization.mapper",
     "com.code2knowledge.workorder.mapper",
+    "com.code2knowledge.mainbot.mapper",
     "com.code2knowledge.knowledge.mapper",
     "com.code2knowledge.mcp.mapper",
     "com.code2knowledge.gitlab.mapper"

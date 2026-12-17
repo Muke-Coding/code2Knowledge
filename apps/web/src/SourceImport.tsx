@@ -100,7 +100,8 @@ export default function SourceImport(props: Props) {
             </Button>
             <Button
               type="primary"
-              disabled={!items.length || parsing}
+              aria-label={items.length ? `新增 ${items.length} 条` : '新增'}
+              disabled={!items.length || parsing || busy}
               loading={busy}
               onClick={() => void submit()}
             >

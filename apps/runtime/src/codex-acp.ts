@@ -148,11 +148,12 @@ export async function prepareCodexAcp(request: AgentSessionRequest): Promise<Acp
       meta: {},
       closeTimeoutMs: 5000,
       messageIdsRequired: true,
-      prompt: currentAgentTask()?.workspace
-        ? request.prompt
-        : request.prompt +
-          '\n最终只返回单个纯JSON对象，不使用Markdown围栏，不调用工具。JSON Schema：' +
-          JSON.stringify(schema),
+      prompt:
+        currentAgentTask()?.workspace || currentAgentTask()?.mainbot
+          ? request.prompt
+          : request.prompt +
+            '\n最终只返回单个纯JSON对象，不使用Markdown围栏，不调用工具。JSON Schema：' +
+            JSON.stringify(schema),
     };
   } catch (error) {
     await releaseAgentDirectory(root);

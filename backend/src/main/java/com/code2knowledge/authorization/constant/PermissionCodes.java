@@ -118,6 +118,8 @@ public final class PermissionCodes {
     public static final String KNOWLEDGE_DELETE = "knowledge.delete";
     /** 配置检索模型：管理本私有化平台的嵌入模型与凭证，测试会发送固定测试文本；启用后业务知识可发送到所配置服务，外部服务须明确授权。 */
     public static final String EMBEDDING_CONFIGURE = "embedding.configure";
+    /** 使用智能助手：使用本人设备上的智能助手规划和处理已授权系统；具体读写仍需原业务动作和资源权限，写操作须人工确认。 */
+    public static final String MAINBOT_USE = "mainbot.use";
     /** 禁止实例化协议常量容器。 */
     private PermissionCodes() { }
 }
