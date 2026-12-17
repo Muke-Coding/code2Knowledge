@@ -225,7 +225,7 @@ export default function MembersPage(props: Props) {
   return (
     <section className="settings-page">
       <header className="page-heading">
-        <h1>成员</h1>
+        <h1>成员管理</h1>
       </header>
       <SettingsFilters onSearch={search} onReset={reset} loading={tableLoading}>
         <Form.Item label="登录名">

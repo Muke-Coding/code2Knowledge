@@ -689,7 +689,7 @@
     },
     {
       "key": "member",
-      "title": "成员",
+      "title": "成员管理",
       "group": "enterprise",
       "groupTitle": "系统设置",
       "path": "/members",
