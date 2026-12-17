@@ -436,7 +436,7 @@ export default function MainbotPage(props: {
                 </Tag>
               </>
             ) : (
-              <span>Mainbot</span>
+              <span className="mainbot-empty-heading" aria-hidden />
             )}
           </div>
           <Space size={4}>
@@ -591,9 +591,6 @@ export default function MainbotPage(props: {
               </div>
             ) : (
               <div className="mainbot-welcome">
-                <div className="mainbot-welcome-mark">
-                  <img src="/logo.svg" alt="" />
-                </div>
                 <h2>Code2Knowledge</h2>
               </div>
             )}

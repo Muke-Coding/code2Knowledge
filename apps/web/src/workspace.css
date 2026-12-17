@@ -2969,10 +2969,6 @@ textarea {
   gap: 8px;
   font-size: 15px;
 }
-.mainbot-brand img {
-  width: 25px;
-  height: 25px;
-}
 .mainbot-navigation {
   display: flex;
   flex-direction: column;

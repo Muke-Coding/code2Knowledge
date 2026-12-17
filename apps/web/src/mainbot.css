@@ -84,20 +84,6 @@
   padding: 12px 0 26px;
   gap: 18px;
 }
-.mainbot-welcome-mark {
-  display: grid;
-  place-items: center;
-  width: 60px;
-  height: 60px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  box-shadow: var(--panel-shadow);
-}
-.mainbot-welcome-mark img {
-  width: 34px;
-  height: 34px;
-}
 .mainbot-welcome h2 {
   font-weight: 600;
   font-size: clamp(20px, 2.2vw, 28px);
@@ -624,5 +610,52 @@
   .mainbot-page:not(.mainbot-active) .mainbot-welcome {
     margin-top: 20px;
     padding-bottom: 22px;
+  }
+}
+
+/* 首页只在最左侧保留品牌图标；输入焦点由完整容器表达，避免重复焦点框。 */
+.mainbot-composer textarea.ant-input:focus-visible {
+  outline: none;
+}
+.mainbot-page:not(.mainbot-active) .mainbot-welcome {
+  margin-top: clamp(36px, 17svh, 180px);
+  padding-bottom: 26px;
+}
+.mainbot-page:not(.mainbot-active) .mainbot-welcome h2 {
+  font-size: clamp(25px, 2.8vw, 34px);
+  font-weight: 600;
+  letter-spacing: -1.1px;
+}
+.mainbot-page:not(.mainbot-active) .mainbot-configuration {
+  padding: 16px 18px 0;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 14px 14px 0 0;
+  margin-inline: 10px;
+}
+.mainbot-page:not(.mainbot-active) .mainbot-configuration-fields {
+  gap: 14px;
+}
+.mainbot-page:not(.mainbot-active) .mainbot-composer {
+  position: relative;
+  margin-top: -1px;
+  padding: 18px;
+  border-radius: 16px;
+  box-shadow: 0 4px 18px -12px rgba(16, 24, 40, 0.2);
+}
+.mainbot-page:not(.mainbot-active) .mainbot-composer:focus-within {
+  box-shadow: var(--focus-ring);
+}
+.mainbot-page:not(.mainbot-active) .mainbot-starters .ant-btn {
+  border-radius: 20px;
+  padding-inline: 16px;
+}
+@media (max-width: 600px) {
+  .mainbot-page:not(.mainbot-active) .mainbot-welcome {
+    margin-top: 24px;
+  }
+  .mainbot-page:not(.mainbot-active) .mainbot-configuration {
+    padding: 12px 12px 0;
+    margin-inline: 4px;
   }
 }

@@ -491,10 +491,7 @@ function Workspace() {
       <aside className="sidebar">
         {currentPath === '/home' && current ? (
           <>
-            <div className="sidebar-heading mainbot-brand">
-              <img src="/logo.svg" alt="" />
-              Code2Knowledge
-            </div>
+            <div className="sidebar-heading mainbot-brand">Code2Knowledge</div>
             <Suspense fallback={<Spin size="small" />}>
               <MainbotNavigation
                 onNavigate={() => {
