@@ -591,121 +591,126 @@ export default function MainbotPage(props: {
               </div>
             ) : (
               <div className="mainbot-welcome">
+                <img className="mainbot-hero-logo" src="/logo.svg" alt="" />
                 <h2>Code2Knowledge</h2>
               </div>
             )}
             <div className="mainbot-compose-area">
-              {!current && (
-                <Form
-                  form={form}
-                  layout="vertical"
-                  className="mainbot-configuration"
-                  disabled={busy || configurationLoading}
-                >
-                  {configurationError && (
-                    <Alert
-                      type="error"
-                      message={configurationError}
-                      action={
-                        <Button
-                          size="small"
-                          onClick={() => setReloadConfiguration((value) => value + 1)}
-                        >
-                          重试
-                        </Button>
-                      }
-                    />
-                  )}
-                  <div className="mainbot-configuration-fields">
-                    <Form.Item
-                      name="systemId"
-                      label="系统"
-                      rules={[{ required: true, message: '请选择系统' }]}
-                    >
-                      <Select
-                        aria-label="系统"
-                        placeholder="选择系统"
-                        showSearch
-                        optionFilterProp="label"
-                        options={systems.map((item) => ({ value: item.id, label: item.name }))}
-                        notFoundContent="暂无获授权系统"
-                        loading={configurationLoading}
-                      />
-                    </Form.Item>
-                    <Form.Item
-                      name="deviceId"
-                      label="设备"
-                      rules={[{ required: true, message: '请选择在线设备' }]}
-                    >
-                      <Select
-                        aria-label="设备"
-                        placeholder="选择在线设备"
-                        onChange={() => form.setFieldValue('agentId', undefined)}
-                        options={availableDevices.map((item) => ({
-                          value: item.id,
-                          label: `${item.name}${item.status === 'OFFLINE' ? ' · 离线' : ''}`,
-                          disabled: item.status !== 'ONLINE',
-                        }))}
-                        notFoundContent="暂无本人设备"
-                        loading={configurationLoading}
-                      />
-                    </Form.Item>
-                    <Form.Item
-                      name="agentId"
-                      label="CLI"
-                      rules={[{ required: true, message: '请选择执行 CLI' }]}
-                    >
-                      <ExecutionAgentSelect deviceId={currentDeviceId} />
-                    </Form.Item>
-                  </div>
-                </Form>
-              )}
-              <div className="mainbot-composer">
-                <Input.TextArea
-                  ref={(element) => {
-                    inputRef.current = element?.resizableTextArea?.textArea ?? null;
-                  }}
-                  aria-label="发送给 Mainbot 的消息"
-                  placeholder="描述目标，或继续提问…"
-                  value={input}
-                  onChange={(event) => setInput(event.target.value)}
-                  autoSize={{ minRows: 2, maxRows: 7 }}
-                  disabled={busy || Boolean(selectedId && !current)}
-                  onKeyDown={(event) => {
-                    if (
-                      event.key === 'Enter' &&
-                      !event.shiftKey &&
-                      !event.nativeEvent.isComposing
-                    ) {
-                      event.preventDefault();
-                      void send();
-                    }
-                  }}
-                />
-                <div className="mainbot-composer-footer">
-                  <span className="mainbot-composer-hint">Enter 发送 · Shift + Enter 换行</span>
-                  {running ? (
-                    <Button icon={<StopOutlined />} loading={busy} onClick={() => void cancel()}>
-                      停止
-                    </Button>
-                  ) : (
-                    <Tooltip title="发送">
-                      <Button
-                        type="primary"
-                        shape="circle"
-                        icon={<ArrowUpOutlined />}
-                        aria-label="发送消息"
-                        loading={busy}
-                        disabled={
-                          !input.trim() ||
-                          configurationLoading ||
-                          (!current && Boolean(configurationError)) ||
-                          Boolean(selectedId && !current)
+              <div className={`mainbot-input-card${!current ? ' mainbot-input-card-new' : ''}`}>
+                {!current && (
+                  <Form
+                    form={form}
+                    layout="vertical"
+                    className="mainbot-configuration"
+                    disabled={busy || configurationLoading}
+                  >
+                    {configurationError && (
+                      <Alert
+                        type="error"
+                        message={configurationError}
+                        action={
+                          <Button
+                            size="small"
+                            onClick={() => setReloadConfiguration((value) => value + 1)}
+                          >
+                            重试
+                          </Button>
                         }
-                        onClick={() => void send()}
                       />
-                    </Tooltip>
-                  )}
+                    )}
+                    <div className="mainbot-configuration-fields">
+                      <Form.Item
+                        name="systemId"
+                        label="系统"
+                        rules={[{ required: true, message: '请选择系统' }]}
+                      >
+                        <Select
+                          aria-label="系统"
+                          placeholder="选择系统"
+                          showSearch
+                          optionFilterProp="label"
+                          options={systems.map((item) => ({ value: item.id, label: item.name }))}
+                          notFoundContent="暂无获授权系统"
+                          loading={configurationLoading}
+                        />
+                      </Form.Item>
+                      <Form.Item
+                        name="deviceId"
+                        label="设备"
+                        rules={[{ required: true, message: '请选择在线设备' }]}
+                      >
+                        <Select
+                          aria-label="设备"
+                          placeholder="选择在线设备"
+                          showSearch
+                          optionFilterProp="label"
+                          onChange={() => form.setFieldValue('agentId', undefined)}
+                          options={availableDevices.map((item) => ({
+                            value: item.id,
+                            label: `${item.name}${item.status === 'OFFLINE' ? ' · 离线' : ''}`,
+                            disabled: item.status !== 'ONLINE',
+                          }))}
+                          notFoundContent="暂无本人设备"
+                          loading={configurationLoading}
+                        />
+                      </Form.Item>
+                      <Form.Item
+                        name="agentId"
+                        label="CLI"
+                        rules={[{ required: true, message: '请选择执行 CLI' }]}
+                      >
+                        <ExecutionAgentSelect deviceId={currentDeviceId} />
+                      </Form.Item>
+                    </div>
+                  </Form>
+                )}
+                <div className="mainbot-composer">
+                  <Input.TextArea
+                    ref={(element) => {
+                      inputRef.current = element?.resizableTextArea?.textArea ?? null;
+                    }}
+                    aria-label="发送给 Mainbot 的消息"
+                    placeholder="描述目标，或继续提问…"
+                    value={input}
+                    onChange={(event) => setInput(event.target.value)}
+                    autoSize={{ minRows: 2, maxRows: 7 }}
+                    disabled={busy || Boolean(selectedId && !current)}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key === 'Enter' &&
+                        !event.shiftKey &&
+                        !event.nativeEvent.isComposing
+                      ) {
+                        event.preventDefault();
+                        void send();
+                      }
+                    }}
+                  />
+                  <div className="mainbot-composer-footer">
+                    <span className="mainbot-composer-hint">Enter 发送 · Shift + Enter 换行</span>
+                    {running ? (
+                      <Button icon={<StopOutlined />} loading={busy} onClick={() => void cancel()}>
+                        停止
+                      </Button>
+                    ) : (
+                      <Tooltip title="发送">
+                        <Button
+                          type="primary"
+                          shape="circle"
+                          icon={<ArrowUpOutlined />}
+                          aria-label="发送消息"
+                          loading={busy}
+                          disabled={
+                            !input.trim() ||
+                            configurationLoading ||
+                            (!current && Boolean(configurationError)) ||
+                            Boolean(selectedId && !current)
+                          }
+                          onClick={() => void send()}
+                        />
+                      </Tooltip>
+                    )}
+                  </div>
                 </div>
               </div>
               {!hasContent && !current && (
