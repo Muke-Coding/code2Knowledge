@@ -3,6 +3,12 @@ import { formatRuntimeLog } from './execution-log-format';
 
 /** 阅读视图中的语义条目；未知协议仍可展开查看，不执行HTML或工具调用。 */
 export interface ExecutionLogItem {
+  /** 设备时间，缺失时使用平台接收时间。 */
+  at?: number;
+  /** 最后一次状态更新的时间。 */
+  updated?: number;
+  /** 可选本轮用量。 */
+  tokens?: number;
   /** 当前解析器内稳定标识，用于流式更新和展开状态。 */
   id: string;
   /** 仅描述已观察到的输出类别，不代表平台任务阶段。 */
@@ -70,6 +76,8 @@ function readableText(text: string): string {
 
 /** 按通道增量解码NDJSON，合并模型增量与最终快照；每次尝试使用独立实例。 */
 export class ExecutionLogReader {
+  /** 当前分片或设备时间。 */
+  private time = 0;
   /** 按首个输出出现的顺序保存条目；修改时替换对象以便React跳过未变条目。 */
   private items: ExecutionLogItem[] = [];
   /** 语义键映射到条目下标，隔离消息、内容块与工具调用。 */
@@ -99,13 +107,19 @@ export class ExecutionLogReader {
    * 接收一个已授权片段；同一实例必须按服务端sequence依次调用。
    * @param stream 片段的原始通道，不为空
    * @param raw 该通道原始字节，允许UTF8及JSON跨片
+   * @param received 服务端记录的接收时间，可缺省
    * @returns 无；数据只在当前内存中累积，不发送额外请求
    */
-  push(stream: 'stdout' | 'stderr' | 'runtime', raw: Uint8Array): void {
+  push(stream: 'stdout' | 'stderr' | 'runtime', raw: Uint8Array, received?: string): void {
+    const receivedTime = Date.parse(received ?? '') || 0;
+    this.time = receivedTime;
     this.pending[stream] += this.decoders[stream].decode(raw, { stream: true });
     const lines = this.pending[stream].split('\n');
     this.pending[stream] = lines.pop() ?? '';
-    for (const line of lines) this.line(stream, line.replace(/\r$/, ''));
+    for (const line of lines) {
+      this.time = receivedTime;
+      this.line(stream, line.replace(/\r$/, ''));
+    }
   }
 
   /** @returns 当前条目的只读快照；尚未换行的普通文本也可见，未完成JSON留待后续分片 */
@@ -141,12 +155,14 @@ export class ExecutionLogReader {
 
   /** @param key 当前语义条目键 @param patch 本次观察到的字段 @returns 条目稳定键；未提供字段保留旧值 */
   private put(key: string, patch: Partial<Omit<ExecutionLogItem, 'id'>>): string {
+    if (this.time) patch.updated = this.time;
     const index = this.indices.get(key);
     if (index !== undefined) this.items[index] = { ...this.items[index]!, ...patch };
     else {
       this.indices.set(key, this.items.length);
       this.items.push({
         id: key,
+        ...(this.time ? { at: this.time } : {}),
         kind: 'plain',
         title: '',
         input: '',
@@ -168,6 +184,7 @@ export class ExecutionLogReader {
   private line(stream: 'stdout' | 'stderr' | 'runtime', line: string): void {
     if (stream === 'runtime') {
       if (!line.trim()) return;
+      this.time = Date.parse(line.match(/^\[运行时 ([^\]]+)\]/)?.[1] ?? '') || this.time;
       const formatted = new TextDecoder().decode(formatRuntimeLog(new TextEncoder().encode(line)));
       this.put(`runtime-${++this.serial}`, { kind: 'runtime', title: formatted });
       return;
@@ -200,7 +217,30 @@ export class ExecutionLogReader {
       )
         return true;
       const kind = event.kind as ExecutionLogItem['kind'];
+      this.time = Date.parse(typeof event.at === 'string' ? event.at : '') || this.time;
       const key = 'session-' + event.id;
+      if (
+        kind === 'notice' &&
+        event.id.endsWith(':usage') &&
+        typeof event.tokens === 'number' &&
+        Number.isSafeInteger(event.tokens) &&
+        event.tokens >= 0
+      ) {
+        this.put(key, { kind, tokens: event.tokens });
+        return true;
+      }
+      if (kind === 'notice' && event.id.endsWith(':message')) {
+        const last = this.items.at(-1);
+        if (last?.kind === 'message' && last.id.startsWith(key + '#'))
+          this.append(last.id, event.text);
+        else
+          this.put(key + '#' + ++this.serial, {
+            kind: 'message',
+            title: 'Agent',
+            body: event.text,
+          });
+        return true;
+      }
       this.put(key, {
         kind,
         ...(kind === 'tool' && typeof event.input === 'string' ? { input: event.input } : {}),

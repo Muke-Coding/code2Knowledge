@@ -1,8 +1,8 @@
-/** 审核后的显式发布动作；选择可复用业务集合，后台构建完成才激活，不自动共享候选原包。 */
+/** 审核后的显式发布动作；固定所属系统知识库，后台构建完成才激活，不自动共享候选原包。 */
 import OperationNotice from './OperationNotice';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Alert, Button, Form, Input, Modal, Select, Tag, Space } from 'antd';
+import { Alert, Button, Form, Input, Modal, Select, Tag } from 'antd';
 import type { KnowledgeCollection, KnowledgeRelease, Workorder } from '@c2k/contracts';
 import {
   ApiFailure,
@@ -10,7 +10,8 @@ import {
   type KnowledgePackage,
   failureMessage,
   getKnowledge,
-  listKnowledge,
+  publicationTarget,
+  listSystems,
   publishKnowledge,
   knowledgeReleases,
 } from './api';
@@ -23,19 +24,18 @@ interface Props {
   /** 发布请求成功后的服务端构建状态；可选回调用于父工单同步生命周期，不代表排队即完成。 */
   onStateChange?: (state: Workorder['publicationState']) => void;
 }
-/** @param props 本次确定的审核对象 @returns 显式集合选择与排队结果；网络重试由集合/候选/审核键幂等 */
+/** @param props 本次确定的审核对象 @returns 固定系统归属与排队结果；网络重试由知识库/候选/审核键幂等 */
 export default function PublishKnowledge(props: Props) {
+  const [legacy, setLegacy] = useState(false);
+  const [legacySystems, setLegacySystems] = useState<import('@c2k/contracts').CatalogSystem[]>([]);
+  const [legacySystem, setLegacySystem] = useState<string>();
   const [selectedCollection, setSelectedCollection] = useState<KnowledgeCollection | null>(null);
   const [packages, setPackages] = useState<KnowledgePackage[]>([]);
   const [packageId, setPackageId] = useState('');
   const [packagesReady, setPackagesReady] = useState(false);
   const [packageName, setPackageName] = useState('');
   const [open, setOpen] = useState(false),
-    [collections, setCollections] = useState<KnowledgeCollection[]>([]),
     [collectionId, setCollectionId] = useState<string>(),
-    [keyword, setKeyword] = useState(''),
-    [page, setPage] = useState(1),
-    [more, setMore] = useState(false),
     [loading, setLoading] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -65,34 +65,42 @@ export default function PublishKnowledge(props: Props) {
   useEffect(() => {
     if (!open) return;
     let current = true;
+    setCollectionId(undefined);
+    setSelectedCollection(null);
     setLoading(true);
-    const timer = window.setTimeout(() => {
-      listKnowledge(page, keyword)
-        .then((value) => {
-          if (current) {
-            setCollections((old) =>
-              page === 1
-                ? value.items
-                : [...old, ...value.items.filter((row) => !old.some((item) => item.id === row.id))],
-            );
-            setMore(page * 20 < value.total);
-          }
-        })
-        .catch((reason) => {
-          if (current) {
-            setCollections([]);
-            setError(failureMessage(reason));
-          }
-        })
-        .finally(() => {
-          if (current) setLoading(false);
-        });
-    }, 200);
+    setLegacy(false);
+    publicationTarget(props.reviewId)
+      .then((value) => {
+        if (current) {
+          setCollectionId(value.id);
+          setSelectedCollection(value);
+        }
+      })
+      .catch((reason) => {
+        if (current) {
+          if (
+            reason instanceof ApiFailure &&
+            reason.status === 409 &&
+            reason.code === 'SYSTEM_REQUIRED'
+          ) {
+            setLegacy(true);
+            void listSystems()
+              .then((rows) => {
+                if (current) setLegacySystems(rows);
+              })
+              .catch((error) => {
+                if (current) setError(failureMessage(error));
+              });
+          } else setError(failureMessage(reason));
+        }
+      })
+      .finally(() => {
+        if (current) setLoading(false);
+      });
     return () => {
       current = false;
-      window.clearTimeout(timer);
     };
-  }, [open, keyword, page]);
+  }, [open, props.reviewId]);
   useEffect(() => {
     if (!result || !['QUEUED', 'BUILDING'].includes(result.state)) return;
     let active = true;
@@ -116,7 +124,6 @@ export default function PublishKnowledge(props: Props) {
               setResult(null);
               setSelectedCollection(null);
               setCollectionId(undefined);
-              setCollections([]);
             }
           }
         })
@@ -129,6 +136,22 @@ export default function PublishKnowledge(props: Props) {
       clearInterval(timer);
     };
   }, [result]);
+  /** @returns 历史成果仅首次显式确认归属，成功后转固定目标，不在发布时隐式更换。 */
+  async function confirmLegacy(): Promise<void> {
+    if (!legacySystem || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const target = await publicationTarget(props.reviewId, legacySystem);
+      setSelectedCollection(target);
+      setCollectionId(target.id);
+      setLegacy(false);
+    } catch (reason) {
+      setError(failureMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
   /** @returns 重新读取集合版本后提交，失败保留目标；后台成功与业务质量分别记录 */
   async function publish(): Promise<void> {
     if (!collectionId || busy || props.pending) return;
@@ -179,7 +202,7 @@ export default function PublishKnowledge(props: Props) {
                     : '发布构建中'}
               </Tag>
               <Link to={`/knowledge?collection=${encodeURIComponent(result.collectionId)}`}>
-                查看知识集合与发布状态
+                查看系统知识库
               </Link>
               {result.state === 'FAILED' && (
                 <Button
@@ -229,45 +252,22 @@ export default function PublishKnowledge(props: Props) {
           <OperationNotice className="form-alert" role="alert" type="error" message={error} />
         )}
         <Form layout="vertical" onFinish={() => void publish()}>
-          <Form.Item label="目标知识集合" required>
-            <Select
-              aria-label="目标知识集合"
-              placeholder="选择知识集合"
-              value={collectionId}
-              disabled={busy}
-              loading={loading}
-              showSearch
-              filterOption={false}
-              onSearch={(value) => {
-                setKeyword(value);
-                setPage(1);
-              }}
-              onChange={(id) => {
-                setCollectionId(id);
-                setPackageId('');
-                setSelectedCollection(collections.find((row) => row.id === id) ?? null);
-              }}
-              options={(selectedCollection &&
-              !collections.some((row) => row.id === selectedCollection.id)
-                ? [selectedCollection, ...collections]
-                : collections
-              ).map((row) => ({ value: row.id, label: row.name }))}
-              notFoundContent={
-                loading ? '正在查找' : '暂无匹配集合，请在知识库列表统一创建或申请权限'
-              }
-            />
-            <Space>
-              {more && (
-                <Button
-                  type="link"
-                  disabled={busy}
-                  loading={loading}
-                  onClick={() => setPage((old) => old + 1)}
-                >
-                  加载更多集合
-                </Button>
-              )}
-            </Space>
+          {legacy && (
+            <Form.Item label="历史成果所属系统" required>
+              <Select
+                aria-label="历史成果所属系统"
+                value={legacySystem}
+                onChange={setLegacySystem}
+                disabled={busy}
+                options={legacySystems.map((row) => ({ value: row.id, label: row.name }))}
+              />
+              <Button onClick={() => void confirmLegacy()} disabled={!legacySystem} loading={busy}>
+                确认归属
+              </Button>
+            </Form.Item>
+          )}
+          <Form.Item label="所属系统">
+            <Input aria-label="所属系统" value={selectedCollection?.name ?? ''} readOnly disabled />
           </Form.Item>
           {collectionId && (
             <>

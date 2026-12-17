@@ -30,15 +30,19 @@ export interface NewMemberValues extends LoginValues {
 export class ApiFailure extends Error {
   /** HTTP失败状态，0表示网络或响应契约失败。 */
   readonly status: number;
+  /** 通过错误契约校验的业务代码；网络异常为空。 */
+  readonly code: string;
   /**
    * 创建浏览器可处理失败。
    * @param status HTTP状态，0表示非HTTP失败。
    * @param message 安全中文提示，不含凭证与未知服务正文。
+   * @param code 已校验业务代码，缺省为空。
    * @returns 新异常实例，不为空。
    */
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code = '') {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 /**
@@ -102,12 +106,15 @@ async function request(path: string, options: RequestInit = {}): Promise<unknown
       if (response.status === 401 && path !== '/api/v1/auth/login')
         window.dispatchEvent(new Event('c2k-session-expired'));
       let message = '请求未完成，请稍后重试';
+      let code = '';
       try {
-        message = parsePlatform('ApiError', await body(response, 1048576)).message;
+        const error = parsePlatform('ApiError', await body(response, 1048576));
+        message = error.message;
+        code = error.code;
       } catch {
         /* 不展示不可信代理正文。 */
       }
-      throw new ApiFailure(response.status, message);
+      throw new ApiFailure(response.status, message, code);
     }
     // 日志单页最多200片，每片Base64最多5464字节，连同JSON字段可能超过1MiB。
     // 仅为固定日志接口放宽到2MiB，仍由契约限制片数及单片大小。
@@ -190,6 +197,17 @@ export async function createSystem(name: string, description: string): Promise<C
   return parsePlatform(
     'CatalogSystem',
     await write('/api/v1/systems', 'POST', { name, description }),
+  );
+}
+/** @param id 当前系统UUID @param name 新系统名称 @param description 系统说明，可为空 @returns 更新后的系统，知识库名称同步 @throws {ApiFailure} 无权限、名称冲突或目标不存在时拒绝 */
+export async function updateSystem(
+  id: string,
+  name: string,
+  description: string,
+): Promise<CatalogSystem> {
+  return parsePlatform(
+    'CatalogSystem',
+    await write(`/api/v1/systems/${encodeURIComponent(id)}`, 'PUT', { name, description }),
   );
 }
 /** @param id 系统UUID，不为空。 @returns 当前授权目录，不为空。 @throws {ApiFailure} 越权或不存在均404。 */
@@ -649,7 +667,7 @@ export async function listReviews(page: number, keyword = '', scope = 'ALL', can
 export async function getReview(id: string) {
   return parsePlatform('Review', await request(`/api/v1/reviews/${encodeURIComponent(id)}`));
 }
-/** @param id 当前可见审核 @returns 原候选资产清单，不授予原包下载权 @throws {ApiFailure} 当前身份、动作或对象范围失效，以及版本冲突或响应契约不符时拒绝 */
+/** @param id 当前可见审核 @returns 已生成审核版本的资产清单；未显式生成时仍读原候选，不授予原包下载权 @throws {ApiFailure} 当前身份、动作或对象范围失效，以及版本冲突或响应契约不符时拒绝 */
 export async function getReviewReport(id: string) {
   return parsePlatform(
     'CandidateReport',
@@ -682,6 +700,17 @@ export async function decideReview(
   );
 }
 
+/** @param id 本人已确认的旧审核UUID @param revision 当前审核版本 @param comment 整包条目确认依据，不为空 @returns 已显式生成审核副本的状态，不改变旧发布 @throws {ApiFailure} 当前权限、版本、原包或对象存储失败时拒绝 */
+export async function migrateReviewArtifact(id: string, revision: number, comment: string) {
+  return parsePlatform(
+    'Review',
+    await write(`/api/v1/reviews/${encodeURIComponent(id)}/artifact`, 'POST', {
+      revision,
+      decision: 'CONFIRMED',
+      comment,
+    }),
+  );
+}
 /** @param id 当前企业来源 @param revision 最新配置版本 @param enabled 明确启停 @returns 新配置，实际变化使旧来源授权失效 @throws {ApiFailure} 无启停动作403或配置冲突409 */
 export async function setSourceStatus(id: string, revision: number, enabled: boolean) {
   return parsePlatform(
@@ -873,6 +902,31 @@ export async function listWorkorders(page: number, keyword = '') {
 export async function getWorkorder(id: string) {
   return parsePlatform('Workorder', await request(`/api/v1/workorders/${encodeURIComponent(id)}`));
 }
+/** @param reviewId 当前审核 @param systemId 历史成果显式选择，可省略为只读查询 @returns 成果固定归属的系统知识库 @throws {ApiFailure} 未归属409或无权限404 */
+export async function publicationTarget(reviewId: string, systemId?: string) {
+  const path = `/api/v1/knowledge/review/${encodeURIComponent(reviewId)}/target`;
+  return parsePlatform(
+    'KnowledgeCollection',
+    systemId ? await write(path, 'PUT', { systemId }) : await request(path),
+  );
+}
+/** @param systemId 明确系统UUID @returns 对应知识元数据 @throws {ApiFailure} 无动作或范围时拒绝 */
+export async function systemKnowledge(systemId: string) {
+  return parsePlatform(
+    'KnowledgeCollection',
+    await request(`/api/v1/knowledge/system/${encodeURIComponent(systemId)}`),
+  );
+}
+/** @param id 历史知识库UUID @param systemId 明确系统 @param revision 旧库版本 @returns 关联后知识库 @throws {ApiFailure} 已有内容或版本冲突时拒绝 */
+export async function bindKnowledgeSystem(id: string, systemId: string, revision: number) {
+  return parsePlatform(
+    'KnowledgeCollection',
+    await write(`/api/v1/knowledge/${encodeURIComponent(id)}/system`, 'PUT', {
+      systemId,
+      revision,
+    }),
+  );
+}
 /** @param id 客户端稳定UUID @param revision 已读取控制版本 @param definition 类型化可未完成业务草稿 @returns 保存后快照 @throws {ApiFailure} 无动作403、版本冲突409，失败保留本地输入 */
 export async function saveWorkorder(
   id: string,
@@ -884,11 +938,18 @@ export async function saveWorkorder(
     await write(`/api/v1/workorders/${encodeURIComponent(id)}`, 'PUT', { revision, definition }),
   );
 }
-/** @param id 本人工单UUID @param revision 明确执行的草稿版本 @returns 已关联任务，网络重试幂等 @throws {ApiFailure} 未完成400、来源不可用404、版本冲突409 */
-export async function executeWorkorder(id: string, revision: number) {
+/** @param id 本人工单UUID @param revision 当前编辑版本 @param definition 直接派发的完整配置，失败回滚 @returns 已关联任务，网络重试幂等 @throws {ApiFailure} 未完成400、来源不可用404、版本冲突409 */
+export async function executeWorkorder(
+  id: string,
+  revision: number,
+  definition: import('@c2k/contracts').WorkorderDefinition,
+) {
   return parsePlatform(
     'AnalysisTask',
-    await write(`/api/v1/workorders/${encodeURIComponent(id)}/execute`, 'POST', { revision }),
+    await write(`/api/v1/workorders/${encodeURIComponent(id)}/execute`, 'POST', {
+      revision,
+      definition,
+    }),
   );
 }
 
@@ -898,10 +959,6 @@ export async function listKnowledge(page: number, keyword = '') {
     'KnowledgePage',
     await request(`/api/v1/knowledge?page=${page}&keyword=${encodeURIComponent(keyword)}`),
   );
-}
-/** @param name 业务集合名称 @returns 新集合元数据 @throws {ApiFailure} 重名409、无发布动作403 */
-export async function createKnowledge(name: string) {
-  return parsePlatform('KnowledgeCollection', await write('/api/v1/knowledge', 'POST', { name }));
 }
 /** @param id 集合UUID @returns 最近100条发布元数据 @throws {ApiFailure} 不可见404、响应异常 */
 export async function knowledgeReleases(id: string) {
@@ -924,13 +981,14 @@ export async function searchKnowledge(
   if (!Array.isArray(rows) || rows.length > 20) throw new ApiFailure(0, '知识检索响应无效');
   return rows.map((row) => parsePlatform('KnowledgeEntry', row));
 }
-/** @param id 集合UUID @param reviewId 确认审核UUID @param revision 当前集合版本 @param packageId 更新的包UUID，空值按工单复用或新建 @param packageName 新包名称，空值取候选名 @returns 后台构建记录，成功排队不等于发布完成 @throws {ApiFailure} 审核/版本409或候选无权404 */
+/** @param upgradeReleaseId 显式升级当前快照旧包的原发布UUID；省略为普通发布 @param id 集合UUID @param reviewId 确认审核UUID @param revision 当前集合版本 @param packageId 更新的包UUID，空值按工单复用或新建 @param packageName 新包名称，空值取候选名 @returns 后台构建记录，成功排队不等于发布完成 @throws {ApiFailure} 审核/版本409或候选无权404 */
 export async function publishKnowledge(
   id: string,
   reviewId: string,
   revision: number,
   packageId = '',
   packageName = '',
+  upgradeReleaseId?: string,
 ) {
   return parsePlatform(
     'KnowledgeRelease',
@@ -939,6 +997,7 @@ export async function publishKnowledge(
       revision,
       packageId,
       packageName,
+      upgradeReleaseId,
     }),
   );
 }
@@ -1180,13 +1239,15 @@ export async function inspectKnowledgeImport(archive: File) {
     await write('/api/v1/candidates/import/inspect', 'POST', form),
   );
 }
-/** @param archive 已确认的Skill ZIP @param bindings 全部来源映射 @param requestId 重试沿用UUID @returns 私有候选回执，不自动审核发布 @throws {ApiFailure} 失权、版本变更、幂等冲突或校验失败 */
+/** @param archive 已确认的Skill ZIP @param bindings 全部来源映射 @param requestId 重试沿用UUID @param systemId 明确目标系统 @returns 私有候选回执，不自动审核发布 @throws {ApiFailure} 失权、版本变更、幂等冲突或校验失败 */
 export async function importKnowledge(
   archive: File,
   bindings: KnowledgeImportBinding[],
   requestId: string,
+  systemId: string,
 ) {
   const form = new FormData();
+  form.set('systemId', systemId);
   form.set('archive', archive);
   form.set(
     'bindings',

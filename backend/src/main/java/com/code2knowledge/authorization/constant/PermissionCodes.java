@@ -24,6 +24,8 @@ public final class PermissionCodes {
     public static final String CATALOG_READ_ALL = "catalog.read.all";
     /** 登记系统：登记本企业系统名称和说明，不授予其他成员目录或内容权限。 */
     public static final String CATALOG_CREATE = "catalog.create";
+    /** 编辑系统：修改可见系统的名称和说明。 */
+    public static final String CATALOG_UPDATE = "catalog.update";
     /** 系统资源授权：按成员或部门授予系统及其关联来源范围；角色控制具体操作，已发布知识阅读另行授权。 */
     public static final String CATALOG_GRANT = "catalog.grant";
     /** 查看授权来源：读取系统授权范围内的来源元数据，不读取源码或资料正文。 */
@@ -92,7 +94,7 @@ public final class PermissionCodes {
     public static final String RESOURCE_READ_ALL = "resource.read.all";
     /** 阅读已发布知识：读取独立授权知识集合与已激活版本，无需来源分析权。 */
     public static final String KNOWLEDGE_READ = "knowledge.read";
-    /** 管理知识发布：创建知识集合、从已确认候选发布、回滚或停止发布；不自动授予他人阅读权。 */
+    /** 管理知识发布：向所属系统知识库发布已确认成果、回滚或停止发布；不自动授予他人阅读权。 */
     public static final String KNOWLEDGE_PUBLISH = "knowledge.publish";
     /** 授权知识阅读：显式授予本企业成员、角色或部门知识或证据读取；不授予源码分析权。 */
     public static final String KNOWLEDGE_GRANT = "knowledge.grant";
@@ -112,7 +114,7 @@ public final class PermissionCodes {
     public static final String WORKORDER_DELETE = "workorder.delete";
     /** 删除候选：删除当前可读且无待审核、发布引用或在途任务的候选；保留历史审核与审计，不提供原包物理清除。 */
     public static final String CANDIDATE_DELETE = "candidate.delete";
-    /** 删除知识集合：按版本删除已停止发布且无构建中的知识集合；后续阅读及MCP访问立即失效，发布历史保留。 */
+    /** 删除知识集合：按版本删除未关联系统且已停止发布、无构建中的历史知识库；系统知识库随系统管理，发布历史保留。 */
     public static final String KNOWLEDGE_DELETE = "knowledge.delete";
     /** 配置检索模型：管理本私有化平台的嵌入模型与凭证，测试会发送固定测试文本；启用后业务知识可发送到所配置服务，外部服务须明确授权。 */
     public static final String EMBEDDING_CONFIGURE = "embedding.configure";

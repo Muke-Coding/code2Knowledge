@@ -117,6 +117,9 @@ importers:
       js-yaml:
         specifier: 4.1.1
         version: 4.1.1
+      rc-virtual-list:
+        specifier: 3.19.2
+        version: 3.19.2(react-dom@19.1.1(react@19.1.1))(react@19.1.1)
       react:
         specifier: 19.1.1
         version: 19.1.1

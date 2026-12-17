@@ -121,12 +121,15 @@ export default function DevicesPage(props: PageProps) {
     : "--proto '=http' --max-redirs 0";
   const unixInstallCommand = `curl ${downloadFlags} -fsSL '${deviceOrigin}/downloads/install.sh' | sh -s -- '${deviceOrigin}'`;
   const windowsInstallCommand = `$p = Join-Path $env:TEMP ('c2k-install-' + [guid]::NewGuid().ToString('N') + '.ps1'); try { Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 '${deviceOrigin}/downloads/install.ps1' -OutFile $p; & "$env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $p -Server '${deviceOrigin}' } finally { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue }`;
+  const windowsTarget = downloadTarget?.startsWith('win-') ?? installSystem === 'windows';
+  const upgradeCommand = windowsTarget
+    ? windowsInstallCommand.replace(' } finally', ' -Upgrade } finally')
+    : `${unixInstallCommand} --upgrade`;
   const installCommand = secureInstallOrigin
     ? installSystem === 'windows'
       ? windowsInstallCommand
       : unixInstallCommand
     : '';
-  const windowsTarget = downloadTarget?.startsWith('win-') ?? installSystem === 'windows';
   const manualLauncher = windowsTarget ? '.\\c2k-runtime.cmd' : './c2k-runtime';
   const serviceLauncher = windowsTarget
     ? '& "$env:LOCALAPPDATA\\Code2Knowledge\\runtime\\c2k-runtime.cmd"'
@@ -596,7 +599,9 @@ export default function DevicesPage(props: PageProps) {
                   <Space>
                     输入配对码
                     <ContextInfo label="配对码说明">
-                      将配对码粘贴到终端，5 分钟内有效，仅可使用一次。连接后自动扫描已安装的 CLI。
+                      {installSystem === 'windows'
+                        ? '安装提示出现后，复制配对码并回到终端按回车。5 分钟内仅可使用一次。'
+                        : '将配对码粘贴到终端，5 分钟内有效，仅可使用一次。连接后自动扫描已安装的 CLI。'}
                     </ContextInfo>
                   </Space>
                 ),
@@ -736,10 +741,16 @@ export default function DevicesPage(props: PageProps) {
               <h3 id="device-service-title">后台服务</h3>
               <ContextInfo label="后台服务说明">
                 Windows 和 macOS 登录后自动恢复；Linux 需要 systemd 用户服务及
-                linger。平台在线以设备心跳为准。
+                linger。旧设备请在任务结束后升级一次，保留配对，之后空闲时自动更新。
               </ContextInfo>
             </div>
             <div className="device-command-list">
+              {secureInstallOrigin && deviceOrigin.startsWith('https://') && (
+                <DeviceCommand
+                  label={windowsTarget ? '升级 Windows' : '升级 Mac/Linux'}
+                  command={upgradeCommand}
+                />
+              )}
               <DeviceCommand label="检查状态" command={`${serviceLauncher} service status`} />
               <DeviceCommand label="启动服务" command={`${serviceLauncher} service start`} />
               <DeviceCommand label="停止服务" command={`${serviceLauncher} service stop`} />

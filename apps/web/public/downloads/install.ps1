@@ -1,6 +1,6 @@
 ﻿# Windows设备安装入口；仅下载校验后的自带Node包，当前用户登录后恢复，不要求管理员或本机Node。
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$Server)
+param([Parameter(Mandatory=$true)][string]$Server,[switch]$Upgrade)
 $ErrorActionPreference = 'Stop'
 
 <# .SYNOPSIS 校验平台origin，生产只允许HTTPS，本机调试允许回环HTTP；禁止身份、路径、查询和片段。
@@ -86,6 +86,40 @@ function Expand-RuntimeArchive([string]$Archive, [string]$Directory) {
     } finally { $zip.Dispose() }
 }
 
+<# .SYNOPSIS 用户按回车后读取剪贴板，或使用遮罩输入。仅通过标准输入传递通过格式检查的配对码。
+.PARAMETER Directory 已安装的运行时目录。
+.PARAMETER Origin 经校验的平台地址。
+.OUTPUTS 成功时启动当前用户服务，失败时保留程序和设备数据。 #>
+function Connect-InstalledRuntime([string]$Directory, [string]$Origin) {
+    $launcher = Join-Path $Directory 'c2k-runtime.cmd'
+    if (!(Test-Path -LiteralPath $launcher -PathType Leaf)) { throw '安装不完整，请备份安装目录后重新安装' }
+    $deviceHome = if ($env:C2K_RUNTIME_HOME) { $env:C2K_RUNTIME_HOME } else { Join-Path $env:USERPROFILE '.code2knowledge/runtime' }
+    if (Test-Path -LiteralPath (Join-Path $deviceHome 'device.json')) {
+        Write-Host ('已有配对记录，未更换平台。恢复原服务请运行：& "' + $launcher + '" service install')
+        return
+    }
+    while ($true) {
+        $inputCode = Read-Host '复制平台配对码后直接按回车读取剪贴板，或在此粘贴后回车（输入已遮罩，Ctrl+C 取消）' -AsSecureString
+        try {
+            if ($inputCode.Length -gt 0) {
+                $code = [System.Net.NetworkCredential]::new('', $inputCode).Password.Trim()
+            } else {
+                try { $code = ([string](Get-Clipboard -Raw -ErrorAction Stop)).Trim() }
+                catch { Write-Warning '无法读取剪贴板，请直接粘贴后回车'; continue }
+            }
+            if (!$code) { Write-Warning '未读取到文本，请重新复制配对码'; continue }
+            if ($code -cnotmatch '^[A-Za-z0-9_-]{43}$') { Write-Warning ('读取到 ' + $code.Length + ' 个字符，需 43 位字母、数字、短横线或下划线。请重新复制'); continue }
+            Write-Host '已读取 43 位配对码，格式正确，正在连接平台…'
+            $code | & $launcher connect --server $Origin
+            if ($LASTEXITCODE -ne 0) { Write-Warning '配对未完成，按上方提示处理后重新执行安装命令，无需卸载'; exit 1 }
+            break
+        } finally { $code = $null; $inputCode.Dispose() }
+    }
+    & $launcher service install
+    if ($LASTEXITCODE -ne 0) { throw ('已配对，后台任务安装失败。请执行：& "' + $launcher + '" service install') }
+    Write-Host '已安装后台任务，当前用户登录后自动恢复。请在设备管理确认在线状态。'
+}
+
 $temporary = $null
 $installed = $false
 try {
@@ -96,7 +130,18 @@ try {
     $target = switch ($architecture.ToUpperInvariant()) { 'AMD64' { 'win-x64' } 'ARM64' { 'win-arm64' } default { throw '仅支持Windows x64和ARM64' } }
     $parent = Join-Path $env:LOCALAPPDATA 'Code2Knowledge'
     $destination = Join-Path $parent 'runtime'
-    if (Test-Path -LiteralPath $destination) { throw '安装目录已存在；请先使用原目录维护或卸载，不覆盖已有运行时' }
+    if ($Upgrade) {
+        $deviceHome = if ($env:C2K_RUNTIME_HOME) { $env:C2K_RUNTIME_HOME } else { Join-Path $env:USERPROFILE '.code2knowledge/runtime' }
+        if (!$origin.StartsWith('https://') -or !(Test-Path -LiteralPath (Join-Path $deviceHome 'device.json') -PathType Leaf)) { throw '升级需要 HTTPS 平台和已有配对记录' }
+        $launcher = Join-Path $destination 'c2k-runtime.cmd'
+        if (!(Test-Path -LiteralPath $launcher -PathType Leaf) -or ((Get-Item -LiteralPath $destination).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw '请检查原安装目录' }
+    } elseif (Test-Path -LiteralPath $destination) {
+        Write-Host '检测到已有安装，跳过下载。'
+        Write-Host ('请确认使用原安装目录：' + $destination)
+        $answer = Read-Host '继续使用已有运行时配对？[y/N]'
+        if ($answer -eq 'y') { Connect-InstalledRuntime $destination $origin }
+        return
+    }
     $temporary = Join-Path $env:LOCALAPPDATA ('c2k-install-' + [Guid]::NewGuid().ToString('N'))
     [IO.Directory]::CreateDirectory($temporary) | Out-Null
     Set-PrivateInstallDirectory $temporary
@@ -119,20 +164,32 @@ try {
     foreach ($rule in $parentAcl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])) {
         if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin @($currentSid,'S-1-5-18','S-1-5-32-544')) { throw '安装父目录权限过宽；请先由本人检查并收紧ACL' }
     }
+    if ($Upgrade) {
+        $backup = $destination + '.backup-' + [Guid]::NewGuid().ToString('N')
+        & $launcher service uninstall
+        if ($LASTEXITCODE -ne 0) { throw '原服务卸载失败' }
+        try {
+            [IO.Directory]::Move($destination,$backup)
+            [IO.Directory]::Move((Join-Path $temporary 'runtime'),$destination)
+            Set-PrivateInstallDirectory $destination
+            & $launcher service install
+            if ($LASTEXITCODE -ne 0) { throw '新版服务安装失败' }
+            Write-Host ('自动更新已启用，原程序备份在 ' + $backup)
+            return
+        } catch {
+            if (Test-Path -LiteralPath $backup) {
+                if (Test-Path -LiteralPath $destination) { [IO.Directory]::Move($destination,($backup + '.failed')) }
+                [IO.Directory]::Move($backup,$destination)
+            }
+            & $launcher service install
+            throw
+        }
+    }
     # 同卷Move原子发布，不覆盖已有目录；ACL继承原私有临时目录，避免程序被其他用户替换。
     [IO.Directory]::Move((Join-Path $temporary 'runtime'),$destination)
     Set-PrivateInstallDirectory $destination
     $installed = $true
-    $node = Join-Path $destination 'node/node.exe'
-    $env:PATH = (Join-Path $destination 'node') + ';' + $env:PATH
-    & $node (Join-Path $destination 'runtime-windows-bootstrap.cjs')
-    if ($LASTEXITCODE -ne 0) { throw '依赖初始化失败' }
-    & $node (Join-Path $destination 'dist/cli.js') connect --server $origin
-    if ($LASTEXITCODE -ne 0) { throw '配对未完成；请使用安装目录中的CLI重新connect' }
-    & $node (Join-Path $destination 'dist/cli.js') service install
-    if ($LASTEXITCODE -ne 0) { throw '后台任务安装失败；请使用service install重试' }
-    Write-Host ('已安装：' + $destination)
-    Write-Host '当前用户登录后自动恢复；平台在线状态以真实心跳为准。'
+    Connect-InstalledRuntime $destination $origin
 } catch {
     if ($installed) { Write-Warning '安装目录已保留，可通过其中的c2k-runtime.cmd继续配对或维护。' }
     throw

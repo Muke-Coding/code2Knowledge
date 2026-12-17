@@ -48,6 +48,18 @@ public class CatalogController {
     }
 
     /**
+     * 更新当前企业中可见的系统，保留原系统标识与授权。
+     *
+     * @param id 系统标识
+     * @param input 名称和说明
+     * @return 更新后的系统
+     */
+    @PutMapping("/{id}")
+    public SystemVO update(@PathVariable String id, @RequestBody CreateSystemDTO input) {
+        return catalog.update(id, input);
+    }
+
+    /**
      * @param id 同企业系统UUID，不为空
      * @return 读取授权列表，需catalog.grant会话，401/403/404，无副作用
      */

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.code2knowledge.knowledge.mapper.SystemKnowledgeMapper">
+    <select id="systemExists" resultType="int">
+        SELECT count(*) FROM c2k_system WHERE tenant_id=#{tenant} AND id=#{system} AND deleted_at IS NULL
+    </select>
+
+    <select id="bySystem" resultType="com.code2knowledge.knowledge.domain.vo.KnowledgeCollectionVO">
+        SELECT system_id,id,name,COALESCE(active_release_id,'') AS active_release_id,revision
+        FROM c2k_knowledge_collection WHERE tenant_id=#{tenant} AND system_id=#{system} AND deleted_at IS NULL
+    </select>
+
+    <insert id="provision">
+        INSERT INTO c2k_knowledge_collection(id,tenant_id,name,system_id)
+        SELECT #{id},tenant_id,name,id FROM c2k_system WHERE tenant_id=#{tenant} AND id=#{system} AND deleted_at IS NULL
+        ON CONFLICT DO NOTHING
+    </insert>
+
+    <select id="containsSource" resultType="int">
+        SELECT count(*) FROM c2k_source_system b JOIN c2k_source s ON s.id=b.source_id AND s.tenant_id=b.tenant_id
+        WHERE b.tenant_id=#{tenant} AND b.system_id=#{system} AND b.source_id=#{source} AND s.deleted_at IS NULL
+    </select>
+
+    <select id="candidateSystem" resultType="string">
+        SELECT COALESCE(c.target_system_id, (
+            SELECT NULLIF(w.definition-&gt;&gt;'systemId','') FROM c2k_workorder w
+            JOIN c2k_workorder_execution e ON e.workorder_id=w.id
+            WHERE w.tenant_id=c.tenant_id AND e.task_id=c.task_id LIMIT 1
+        )) FROM c2k_candidate c WHERE c.tenant_id=#{tenant} AND c.id=#{candidate}
+    </select>
+
+    <update id="assignCandidate">
+        UPDATE c2k_candidate SET target_system_id=#{system}
+        WHERE tenant_id=#{tenant} AND id=#{candidate} AND (target_system_id IS NULL OR target_system_id=#{system})
+    </update>
+
+    <select id="bindingBlockers" resultType="int">
+        SELECT (SELECT count(*) FROM c2k_knowledge_release r WHERE r.collection_id=c.id)
+             + (SELECT count(*) FROM c2k_knowledge_grant g WHERE g.collection_id=c.id)
+             + (SELECT count(*) FROM c2k_gitlab_binding b WHERE b.collection_id=c.id)
+             + (SELECT count(*) FROM c2k_knowledge_package p WHERE p.collection_id=c.id)
+             + (SELECT count(*) FROM c2k_mcp_collection m WHERE m.collection_id=c.id)
+        FROM c2k_knowledge_collection c WHERE c.tenant_id=#{tenant} AND c.system_id=#{system} AND c.deleted_at IS NULL
+    </select>
+
+    <update id="retirePlaceholder">
+        UPDATE c2k_knowledge_collection SET deleted_at=current_timestamp,system_id=NULL,revision=revision+1
+        WHERE tenant_id=#{tenant} AND system_id=#{system} AND deleted_at IS NULL AND active_release_id IS NULL
+    </update>
+
+    <update id="bind">
+        UPDATE c2k_knowledge_collection c SET system_id=#{system},revision=revision+1,name=s.name
+        FROM c2k_system s WHERE c.tenant_id=#{tenant} AND c.id=#{id} AND c.system_id IS NULL AND c.revision=#{revision}
+          AND c.deleted_at IS NULL AND s.id=#{system} AND s.tenant_id=c.tenant_id AND s.deleted_at IS NULL
+    </update>
+
+    <update id="rename">
+        UPDATE c2k_knowledge_collection c SET name=s.name FROM c2k_system s
+        WHERE c.tenant_id=#{tenant} AND c.system_id=#{system} AND s.id=c.system_id AND s.tenant_id=c.tenant_id AND c.deleted_at IS NULL
+    </update>
+</mapper>

@@ -160,6 +160,20 @@ class GitLabIT {
                                 && exchange.getRequestMethod().equals("POST")) {
                             lastWrite.set(json.readTree(exchange.getRequestBody()));
                             posts.incrementAndGet();
+                            // 远端提交后的blob必须反映实际回写的审核版本，不能继续返回原始pending资产。
+                            for (JsonNode action : lastWrite.get().path("actions")) {
+                                String file = action.path("file_path").asText();
+                                for (Map<String, String> entry : entries) {
+                                    if (file.endsWith(
+                                            "/"
+                                                    + entry.get("path")
+                                                            .substring("knowledge/".length())))
+                                        blobs.put(
+                                                entry.get("id"),
+                                                java.util.Base64.getDecoder()
+                                                        .decode(action.path("content").asText()));
+                                }
+                            }
                             exported.set(true);
                             response = json.writeValueAsBytes(Map.of("id", "c".repeat(40)));
                         } else if (path.contains("/commits/")) {
@@ -232,12 +246,16 @@ class GitLabIT {
                                             "合成GitLab",
                                             "writeEnabled",
                                             true)));
-            String collection =
+            String system =
                     call(
                                     admin,
-                                    post("/api/v1/knowledge"),
+                                    post("/api/v1/systems"),
                                     Map.of("name", "GitLab验收-" + UUID.randomUUID()),
                                     201)
+                            .path("id")
+                            .asText();
+            String collection =
+                    call(admin, get("/api/v1/knowledge/system/" + system), Map.of(), 200)
                             .path("id")
                             .asText();
             String url = "/api/v1/knowledge/" + collection + "/gitlab";
@@ -349,14 +367,7 @@ class GitLabIT {
             JsonNode inspection = call(admin, post(url + "/inspect"), Map.of(), 200);
             assertEquals("a".repeat(40), inspection.path("commit").asText());
             assertEquals(files.size(), inspection.path("report").path("assets").size());
-            String system =
-                    call(
-                                    admin,
-                                    post("/api/v1/systems"),
-                                    Map.of("name", "GitLab系统-" + UUID.randomUUID()),
-                                    201)
-                            .path("id")
-                            .asText();
+
             String source =
                     call(
                                     admin,
@@ -482,6 +493,19 @@ class GitLabIT {
             assertTrue(delivery.path("branch").asText().startsWith("c2k/"));
             assertEquals(delivery, call(admin, post(url + "/exports"), output, 200));
             assertEquals(1, posts.get());
+            String reviewedRules =
+                    lastWrite.get().path("actions").findValues("content").stream()
+                            .map(
+                                    value ->
+                                            new String(
+                                                    java.util.Base64.getDecoder()
+                                                            .decode(value.asText()),
+                                                    StandardCharsets.UTF_8))
+                            .filter(value -> value.contains("RULE:refund:positive"))
+                            .findFirst()
+                            .orElseThrow();
+            assertTrue(reviewedRules.contains("review_status: confirmed"));
+            assertTrue(reviewedRules.contains("reviewer:"));
             assertEquals("a".repeat(40), lastWrite.get().path("start_sha").asText());
             conflict.set(true);
             call(admin, post(url + "/exports"), output, 409);

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** 运行时CLI入口；支持私有配对、前台或后台服务、自动使用设备Git权限拉取代码来源、资料根许可及多来源逆向；不支持自动升级。 */
+/** 运行时CLI入口；支持私有配对、前台或后台服务、自动使用设备Git权限拉取代码来源、资料根许可及多来源逆向；正式分发包的后台服务支持自动升级。 */
 import { manageService, type ServiceAction } from './service.js';
 import { startBackground } from './background.js';
 import { bindDocuments, unbindDocuments } from './document-bindings.js';
@@ -16,6 +16,8 @@ import { hostname } from 'node:os';
 import { createInterface } from 'node:readline';
 import { Writable } from 'node:stream';
 
+/** 仅包含可公开的输入提示，不携带用户输入。 */
+class PairingInputError extends Error {}
 /**
  * 从标准输入读取配对码，TTY不回显；禁止把码放命令参数/环境变量，避免历史记录和进程列表泄露。
  * @returns 去首尾空格的单次码，不为空。
@@ -30,9 +32,11 @@ async function pairingCode(): Promise<string> {
     try {
       return await new Promise((done, reject) => {
         reader.once('line', (line) =>
-          line.length <= 256 ? done(line.trim()) : reject(new Error('配对码超长')),
+          line.length <= 256
+            ? done(line.trim())
+            : reject(new PairingInputError('输入过长，请仅复制 43 位配对码')),
         );
-        reader.once('SIGINT', () => reject(new Error('已取消')));
+        reader.once('SIGINT', () => reject(new PairingInputError('已取消配对')));
       });
     } finally {
       reader.close();
@@ -42,7 +46,7 @@ async function pairingCode(): Promise<string> {
   let result = '';
   for await (const chunk of process.stdin) {
     result += String(chunk);
-    if (result.length > 256) throw new Error('配对码超长');
+    if (result.length > 256) throw new PairingInputError('输入过长，请仅复制 43 位配对码');
   }
   return result.trim();
 }
@@ -157,11 +161,41 @@ export async function main(args: string[]): Promise<void> {
       args[1] === '--server' &&
       args[2]
     ) {
-      const server = serverOrigin(args[2]);
-      requireUnpaired(home);
-      const credential = await pair(server, await pairingCode(), args[4] ?? hostname());
-      saveDevice(home, { server, ...credential });
-      console.log('设备已配对；执行service install安装并启动系统服务');
+      let stage = '平台地址不合法，请检查 HTTPS 地址';
+      try {
+        const server = serverOrigin(args[2]);
+        stage = '设备目录检查失败，请检查当前用户的目录所有权和访问权限';
+        requireUnpaired(home);
+        const name = (args[4] ?? hostname()).trim();
+        if (!name || name.length > 80)
+          throw new PairingInputError('请用 --name 指定 1 至 80 字符的设备名称');
+        stage = '未能读取配对码，请重新输入';
+        const code = await pairingCode();
+        if (!code) throw new PairingInputError('未收到配对码，请复制后重新输入');
+        if (!/^[A-Za-z0-9_-]{43}$/.test(code))
+          throw new PairingInputError(
+            `配对码格式错误，收到 ${code.length} 个字符，请复制完整的 43 位配对码`,
+          );
+        stage = '平台响应格式异常，请检查平台与运行时版本';
+        const credential = await pair(server, code, name);
+        stage =
+          '平台已接受配对，但本机保存失败。请检查设备目录权限和磁盘空间，核对平台设备记录后重新生成配对码';
+        saveDevice(home, { server, ...credential });
+        console.log('设备已配对，凭证已保存。执行 service install 安装并启动系统服务');
+      } catch (error) {
+        if (error instanceof AlreadyPairedError) throw error;
+        if (error instanceof PairingInputError) stage = error.message;
+        if (error instanceof ConnectionFailure) {
+          if (error.status === 401)
+            stage =
+              '平台拒绝配对（401），请检查设备接入权限并使用新生成的配对码，5 分钟内仅可使用一次';
+          else if (error.status === 409) stage = '平台不支持当前协议（409），请下载新版运行时';
+          else if (error.status) stage = `平台配对请求失败（HTTP ${error.status}）`;
+          else stage = '未获得有效配对响应，请检查网络、证书与平台接口';
+        }
+        console.error(stage);
+        process.exitCode = 1;
+      }
       return;
     }
     if (

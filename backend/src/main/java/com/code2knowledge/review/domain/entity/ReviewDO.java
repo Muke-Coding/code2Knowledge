@@ -2,7 +2,7 @@ package com.code2knowledge.review.domain.entity;
 
 import lombok.Data;
 
-/** 审核持久化快照；不改候选、来源版本或发布状态。 */
+/** 审核决定持久化快照；整包确认另存审核副本，原始候选、来源版本和发布状态不改。 */
 @Data
 public class ReviewDO {
     /** 审核UUID。 */

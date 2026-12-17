@@ -16,8 +16,53 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 @RequestMapping("/api/v1/knowledge")
 public class KnowledgeController {
+    /** 系统知识归属及旧数据关联，不扩大内容授权。 */
+    private final com.code2knowledge.knowledge.service.SystemKnowledgeService systemKnowledge;
+
     /** 短事务发布和统一授权查询服务，不直接访问Mapper。 */
     private final KnowledgeService service;
+
+    /**
+     * @param system 系统UUID @return 对应知识元数据；会话及知识/工单动作，403/404，无写副作用
+     */
+    @GetMapping("/system/{system}")
+    public KnowledgeCollectionVO system(@PathVariable String system) {
+        return systemKnowledge.get(system);
+    }
+
+    /**
+     * @param id 旧知识库UUID @param input 系统与版本 @return
+     *     保留原ACL和发布的关联结果；CSRF、knowledge.grant与catalog.update，409冲突
+     */
+    @PutMapping("/{id}/system")
+    public KnowledgeCollectionVO bindSystem(
+            @PathVariable String id, @RequestBody SystemKnowledgeBindDTO input) {
+        if (input == null || input.getRevision() == null || input.getSystemId() == null)
+            throw new com.code2knowledge.common.exception.ApiException(
+                    400, "INVALID_BINDING", "请选择系统和知识版本");
+        return systemKnowledge.bind(id, input.getSystemId(), input.getRevision());
+    }
+
+    /**
+     * @param review 已确认审核UUID @return 所属系统知识元数据；会话、knowledge.publish与候选当前资格，409历史归属待确认
+     */
+    @GetMapping("/review/{review}/target")
+    public KnowledgeCollectionVO target(@PathVariable String review) {
+        return service.target(review, null);
+    }
+
+    /**
+     * @param review 审核UUID @param input 明确系统选择 @return
+     *     历史成果固定归属；CSRF、knowledge.publish与来源范围，409不覆盖既有归属
+     */
+    @PutMapping("/review/{review}/target")
+    public KnowledgeCollectionVO assignTarget(
+            @PathVariable String review, @RequestBody SystemKnowledgeBindDTO input) {
+        if (input == null || input.getSystemId() == null)
+            throw new com.code2knowledge.common.exception.ApiException(
+                    400, "SYSTEM_REQUIRED", "请选择所属系统");
+        return service.target(review, input.getSystemId());
+    }
 
     /**
      * @return 当前部署关键词/语义能力，无配置地址或密钥；会话/knowledge.read，401/403，无模型调用
@@ -89,7 +134,7 @@ public class KnowledgeController {
 
     /**
      * @param input 显式名称
-     * @return 201新集合；会话/CSRF/knowledge.publish，400参数/409重名；无执行或发布内容副作用
+     * @return 此入口固定409；会话/CSRF/knowledge.publish，知识库随系统创建，不再允许单独创建
      */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)

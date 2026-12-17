@@ -36,6 +36,12 @@ const source = {
   revision: 3,
   canAnalyze: true,
 };
+/** @param page 已打开的导入窗口 @returns 显式选定所属系统后才允许查询仓库和提交导入 */
+async function chooseSystem(page: Page): Promise<void> {
+  await page.getByRole('combobox', { name: '所属系统', exact: true }).click();
+  await page.locator('.ant-select-item-option').filter({ hasText: '合成系统' }).click();
+}
+
 /** @param page 独立浏览器页面 @param permissions 当前合成权限动作 @param initial 当前知识URL，默认外层列表 @param published 是否提供已发布包，默认未发布 @returns 以实际路由和主题挂载知识页，不依赖本机用户 */
 async function mount(
   page: Page,
@@ -46,6 +52,18 @@ async function mount(
   const release = published ? 'release-test' : '';
   await page.route('**/api/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path === '/api/v1/systems')
+      return route.fulfill({ json: [{ id: 'product', name: '合成系统', description: '' }] });
+    if (path === '/api/v1/knowledge/system/product')
+      return route.fulfill({
+        json: {
+          systemId: 'product',
+          id: 'collection-test',
+          name: '合成系统',
+          activeReleaseId: release,
+          revision: 0,
+        },
+      });
     if (path === '/api/v1/knowledge/collection-test/gitlab/scan')
       return route.fulfill({
         json: { commit: 'e'.repeat(40), revision: 1, directories: ['knowledge'], nextPage: 0 },
@@ -113,10 +131,14 @@ async function mount(
         json: { id: 'collection-test', name: '合成知识库', activeReleaseId: release, revision: 0 },
       });
     if (path === '/api/v1/knowledge/collection-test/releases') return route.fulfill({ json: [] });
-    if (path === '/api/v1/sources')
+    if (path === '/api/v1/sources') {
+      expect(new URL(route.request().url()).searchParams.get('systemId')).toBe('product');
       return route.fulfill({ json: { items: [source], page: 1, total: 1 } });
+    }
     if (path === '/api/v1/candidates/import/inspect') return route.fulfill({ json: report });
-    if (path === '/api/v1/candidates/import')
+    if (path === '/api/v1/candidates/import') {
+      expect(route.request().postData()).toContain('name="systemId"');
+      expect(route.request().postData()).toContain('product');
       return route.fulfill({
         status: 201,
         json: {
@@ -127,6 +149,7 @@ async function mount(
           mode: 'IMPORTED',
         },
       });
+    }
     return route.fulfill({
       status: 404,
       json: { code: 'NOT_FOUND', message: '合成测试未提供该资源' },
@@ -198,6 +221,7 @@ for (const width of [380, 900, 1440]) {
     await mount(page);
     await page.getByRole('button', { name: '导入知识库', exact: true }).click();
     await expect(page.getByRole('button', { name: '导入候选', exact: true })).toBeDisabled();
+    await chooseSystem(page);
     await page.locator('input[type=file]').setInputFiles({
       name: 'skill-knowledge.zip',
       mimeType: 'application/zip',
@@ -266,6 +290,7 @@ test('资料来源不在第一页仍可选择，导入失败保留映射重试',
     }),
   );
   await page.getByRole('button', { name: '导入知识库', exact: true }).click();
+  await chooseSystem(page);
   await page.locator('input[type=file]').setInputFiles({
     name: 'skill.zip',
     mimeType: 'application/zip',
@@ -385,8 +410,7 @@ for (const width of [380, 900, 1440]) {
     await page.getByRole('combobox', { name: '导入方式', exact: true }).focus();
     await page.keyboard.press('ArrowDown');
     await page.getByText('GitLab 知识仓库', { exact: true }).click();
-    await page.getByRole('combobox', { name: '已关联知识库' }).click();
-    await page.locator('.ant-select-item-option').filter({ hasText: '合成知识库' }).click();
+    await chooseSystem(page);
     await page.getByRole('button', { name: '扫描知识目录', exact: true }).click();
     await page.getByRole('checkbox', { name: 'Select all' }).check();
     await page.getByRole('button', { name: '检查选中目录', exact: true }).click();
@@ -561,8 +585,7 @@ test('GitLab批量分页去重、独立校验失败与导入重试', async ({ pa
   await page.getByRole('combobox', { name: '导入方式', exact: true }).focus();
   await page.keyboard.press('ArrowDown');
   await page.getByText('GitLab 知识仓库', { exact: true }).click();
-  await page.getByRole('combobox', { name: '已关联知识库' }).click();
-  await page.locator('.ant-select-item-option').filter({ hasText: '合成知识库' }).click();
+  await chooseSystem(page);
   await page.getByRole('button', { name: '扫描知识目录', exact: true }).click();
   await page.getByRole('button', { name: '加载更多目录', exact: true }).click();
   await expect(page.getByText('knowledge/a', { exact: true })).toHaveCount(1);
@@ -578,4 +601,104 @@ test('GitLab批量分页去重、独立校验失败与导入重试', async ({ pa
   await page.getByRole('button', { name: '导入候选', exact: true }).click();
   await expect(page.getByText('已导入', { exact: true })).toHaveCount(2);
   expect(imported).toEqual(['knowledge/a', 'knowledge/b', 'knowledge/b']);
+});
+
+// 多包当前快照继承的旧包即便不是activeRelease，也必须同时支持激活及显式审核版本升级。
+test('继承历史包同时显示激活与升级审核版本，升级不自动切换旧快照', async ({ page }) => {
+  await mount(
+    page,
+    ['knowledge.read', 'knowledge.publish'],
+    '/knowledge?collection=collection-test',
+    true,
+  );
+  const legacy = {
+    id: 'legacy-release',
+    collectionId: 'collection-test',
+    candidateId: 'candidate-old',
+    reviewId: 'review-old',
+    digest: 'a'.repeat(64),
+    state: 'READY',
+    message: '旧发布',
+    createdAt: '2026-12-01T00:00:00Z',
+    reviewedArtifact: false,
+  };
+  await page.route('**/api/v1/knowledge/collection-test/releases', async (route) => {
+    if (route.request().method() === 'POST') {
+      expect(route.request().postDataJSON()).toEqual({
+        reviewId: 'review-old',
+        revision: 0,
+        upgradeReleaseId: 'legacy-release',
+        packageId: '',
+        packageName: '',
+      });
+      return route.fulfill({
+        json: { ...legacy, id: 'new-reviewed-release', reviewedArtifact: true, state: 'QUEUED' },
+      });
+    }
+    return route.fulfill({ json: [legacy] });
+  });
+  await page.route('**/api/v1/knowledge/collection-test/packages', (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: '11111111-1111-4111-8111-111111111111',
+          name: '继承历史包',
+          originReleaseId: 'legacy-release',
+        },
+      ],
+    }),
+  );
+  await page.getByRole('button', { name: '刷新知识', exact: true }).click();
+  await page.getByRole('button', { name: '知识库设置', exact: true }).click();
+  await page.getByRole('tab', { name: '发布历史', exact: true }).click();
+  await expect(page.getByRole('button', { name: '激活', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '升级审核版本', exact: true }).click();
+  await expect(page.getByText('升级此包的审核版本？', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '构建审核版本', exact: true }).click();
+  await expect(page.getByRole('button', { name: '构建审核版本', exact: true })).not.toBeVisible();
+});
+
+/** 未指定系统时不查询全量仓库；切换系统清空包和映射，避免错误归属导入。 */
+test('导入按系统查询仓库，切换系统清空旧包与映射', async ({ page }) => {
+  await mount(page);
+  const systems: string[] = [];
+  await page.route('**/api/v1/systems', (route) =>
+    route.fulfill({
+      json: [
+        { id: 'product', name: '合成系统', description: '' },
+        { id: 'payment', name: '支付系统', description: '' },
+      ],
+    }),
+  );
+  await page.route('**/api/v1/sources?**', (route) => {
+    const system = new URL(route.request().url()).searchParams.get('systemId') ?? '';
+    systems.push(system);
+    return route.fulfill({
+      json: {
+        items: system === 'product' ? [source] : [],
+        page: 1,
+        total: system === 'product' ? 1 : 0,
+      },
+    });
+  });
+  await page.getByRole('button', { name: '导入知识库', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: '所属系统', exact: true })).toBeVisible();
+  expect(systems).toEqual([]);
+  await chooseSystem(page);
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'skill.zip',
+    mimeType: 'application/zip',
+    buffer: Buffer.from('synthetic'),
+  });
+  await page.getByRole('combobox', { name: '关联来源 fixture-core' }).click();
+  await page.locator('.ant-select-item-option').filter({ hasText: '合成仓库' }).click();
+  await expect(page.getByRole('button', { name: '导入候选', exact: true })).toBeEnabled();
+  await page.getByRole('combobox', { name: '所属系统', exact: true }).focus();
+  await page.keyboard.press('ArrowDown');
+  await page.locator('.ant-select-item-option').filter({ hasText: '支付系统' }).click();
+  await expect(page.getByRole('combobox', { name: '关联来源 fixture-core' })).toHaveCount(0);
+  await expect(page.getByText('skill.zip', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '导入候选', exact: true })).toBeDisabled();
+  await expect.poll(() => systems).toContain('payment');
+  expect(systems.every(Boolean)).toBe(true);
 });

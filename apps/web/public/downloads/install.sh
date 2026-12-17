@@ -14,6 +14,8 @@ cleanup() {
   fi
 }
 trap cleanup EXIT HUP INT TERM
+c2k_upgrade=false
+if [ "$#" -eq 2 ] && [ "$2" = '--upgrade' ]; then c2k_upgrade=true; set -- "$1"; fi
 if [ "$#" -ne 1 ]; then echo '用法：sh install.sh https://平台地址' >&2; exit 2; fi
 c2k_server=${1%/}
 # 引导不能依赖Node。仅接受无认证、路径、查询的HTTPS origin或显式回环开发地址。
@@ -29,7 +31,11 @@ if command -v sha256sum >/dev/null 2>&1; then c2k_hash=sha256sum
 elif command -v shasum >/dev/null 2>&1; then c2k_hash=shasum
 else echo '需要sha256sum或shasum用于安装包完整性校验' >&2; exit 1; fi
 c2k_install=${C2K_INSTALL_DIR:-"$HOME/.local/share/code2knowledge/runtime"}
-if [ -e "$c2k_install" ] || [ -L "$c2k_install" ]; then
+if [ "$c2k_upgrade" = true ]; then
+  [ -x "$c2k_install/c2k-runtime" ] && [ ! -L "$c2k_install" ] || exit 1
+  [ -f "${C2K_RUNTIME_HOME:-$HOME/.code2knowledge/runtime}/device.json" ] || { echo '未找到已配对的设备'; exit 1; }
+  case "$c2k_server" in https://*) ;; *) exit 1;; esac
+elif [ -e "$c2k_install" ] || [ -L "$c2k_install" ]; then
   printf '安装目录已存在，不会覆盖。新版包可执行：\n"%s/c2k-runtime" connect --server "%s"\n"%s/c2k-runtime" service install\n已配对时跳过connect；旧版包请先卸载其服务，再移至备份目录后安装，保留设备数据目录。\n' "$c2k_install" "$c2k_server" "$c2k_install" >&2
   exit 1
 fi
@@ -44,6 +50,22 @@ c2k_expected=$(awk -v name="$c2k_name.tar.gz" 'NR==1 && NF==2 && length($1)==64 
 if [ "$c2k_hash" = sha256sum ]; then c2k_actual=$(sha256sum "$c2k_download/runtime.tar.gz" | awk '{print $1}')
 else c2k_actual=$(shasum -a 256 "$c2k_download/runtime.tar.gz" | awk '{print $1}'); fi
 [ "$c2k_expected" = "$c2k_actual" ] || { echo '安装包校验失败，已停止' >&2; exit 1; }
+if [ "$c2k_upgrade" = true ]; then
+  c2k_backup="$c2k_install.backup-$(date +%Y%m%d%H%M%S)"
+  [ ! -e "$c2k_backup" ] || exit 1
+  mkdir "$c2k_download/new"
+  tar -xzf "$c2k_download/runtime.tar.gz" -C "$c2k_download/new" --strip-components=1
+  "$c2k_download/new/c2k-runtime" doctor --server "$c2k_server"
+  "$c2k_install/c2k-runtime" service uninstall
+  mv "$c2k_install" "$c2k_backup" || { "$c2k_install/c2k-runtime" service install; exit 1; }
+  if mv "$c2k_download/new" "$c2k_install" && "$c2k_install/c2k-runtime" service install; then
+    echo "自动更新已启用，原程序备份在 $c2k_backup"; exit 0
+  fi
+  if [ -d "$c2k_install" ]; then mv "$c2k_install" "$c2k_backup.failed"; fi
+  mv "$c2k_backup" "$c2k_install"
+  "$c2k_install/c2k-runtime" service install
+  exit 1
+fi
 mkdir -p "$(dirname "$c2k_install")"
 mkdir "$c2k_install"
 tar -xzf "$c2k_download/runtime.tar.gz" -C "$c2k_install" --strip-components=1

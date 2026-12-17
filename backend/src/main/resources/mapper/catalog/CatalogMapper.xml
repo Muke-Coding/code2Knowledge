@@ -68,9 +68,19 @@
 
     <!-- 仅计数拒绝删除所需引用，不向调用方泄露关联对象详情。 -->
     <select id="deletionBlockers" resultType="int">
-        SELECT count(*) FROM c2k_source_system b
+        SELECT (SELECT count(*) FROM c2k_source_system b
         JOIN c2k_source s ON s.tenant_id = b.tenant_id AND s.id = b.source_id
-        WHERE b.tenant_id = #{tenant} AND b.system_id = #{id} AND s.deleted_at IS NULL
+        WHERE b.tenant_id = #{tenant} AND b.system_id = #{id} AND s.deleted_at IS NULL)
+            + (SELECT count(*) FROM c2k_knowledge_collection c WHERE c.tenant_id=#{tenant} AND c.system_id=#{id} AND c.deleted_at IS NULL AND (c.active_release_id IS NOT NULL OR EXISTS(SELECT 1 FROM c2k_knowledge_release r WHERE r.collection_id=c.id)
+                OR EXISTS(SELECT 1 FROM c2k_knowledge_grant g WHERE g.collection_id=c.id)
+                OR EXISTS(SELECT 1 FROM c2k_gitlab_binding b WHERE b.collection_id=c.id)
+                OR EXISTS(SELECT 1 FROM c2k_knowledge_package p WHERE p.collection_id=c.id)
+                OR EXISTS(SELECT 1 FROM c2k_mcp_collection m WHERE m.collection_id=c.id)))
+            + (SELECT count(*) FROM c2k_workorder w WHERE w.tenant_id=#{tenant} AND w.definition-&gt;&gt;'systemId'=#{id} AND w.deleted_at IS NULL)
     </select>
 
+    <update id="updateMetadata">
+        UPDATE c2k_system SET name = #{system.name}, description = #{system.description}
+        WHERE tenant_id = #{system.tenantId} AND id = #{system.id} AND deleted_at IS NULL
+    </update>
 </mapper>

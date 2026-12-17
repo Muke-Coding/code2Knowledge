@@ -62,7 +62,7 @@
 
     <!-- 管理动作只扩大集合元数据范围，正文另核ACL。 -->
     <select id="list" resultType="com.code2knowledge.knowledge.domain.vo.KnowledgeCollectionVO">
-        SELECT c.id,c.name,COALESCE(c.active_release_id,'') AS active_release_id,c.revision
+        SELECT COALESCE(c.system_id,'') AS system_id,c.id,c.name,COALESCE(c.active_release_id,'') AS active_release_id,c.revision
         FROM c2k_knowledge_collection c
         WHERE c.deleted_at IS NULL AND c.tenant_id = #{tenant} AND (#{manage} OR <include refid="acl"/>)
           AND (#{keyword} = '' OR c.name ILIKE '%' || #{keyword} || '%' ESCAPE '\')
@@ -78,7 +78,7 @@
 
     <!-- 仅同企业元数据，不返回知识。 -->
     <select id="collection" resultType="com.code2knowledge.knowledge.domain.vo.KnowledgeCollectionVO">
-        SELECT id,name,COALESCE(active_release_id,'') AS active_release_id,revision
+        SELECT COALESCE(system_id,'') AS system_id,id,name,COALESCE(active_release_id,'') AS active_release_id,revision
         FROM c2k_knowledge_collection WHERE deleted_at IS NULL AND tenant_id = #{tenant} AND id = #{id}
     </select>
 
@@ -91,7 +91,7 @@
     <!-- 同企业重名返回0，由服务输出409。 -->
     <insert id="create">
         INSERT INTO c2k_knowledge_collection(id,tenant_id,name) VALUES(#{id},#{tenant},#{name})
-        ON CONFLICT(tenant_id,name) WHERE deleted_at IS NULL DO NOTHING
+        ON CONFLICT DO NOTHING
     </insert>
 
     <!-- 每类主体均限定企业，禁止跨企业UUID授权。 -->
@@ -126,8 +126,8 @@
 
     <!-- 排队记录持久化；部分唯一索引兜底每集合一个构建。 -->
     <insert id="publish">
-        INSERT INTO c2k_knowledge_release(id,tenant_id,collection_id,candidate_id,review_id,digest,state,expected_revision,actor_id,package_id,base_release_id)
-        VALUES(#{row.id},#{row.tenantId},#{row.collectionId},#{row.candidateId},#{row.reviewId},#{row.digest},'QUEUED',#{row.expectedRevision},#{row.actorId},#{row.packageId},#{row.baseReleaseId})
+        INSERT INTO c2k_knowledge_release(id,tenant_id,collection_id,candidate_id,review_id,digest,state,expected_revision,actor_id,package_id,base_release_id,review_artifact_id)
+        VALUES(#{row.id},#{row.tenantId},#{row.collectionId},#{row.candidateId},#{row.reviewId},#{row.digest},'QUEUED',#{row.expectedRevision},#{row.actorId},#{row.packageId},#{row.baseReleaseId},#{row.reviewArtifactId})
     </insert>
 
     <!-- 仅有限历史元数据，不透传候选内容。 -->
@@ -145,6 +145,8 @@
     <select id="existing" resultType="com.code2knowledge.knowledge.domain.entity.KnowledgeReleaseDO">
         SELECT * FROM c2k_knowledge_release
         WHERE tenant_id = #{tenant} AND collection_id = #{id} AND candidate_id = #{candidate} AND review_id = #{review}
+        ORDER BY (review_artifact_id IS NOT NULL) DESC, created_at DESC, id DESC
+        LIMIT 1
     </select>
 
     <!-- 企业写锁内与发布插入串行检查，避免同一工单跨集合重复排队；独立导入候选不改变原发布语义。 -->
@@ -177,9 +179,17 @@
 
     <!-- 后台只读同企业绑定，不面向用户暴露。 -->
     <select id="candidate" resultType="com.code2knowledge.candidate.domain.entity.CandidateDO">
-        SELECT c.* FROM c2k_candidate c
+        SELECT c.id,c.tenant_id,c.digest,c.task_id,c.attempt_id,c.owner_id,c.device_id,c.request_id,c.mode,c.created_at,
+            v.object_id AS reviewed_object_id,
+            COALESCE(v.report,c.report) AS report,
+            COALESCE(v.archive_sha256,c.archive_sha256) AS archive_sha256,
+            COALESCE(v.archive_bytes,c.archive_bytes) AS archive_bytes
+        FROM c2k_candidate c
         JOIN c2k_knowledge_release r ON r.candidate_id = c.id AND r.tenant_id = c.tenant_id
+        LEFT JOIN c2k_review_artifact v ON v.review_id = r.review_artifact_id AND v.tenant_id = r.tenant_id
+          AND v.candidate_id = c.id AND v.original_digest = c.digest
         WHERE r.id = #{id}
+          AND (r.review_artifact_id IS NULL OR v.review_id IS NOT NULL)
     </select>
 
     <!-- 租约有效才可结算。 -->

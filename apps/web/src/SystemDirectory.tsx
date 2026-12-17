@@ -1,4 +1,5 @@
 /** 系统与仓库统一入口；系统列表进入关联仓库管理，系统授权覆盖关联仓库范围，角色继续控制分析动作。 */
+import KnowledgeAccess from './KnowledgeAccess';
 import OperationNotice from './OperationNotice';
 import DeleteAction from './DeleteAction';
 import { useSearchParams } from 'react-router-dom';
@@ -37,10 +38,12 @@ import {
   listSystems,
   getSystem,
   createSystem,
+  updateSystem,
   listMembers,
   listGrants,
   setGrant,
   failureMessage,
+  systemKnowledge,
 } from './api';
 import { useList } from './use-list';
 /** 当前页面身份，仅用于显示管理操作，服务端仍独立授权。 */
@@ -65,13 +68,18 @@ interface SystemInput {
 export default function SystemDirectory(props: Props) {
   const [params, setParams] = useSearchParams();
   const activeSystem = params.get('system');
+  const [knowledge, setKnowledge] = useState<import('@c2k/contracts').KnowledgeCollection | null>(
+    null,
+  );
+  const canGrantKnowledge = props.session.permissions.includes('knowledge.grant');
   const admin = props.session.permissions.includes('catalog.grant');
   const { items, loading, error, reload } = useList(listSystems);
   const [query, setQuery] = useState(''),
     [keyword, setKeyword] = useState(''),
     [page, setPage] = useState(1);
   const filtered = items.filter((item) => item.name.toLowerCase().includes(keyword.toLowerCase()));
-  const [created, setCreated] = useState(false);
+  const [saved, setSaved] = useState('');
+  const [editing, setEditing] = useState<CatalogSystem | null>(null);
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [createError, setCreateError] = useState('');
@@ -84,6 +92,7 @@ export default function SystemDirectory(props: Props) {
   const [memberId, setMemberId] = useState<string>();
   const [grantBusy, setGrantBusy] = useState(false);
   const [departmentBusy, setDepartmentBusy] = useState(false);
+  const [knowledgeBusy, setKnowledgeBusy] = useState(false);
   const [grantNotice, setGrantNotice] = useState('');
   const detailGeneration = useRef(0);
   const grantControl = useRef<RefSelectProps>(null);
@@ -117,6 +126,21 @@ export default function SystemDirectory(props: Props) {
       if (generation === detailGeneration.current) setDetailLoading(false);
     }
   }, [selected, admin]);
+  useEffect(() => {
+    let active = true;
+    setKnowledge(null);
+    if (selected && canGrantKnowledge)
+      systemKnowledge(selected)
+        .then((value) => {
+          if (active) setKnowledge(value);
+        })
+        .catch((reason) => {
+          if (active) setDetailError(failureMessage(reason));
+        });
+    return () => {
+      active = false;
+    };
+  }, [selected, canGrantKnowledge]);
   // 选中对象或身份变化时清空详情；禁止前一系统授权响应污染后一系统。
   useEffect(() => {
     const pendingRequests = detailGeneration;
@@ -135,10 +159,11 @@ export default function SystemDirectory(props: Props) {
     setBusy(true);
     setCreateError('');
     try {
-      await createSystem(values.name, values.description ?? '');
+      if (editing) await updateSystem(editing.id, values.name, values.description ?? '');
+      else await createSystem(values.name, values.description ?? '');
       form.resetFields();
       setCreating(false);
-      setCreated(true);
+      setSaved(editing ? '系统已更新' : '系统已登记');
       await reload();
     } catch (reason) {
       setCreateError(failureMessage(reason));
@@ -153,7 +178,7 @@ export default function SystemDirectory(props: Props) {
    * @returns 操作完成，无业务返回。
    */
   async function permission(target: string, granted: boolean): Promise<void> {
-    if (!selected || grantBusy || departmentBusy) return;
+    if (!selected || grantBusy || departmentBusy || knowledgeBusy) return;
     setGrantBusy(true);
     setGrantNotice('');
     setDetailError('');
@@ -179,13 +204,13 @@ export default function SystemDirectory(props: Props) {
         {createError && !creating && (
           <OperationNotice className="form-alert" role="alert" type="error" message={createError} />
         )}
-        {created && (
+        {saved && (
           <OperationNotice
             className="form-alert"
             type="success"
-            message="系统已登记"
+            message={saved}
             closable
-            onClose={() => setCreated(false)}
+            onClose={() => setSaved('')}
           />
         )}
         <header className="page-heading">
@@ -243,6 +268,7 @@ export default function SystemDirectory(props: Props) {
                     icon={<PlusOutlined aria-hidden />}
                     onClick={() => {
                       setCreateError('');
+                      setEditing(null);
                       setCreating(true);
                     }}
                   >
@@ -256,7 +282,7 @@ export default function SystemDirectory(props: Props) {
             rowKey="id"
             dataSource={filtered}
             loading={loading}
-            scroll={{ x: 760 }}
+            scroll={{ x: 820 }}
             pagination={{
               current: page,
               pageSize: 20,
@@ -322,7 +348,7 @@ export default function SystemDirectory(props: Props) {
                 title: <span className="table-action-heading">操作</span>,
                 className: 'table-action-cell',
                 key: 'actions',
-                width: 280,
+                width: 332,
                 fixed: 'right',
                 render: (_: unknown, system: CatalogSystem) => (
                   <Space size={0}>
@@ -343,7 +369,19 @@ export default function SystemDirectory(props: Props) {
                         管理仓库
                       </Button>
                     )}
-                    {admin && (
+                    {props.session.permissions.includes('catalog.update') && (
+                      <Button
+                        type="link"
+                        onClick={() => {
+                          setCreateError('');
+                          setEditing(system);
+                          setCreating(true);
+                        }}
+                      >
+                        编辑
+                      </Button>
+                    )}
+                    {(admin || canGrantKnowledge) && (
                       <Button
                         type="link"
                         aria-label={`${system.name}系统授权`}
@@ -372,13 +410,13 @@ export default function SystemDirectory(props: Props) {
         <SystemWorkspace key={activeSystem} session={props.session} systemId={activeSystem} />
       )}
       <SettingsDialog
-        title="登记系统"
+        title={editing ? '编辑系统' : '登记系统'}
         open={creating}
         width={520}
         busy={busy}
         isDirty={() => form.isFieldsTouched()}
         onSave={() => form.submit()}
-        saveText="创建系统"
+        saveText={editing ? '保存' : '创建系统'}
         onClose={() => {
           if (!busy) {
             form.resetFields();
@@ -395,7 +433,16 @@ export default function SystemDirectory(props: Props) {
             className="form-alert"
           />
         )}
-        <Form form={form} layout="vertical" onFinish={submit} disabled={busy} requiredMark={false}>
+        <Form
+          key={editing?.id ?? 'new'}
+          initialValues={{ name: editing?.name ?? '', description: editing?.description ?? '' }}
+          preserve={false}
+          form={form}
+          layout="vertical"
+          onFinish={submit}
+          disabled={busy}
+          requiredMark={false}
+        >
           <Form.Item
             name="name"
             label="系统名称"
@@ -416,11 +463,11 @@ export default function SystemDirectory(props: Props) {
         aria-label={detail?.name ?? '系统详情'}
         open={selected !== null}
         width={720}
-        closable={!grantBusy && !departmentBusy}
-        maskClosable={!grantBusy && !departmentBusy}
-        keyboard={!grantBusy && !departmentBusy}
+        closable={!grantBusy && !departmentBusy && !knowledgeBusy}
+        maskClosable={!grantBusy && !departmentBusy && !knowledgeBusy}
+        keyboard={!grantBusy && !departmentBusy && !knowledgeBusy}
         onClose={() => {
-          if (!grantBusy && !departmentBusy) setSelected(null);
+          if (!grantBusy && !departmentBusy && !knowledgeBusy) setSelected(null);
         }}
         destroyOnHidden
       >
@@ -447,99 +494,103 @@ export default function SystemDirectory(props: Props) {
         ) : (
           detail && (
             <>
-              {admin && (
+              {(admin || canGrantKnowledge) && (
                 <Tabs
                   items={[
-                    {
-                      key: 'members',
-                      disabled: grantBusy || departmentBusy,
-                      label: '成员授权',
-                      children: (
-                        <section className="permission-section">
-                          <Form
-                            layout="vertical"
-                            onFinish={() => memberId && permission(memberId, true)}
-                          >
-                            <Form.Item label="添加成员">
-                              <div className="grant-form">
-                                <Select
-                                  ref={grantControl}
-                                  aria-label="选择授权成员"
-                                  placeholder="选择成员"
-                                  showSearch
-                                  optionFilterProp="label"
-                                  value={memberId}
-                                  onChange={setMemberId}
-                                  disabled={grantBusy}
-                                  options={members
-                                    .filter(
-                                      (member) =>
-                                        member.enabled &&
-                                        !grants.some((grant) => grant.memberId === member.id),
-                                    )
-                                    .map((member) => ({
-                                      value: member.id,
-                                      label: `${member.displayName} (${member.username})`,
-                                    }))}
-                                />
-                                <Button
-                                  htmlType="submit"
-                                  type="primary"
-                                  loading={grantBusy}
-                                  disabled={!memberId}
+                    ...(admin
+                      ? [
+                          {
+                            key: 'members',
+                            disabled: grantBusy || departmentBusy || knowledgeBusy,
+                            label: '成员授权',
+                            children: (
+                              <section className="permission-section">
+                                <Form
+                                  layout="vertical"
+                                  onFinish={() => memberId && permission(memberId, true)}
                                 >
-                                  授权
-                                </Button>
-                              </div>
-                            </Form.Item>
-                          </Form>
-                          <Table<Grant>
-                            rowKey="memberId"
-                            size="small"
-                            dataSource={grants}
-                            pagination={{
-                              pageSize: 10,
-                              hideOnSinglePage: false,
-                              showSizeChanger: false,
-                            }}
-                            locale={{ emptyText: '尚未授权成员' }}
-                            columns={[
-                              { title: '成员', dataIndex: 'displayName', ellipsis: true },
-                              {
-                                title: '动作',
-                                dataIndex: 'action',
-                                width: 120,
-                                render: () => <Tag color="blue">系统资源</Tag>,
-                              },
-                              {
-                                title: <span className="table-action-heading">操作</span>,
-                                className: 'table-action-cell',
-                                key: 'actions',
-                                width: 90,
-                                render: (_: unknown, grant: Grant) => (
-                                  <Popconfirm
-                                    title="撤销系统资源权限？"
-                                    description="该成员通过此项获得的系统及关联仓库权限将失效；其他独立授权仍有效。"
-                                    okText="撤销"
-                                    cancelText="取消"
-                                    onConfirm={() => permission(grant.memberId, false)}
-                                  >
-                                    <Button type="link" danger disabled={grantBusy}>
-                                      撤销
-                                    </Button>
-                                  </Popconfirm>
-                                ),
-                              },
-                            ]}
-                          />
-                        </section>
-                      ),
-                    },
-                    ...(props.session.permissions.includes('department.read')
+                                  <Form.Item label="添加成员">
+                                    <div className="grant-form">
+                                      <Select
+                                        ref={grantControl}
+                                        aria-label="选择授权成员"
+                                        placeholder="选择成员"
+                                        showSearch
+                                        optionFilterProp="label"
+                                        value={memberId}
+                                        onChange={setMemberId}
+                                        disabled={grantBusy}
+                                        options={members
+                                          .filter(
+                                            (member) =>
+                                              member.enabled &&
+                                              !grants.some((grant) => grant.memberId === member.id),
+                                          )
+                                          .map((member) => ({
+                                            value: member.id,
+                                            label: `${member.displayName} (${member.username})`,
+                                          }))}
+                                      />
+                                      <Button
+                                        htmlType="submit"
+                                        type="primary"
+                                        loading={grantBusy}
+                                        disabled={!memberId}
+                                      >
+                                        授权
+                                      </Button>
+                                    </div>
+                                  </Form.Item>
+                                </Form>
+                                <Table<Grant>
+                                  rowKey="memberId"
+                                  size="small"
+                                  dataSource={grants}
+                                  pagination={{
+                                    pageSize: 10,
+                                    hideOnSinglePage: false,
+                                    showSizeChanger: false,
+                                  }}
+                                  locale={{ emptyText: '尚未授权成员' }}
+                                  columns={[
+                                    { title: '成员', dataIndex: 'displayName', ellipsis: true },
+                                    {
+                                      title: '动作',
+                                      dataIndex: 'action',
+                                      width: 120,
+                                      render: () => <Tag color="blue">系统资源</Tag>,
+                                    },
+                                    {
+                                      title: <span className="table-action-heading">操作</span>,
+                                      className: 'table-action-cell',
+                                      key: 'actions',
+                                      width: 90,
+                                      render: (_: unknown, grant: Grant) => (
+                                        <Popconfirm
+                                          title="撤销系统资源权限？"
+                                          description="该成员通过此项获得的系统及关联仓库权限将失效；其他独立授权仍有效。"
+                                          okText="撤销"
+                                          cancelText="取消"
+                                          onConfirm={() => permission(grant.memberId, false)}
+                                        >
+                                          <Button type="link" danger disabled={grantBusy}>
+                                            撤销
+                                          </Button>
+                                        </Popconfirm>
+                                      ),
+                                    },
+                                  ]}
+                                />
+                              </section>
+                            ),
+                          },
+                        ]
+                      : []),
+                    ...(admin && props.session.permissions.includes('department.read')
                       ? [
                           {
                             key: 'departments',
-                            disabled: grantBusy || departmentBusy,
+                            disabled: grantBusy || departmentBusy || knowledgeBusy,
                             label: '部门授权',
                             children: (
                               <DepartmentGrants
@@ -552,9 +603,31 @@ export default function SystemDirectory(props: Props) {
                           },
                         ]
                       : []),
+                    ...(canGrantKnowledge && knowledge
+                      ? [
+                          {
+                            key: 'knowledge',
+                            disabled: grantBusy || departmentBusy || knowledgeBusy,
+                            label: '知识与证据授权',
+                            children: (
+                              <KnowledgeAccess
+                                key={knowledge.id}
+                                collection={knowledge}
+                                onBusyChange={setKnowledgeBusy}
+                                embedded
+                                onClose={() => {
+                                  void systemKnowledge(detail.id)
+                                    .then(setKnowledge)
+                                    .catch((reason) => setDetailError(failureMessage(reason)));
+                                }}
+                              />
+                            ),
+                          },
+                        ]
+                      : []),
                   ]}
                   tabBarExtraContent={
-                    <Tooltip title="授权覆盖系统及关联仓库；分析仍需角色动作权限。已发布知识独立授权。">
+                    <Tooltip title="授权覆盖系统及关联仓库；分析仍需角色动作权限。知识与证据在此分别授权。">
                       <Button type="text" icon={<InfoCircleOutlined />} aria-label="系统授权范围" />
                     </Tooltip>
                   }

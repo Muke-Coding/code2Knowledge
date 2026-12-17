@@ -60,7 +60,12 @@ async function mount(page: Page, running = false): Promise<void> {
       React.createElement(
         AppearanceProvider,
         null,
-        React.createElement(Output, { taskId: 'log-test', attemptId: 'attempt', running }),
+        React.createElement(Output, {
+          taskId: 'log-test',
+          attemptId: 'attempt',
+          running,
+          agent: 'claude',
+        }),
       ),
     );
   }, running);
@@ -295,7 +300,7 @@ test('统一日志默认折叠思考与长结果，支持键盘展开及窄屏�
   denied = true;
   await expect(log.getByRole('alert')).toContainText('无权读取');
   await expect(readable).toBeHidden();
-  await expect(readable).not.toContainText('命中入口');
+  await expect(readable).toHaveCount(0);
   await expect(log.locator('.xterm')).toHaveCount(0);
 });
 
@@ -508,7 +513,7 @@ test('终态日志持续复核权限，空轮询不打断历史阅读，重新�
   await expect(log.locator('.xterm')).toHaveCount(0);
 });
 
-test('长历史按200条窗口挂载并可前后翻阅，工具失败有读屏状态', async ({ page }) => {
+test('长历史按视口虚拟挂载并可搜索翻阅，工具失败有读屏状态', async ({ page }) => {
   await environment(page);
   const rows = Array.from({ length: 450 }, (_, i) => ({
     id: String(i + 1),
@@ -526,29 +531,15 @@ test('长历史按200条窗口挂载并可前后翻阅，工具失败有读屏�
   });
   await mount(page);
   const readable = page.getByLabel('可读执行日志');
-  await readable.getByRole('button', { name: /已完成 199 次工具调用/ }).click();
-  await expect(readable.locator('.execution-log-item')).toHaveCount(200);
   await expect(readable.getByRole('button', { name: /失败.*查看来源 449/ })).toBeVisible();
-  await readable.getByRole('button', { name: '查看更早日志', exact: true }).click();
-  if (
-    (await readable
-      .getByRole('button', { name: /已完成 200 次工具调用/ })
-      .getAttribute('aria-expanded')) === 'false'
-  )
-    await readable.getByRole('button', { name: /已完成 200 次工具调用/ }).click();
-  await expect(readable.locator('.execution-log-input').first()).toHaveText('查看来源 50');
-  await expect(page.getByRole('switch', { name: '自动滚动执行日志' })).not.toBeChecked();
-  await readable.getByRole('button', { name: '查看更早日志', exact: true }).click();
-  if (
-    (await readable
-      .getByRole('button', { name: /已完成 50 次工具调用/ })
-      .getAttribute('aria-expanded')) === 'false'
-  )
-    await readable.getByRole('button', { name: /已完成 50 次工具调用/ }).click();
-  await expect(readable.locator('.execution-log-input').first()).toHaveText('查看来源 0');
-  await expect(readable.locator('.execution-log-item')).toHaveCount(50);
-  await readable.getByRole('button', { name: '回到最新', exact: true }).click();
-  await expect(readable.locator('.execution-log-input').last()).toHaveText('查看来源 449');
+  await readable.getByRole('button', { name: /执行命令 449 次/ }).click();
+  await expect(readable.getByText('查看来源 0', { exact: true })).toBeVisible();
+  expect(await readable.locator('.execution-log-item').count()).toBeLessThan(100);
+  const search = page.getByRole('searchbox');
+  await search.fill('查看来源 448');
+  await expect(readable.locator('mark.selected')).toHaveText('查看来源 448');
+  await page.getByRole('button', { name: '回到最新' }).click();
+  await expect(readable.getByRole('button', { name: /失败.*查看来源 449/ })).toBeVisible();
 });
 
 /** 验证异常缺少块起始事件时仍按明确协议恢复，状态及结构化产物不泄漏JSON预览。 */
@@ -845,7 +836,7 @@ test('完成工具组可展开且运行项实时可见，窗口与主题适配',
   );
   await mount(page, true);
   const readable = page.getByLabel('可读执行日志');
-  const group = readable.getByRole('button', { name: '已完成 2 次工具调用' });
+  const group = readable.getByRole('button', { name: /列出文件 2 次/ });
   await expect(group).toHaveAttribute('aria-expanded', 'false');
   await expect(readable.getByRole('button', { name: /读取文件.*进行中/ })).toHaveAttribute(
     'aria-expanded',
@@ -899,11 +890,11 @@ test('连续工具组跨日志窗口保持展开和焦点', async ({ page }) => 
   });
   await mount(page, true);
   const readable = page.getByLabel('可读执行日志');
-  const group = readable.getByRole('button', { name: /已完成 200 次工具调用/ });
+  const group = readable.getByRole('button', { name: /读取文件 20[01] 次/ });
   await group.click();
   await group.focus();
   released = true;
-  await expect(readable.getByText('code/file-200.ts', { exact: true })).toBeVisible();
+  await expect(group).toContainText('201 次');
   await expect(group).toHaveAttribute('aria-expanded', 'true');
   await expect(group).toBeFocused();
 });
@@ -936,13 +927,15 @@ test('工具与思考交替跨日志窗口保持展开和焦点', async ({ page 
   });
   await mount(page, true);
   const readable = page.getByLabel('可读执行日志');
-  const group = readable.getByRole('button', { name: /已完成 100 次工具调用/ });
+  await expect(readable.locator('.group')).toHaveCount(0);
+  await page.waitForTimeout(350);
+  const group = readable.getByRole('button', { name: /思考/ }).first();
   await group.click();
   await group.focus();
   released = true;
-  await expect(readable.getByText('code/file-200.ts', { exact: true })).toBeVisible();
-  await expect(group).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('button', { name: /1 条新消息/ })).toBeVisible();
   await expect(group).toBeFocused();
+  await expect(group).toHaveAttribute('aria-expanded', 'true');
 });
 
 /** 验证日志搜索、短内容高度、滚动暂停与回到最新；只读取合成事件，不启动真实模型。 */
@@ -985,7 +978,91 @@ test('执行日志按内容伸缩，搜索与滚动跟随可恢复', async ({ pa
   await expect(readable).not.toContainText('验收目标已完成');
   await search.fill('验收目标');
   await expect(readable).toContainText('验收目标已完成');
-  await page.getByRole('switch', { name: '自动滚动执行日志' }).click();
-  await page.getByRole('button', { name: '回到最新', exact: true }).click();
-  await expect(page.getByRole('switch', { name: '自动滚动执行日志' })).toBeChecked();
+  await expect(readable.locator('mark.selected')).toHaveText('验收目标');
+  const follow = page.getByRole('button', { name: '回到最新', exact: true });
+  await expect(follow).toBeVisible();
+  const position = await follow.boundingBox();
+  await follow.hover();
+  await expect(page.getByRole('tooltip', { name: '恢复自动跟随' })).toBeVisible();
+  expect(await follow.boundingBox()).toEqual(position);
+  await page.mouse.move(0, 0);
+  expect(await follow.boundingBox()).toEqual(position);
+  await follow.click();
+  await expect(search).toHaveValue('');
+});
+/** 验证实际时间线挂载、相邻消息、跨工具边界、全屏、搜索与授权导出。 */
+test('阶段时间线合并正文分片并保留工具顺序，支持搜索和导出', async ({ page, context }) => {
+  await environment(page);
+  await context.grantPermissions(['clipboard-write', 'clipboard-read']);
+  const base = Date.now() - 62000;
+  const data = [
+    '设备已领取任务，正在检查所选CLI与执行配置',
+    '正在拉取代码来源并检查已选资料目录',
+    '正在准备授权材料并进行安全检查',
+    '正在调用所选CLI执行分析，等待Agent输出',
+    { id: 'a:message', text: '已定位 **短信发送入口**，正在核对渠道路由' },
+    { id: 'a:message', text: '。' },
+    ...['SmsController.java', 'SmsService.java', 'ChannelRouter.java'].map((input, n) => ({
+      id: String(n),
+      kind: 'tool',
+      title: '读取文件',
+      input,
+    })),
+    { id: '4', kind: 'tool', title: '读取知识资产', input: 'analysis-plan.yaml', state: 'error' },
+    { id: 'a:message', text: '接下来检查供应商切换规则和失败重试机制。' },
+    { id: '5', kind: 'tool', title: '搜索内容', input: 'retryPolicy', state: 'running' },
+  ];
+  const rows = data.map((value, index) => {
+    const createdAt = new Date(base + index * 5500).toISOString();
+    return {
+      id: String(index + 1),
+      sequence: index + 1,
+      attemptId: 'attempt',
+      createdAt,
+      stream: typeof value === 'string' ? 'runtime' : 'stdout',
+      data: Buffer.from(
+        (typeof value === 'string'
+          ? `[运行时 ${createdAt}] ${value}`
+          : JSON.stringify({
+              type: 'c2k.agent',
+              kind: 'notice',
+              state: 'done',
+              text: '',
+              ...value,
+            })) + '\n',
+      ).toString('base64'),
+    };
+  });
+  await page.route('**/api/v1/analyses/log-test/events?after=*', (route) =>
+    route.fulfill({
+      json: new URL(route.request().url()).searchParams.get('after') === '0' ? rows : [],
+    }),
+  );
+  await mount(page, true);
+  await expect(page.locator('.activity-prose strong')).toHaveText('短信发送入口');
+  await expect(page.locator('.activity-prose').first()).toContainText('渠道路由。');
+  await page.setViewportSize({ width: 1150, height: 1150 });
+  await expect(page.locator('.activity-row.stage')).toHaveCount(6);
+  await page.locator('.activity').screenshot({ path: '.local/execution-timeline.png' });
+  await page.getByRole('button', { name: '全屏', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+  await page.getByRole('button', { name: '退出全屏' }).click();
+  const search = page.getByRole('searchbox');
+  await search.fill('Sms');
+  await page.getByRole('button', { name: '下一处' }).click();
+  await expect(page.locator('mark.selected').locator('..')).toContainText('SmsService');
+  await search.fill('');
+  const menu = page.getByRole('button', { name: '更多操作' });
+  await menu.click();
+  await page.getByText('展开全部').click();
+  await expect(page.getByText('SmsController.java', { exact: true })).toBeVisible();
+  await menu.click();
+  await page.getByText('复制执行记录').click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toContain('ChannelRouter.java');
+  await menu.click();
+  const download = page.waitForEvent('download');
+  await page.getByText('下载执行记录').click();
+  expect((await download).suggestedFilename()).toBe('execution-attempt.txt');
 });

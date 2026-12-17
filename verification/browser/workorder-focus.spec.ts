@@ -49,6 +49,7 @@ async function fixture(
     publicationState,
     revision: 0,
     definition: {
+      systemId: 'product',
       name: '商品中心逆向',
       product: 'retail',
       domain: 'product',
@@ -183,6 +184,18 @@ async function fixture(
     if (path === '/api/v1/reviews/review') return route.fulfill({ json: review });
     if (path === '/api/v1/analyses/task/events' || path === '/api/v1/devices')
       return route.fulfill({ json: [] });
+    if (path === '/api/v1/systems')
+      return route.fulfill({ json: [{ id: 'product', name: '商品中心', description: '' }] });
+    if (path === '/api/v1/knowledge/review/review/target')
+      return route.fulfill({
+        json: {
+          systemId: 'product',
+          id: 'knowledge',
+          name: '商品中心',
+          activeReleaseId: '',
+          revision: 0,
+        },
+      });
     if (path === '/api/v1/sources')
       return route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 20 } });
     return route.fulfill({ status: 403, json: { code: 'FORBIDDEN', message: '合成身份未授权' } });
@@ -196,7 +209,7 @@ for (const width of [380, 900, 1440]) {
     await page.setViewportSize({ width, height: width === 380 ? 620 : 960 });
     await fixture(page);
     await expect(page.locator('.knowledge-markdown')).toContainText('商品业务概览');
-    for (const name of ['执行日志', '知识成果']) {
+    for (const name of ['执行过程', '知识成果']) {
       const tab = page.getByRole('tab', { name, exact: true });
       await expect(tab).toBeInViewport();
     }
@@ -207,7 +220,7 @@ for (const width of [380, 900, 1440]) {
     await expect(page.getByText('业务边界已核对', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: /审核记录$/ }).click();
     await expect(page.getByRole('button', { name: '发布到知识库', exact: true })).toBeVisible();
-    await page.getByRole('tab', { name: '执行日志', exact: true }).click();
+    await page.getByRole('tab', { name: '执行过程', exact: true }).click();
     await expect(page.getByRole('button', { name: '发布到知识库', exact: true })).toHaveCount(0);
     await page.getByRole('tab', { name: '知识成果', exact: true }).click();
     await page.reload();
@@ -251,12 +264,14 @@ test('只读成果无空操作栏且不能发布或删除', async ({ page }) => 
   await expect(page.locator('.workorder-outcome-actions')).toHaveCount(0);
   await expect(page.getByRole('button', { name: '发布到知识库', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '删除', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('tab', { name: '执行日志', exact: true })).toBeInViewport();
+  await expect(page.getByRole('tab', { name: '执行过程', exact: true })).toBeInViewport();
 });
 
 test('执行中以日志为主且取消入口按动作显示', async ({ page }) => {
   await fixture(page, 'RUNNING');
-  await expect(page.getByRole('tab', { name: '执行日志', selected: true })).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: '执行日志' }).getByText('执行过程', { exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole('button', { name: '取消执行', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: '知识成果', exact: true })).toHaveCount(0);
   await page.screenshot({ path: '.local/workorder-focus-running.png', fullPage: false });
@@ -281,7 +296,7 @@ test('深色成果页保留阅读焦点和文件目录', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('c2k-appearance', 'dark'));
   await fixture(page);
   await expect(page.locator('.knowledge-markdown')).toBeVisible();
-  const logs = page.getByRole('tab', { name: '执行日志', exact: true });
+  const logs = page.getByRole('tab', { name: '执行过程', exact: true });
   await logs.focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('tab', { name: /知识成果$/ })).toBeFocused();
@@ -397,3 +412,81 @@ for (const state of ['QUEUED', 'BUILDING'] as const) {
     await expect(page.getByRole('button', { name: '删除', exact: true })).toHaveCount(0);
   });
 }
+
+test('修改配置仅预填，手动保存后才创建修订草稿', async ({ page }) => {
+  const order = await fixture(page, 'FAILED');
+  await page.route('**/api/v1/auth/csrf', (route) =>
+    route.fulfill({ json: { headerName: 'X-CSRF-TOKEN', token: 'synthetic-only' } }),
+  );
+  const writes: string[] = [];
+  await page.route('**/api/v1/workorders/*', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    writes.push(route.request().postDataJSON().definition.name);
+    return route.fulfill({ status: 403, json: { code: 'FORBIDDEN', message: '合成保存拒绝' } });
+  });
+  await page.getByRole('button', { name: '修改配置' }).click();
+  const field = page.getByLabel('工单名称', { exact: true });
+  await expect(field).toHaveValue(`${order.definition.name}（修订）`);
+  await field.fill('手动修订');
+  await field.blur();
+  expect(writes).toEqual([]);
+  await page.getByRole('button', { name: '保存草稿' }).click();
+  await expect.poll(() => writes).toEqual(['手动修订']);
+  await expect(field).toHaveValue('手动修订');
+});
+
+/** 系统切换重新请求本系统仓库并清除旧选择，编辑不会自动保存工单。 */
+test('切换所属系统清除已选仓库且不自动保存', async ({ page }) => {
+  await fixture(page, 'DRAFT');
+  const requests: string[] = [];
+  const writes: string[] = [];
+  await page.route('**/api/v1/systems', (route) =>
+    route.fulfill({
+      json: [
+        { id: 'product', name: '商品中心', description: '' },
+        { id: 'payment', name: '支付中心', description: '' },
+      ],
+    }),
+  );
+  await page.route('**/api/v1/sources?**', (route) => {
+    const system = new URL(route.request().url()).searchParams.get('systemId') ?? '';
+    requests.push(system);
+    return route.fulfill({
+      json: {
+        items: [
+          {
+            id: system + '-repo',
+            name: system === 'payment' ? '支付仓库' : '商品仓库',
+            kind: 'REPOSITORY',
+            locator: 'https://example.invalid/repo.git',
+            branch: 'main',
+            enabled: true,
+            revision: 0,
+            canAnalyze: true,
+          },
+        ],
+        total: 1,
+        page: 1,
+      },
+    });
+  });
+  await page.route('**/api/v1/workorders/*', (route) => {
+    if (route.request().method() === 'GET') return route.fallback();
+    writes.push(route.request().method());
+    return route.fulfill({ status: 403, json: { code: 'FORBIDDEN', message: '合成拒绝保存' } });
+  });
+  await page.reload();
+  const table = page.locator('.workorder-source-table');
+  await expect(table).toContainText('商品仓库');
+  await table.getByRole('checkbox').check();
+  await expect(page.getByLabel('已选来源')).toContainText('商品仓库');
+  await page.getByRole('combobox', { name: '所属系统', exact: true }).focus();
+  await page.keyboard.press('ArrowDown');
+  await page.locator('.ant-select-item-option').filter({ hasText: '支付中心' }).click();
+  await expect(table).toContainText('支付仓库');
+  await expect(page.getByLabel('已选来源')).toHaveCount(0);
+  await expect(table.getByRole('checkbox')).not.toBeChecked();
+  expect(requests).toContain('payment');
+  expect(writes).toEqual([]);
+  await page.screenshot({ path: '.local/workorder-system-changed.png', fullPage: true });
+});

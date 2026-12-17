@@ -19,6 +19,12 @@ import org.springframework.stereotype.Service;
 @Profile("platform")
 @RequiredArgsConstructor
 public class CandidateService {
+    /** 统一JSON契约解析，不在读取时重新创建未配置的解析器。 */
+    private final com.fasterxml.jackson.databind.ObjectMapper json;
+
+    /** 已有审核版本选择；仅改变预览，不改原包下载和候选身份。 */
+    private final com.code2knowledge.review.service.ReviewArtifactService reviewed;
+
     /** 固定资产读取，不持数据库事务。 */
     private final CandidateContentService content;
 
@@ -61,7 +67,7 @@ public class CandidateService {
             byte[] archive,
             com.code2knowledge.task.domain.dto.ExecutionReceiptDTO receipt)
             throws Exception {
-        return receiveInternal(header, requestId, bindings, archive, receipt, false);
+        return receiveInternal(header, requestId, bindings, archive, receipt, false, null);
     }
 
     /**
@@ -73,7 +79,17 @@ public class CandidateService {
      */
     public CandidateVO receiveBrowser(
             String requestId, List<CandidateSourceDTO> bindings, byte[] archive) throws Exception {
-        return receiveInternal(null, requestId, bindings, archive, null, true);
+        return receiveInternal(null, requestId, bindings, archive, null, true, null);
+    }
+
+    /**
+     * @param requestId 幂等请求 @param bindings 原料映射 @param archive ZIP @param system 目标系统 @return
+     *     私有候选；归属和候选提交同事务 @throws Exception 校验或授权失败
+     */
+    public CandidateVO receiveBrowser(
+            String requestId, List<CandidateSourceDTO> bindings, byte[] archive, String system)
+            throws Exception {
+        return receiveInternal(null, requestId, bindings, archive, null, true, system);
     }
 
     /**
@@ -97,6 +113,7 @@ public class CandidateService {
      * @param archive 原始ZIP
      * @param receipt 平台执行租约；导入为null
      * @param browser 是否使用当前浏览器身份，不由客户端控制
+     * @param system 浏览器导入目标系统；设备执行通过工单固定归属
      * @return 经前后授权的不可变候选
      * @throws Exception 校验/存储/提交失败；补偿无引用对象
      */
@@ -106,16 +123,22 @@ public class CandidateService {
             List<CandidateSourceDTO> bindings,
             byte[] archive,
             com.code2knowledge.task.domain.dto.ExecutionReceiptDTO receipt,
-            boolean browser)
+            boolean browser,
+            String system)
             throws Exception {
         if (archive == null || archive.length < 1 || archive.length > 8388608)
             throw new ApiException(400, "INVALID_IMPORT", "原包超出接收范围");
+        if (browser && system != null) access.validateSystemImport(system, bindings);
         String hash = hash(archive);
         CandidateVO previous =
                 browser
                         ? access.prepareBrowser(requestId, bindings, hash)
                         : access.prepare(header, requestId, bindings, hash, receipt);
-        if (previous != null) return previous;
+        if (previous != null) {
+            if (browser && system != null)
+                access.confirmSystemImport(system, bindings, previous.getId());
+            return previous;
+        }
         JsonNode report = validation.validate(archive);
         access.checkSources(report, bindings);
         if (receipt != null)
@@ -135,7 +158,7 @@ public class CandidateService {
             CandidateVO result =
                     browser
                             ? access.commitBrowser(
-                                    requestId, bindings, hash, archive.length, report, id)
+                                    requestId, bindings, hash, archive.length, report, id, system)
                             : access.commit(
                                     header,
                                     requestId,
@@ -175,7 +198,12 @@ public class CandidateService {
      * @throws IOException 历史清单损坏
      */
     public JsonNode report(String id) throws IOException {
-        return access.report(id);
+        CandidateDO candidate = access.readable(id);
+        return json.readTree(
+                reviewed.reference(
+                                candidate,
+                                candidate.getReviewId() == null ? "" : candidate.getReviewId())
+                        .getReport());
     }
 
     /**
@@ -208,6 +236,8 @@ public class CandidateService {
     public com.code2knowledge.candidate.domain.vo.CandidateContentVO content(String id, String path)
             throws Exception {
         CandidateDO value = access.readable(id);
+        if ("CONFIRMED".equals(value.getReviewState()))
+            value = reviewed.reference(value, value.getReviewId());
         com.code2knowledge.candidate.domain.vo.CandidateContentVO result =
                 content.read(value, path);
         access.readable(id);

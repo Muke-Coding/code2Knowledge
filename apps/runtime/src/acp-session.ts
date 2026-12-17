@@ -14,6 +14,10 @@ import { sendWorkerMessage } from './worker-ipc.js';
 import { publishAgentOutput, flushAgentOutput } from './agent-stream.js';
 /** 会话事件协议，平台展示不依赖ACP扩展字段，产物正文始终走单独校验通道。 */
 export interface AgentSessionEvent {
+  /** 设备观察时间，历史版本缺失。 */
+  at?: string;
+  /** 仅记录本轮协议明确报告的用量。 */
+  tokens?: number;
   /** 固定设备事件版本。 */
   type: 'c2k.agent';
   /** 单次调用内稳定条目标识；不得复用其他批次。 */
@@ -111,7 +115,10 @@ async function runAcpConnection(command: AcpCommand): Promise<string> {
   const emit =
     command.onEvent ??
     ((event: AgentSessionEvent) => {
-      publishAgentOutput('stdout', Buffer.from(JSON.stringify(event) + '\n'));
+      publishAgentOutput(
+        'stdout',
+        Buffer.from(JSON.stringify({ ...event, at: new Date().toISOString() }) + '\n'),
+      );
     });
   /** @returns 固定失败分类；底层错误不能携带模型响应或账号详情。 */
   function fail(): void {
@@ -401,6 +408,22 @@ async function runAcpConnection(command: AcpCommand): Promise<string> {
             prompt: [{ type: 'text', text: turn.prompt }],
           });
           command.signal.throwIfAborted();
+          const usage = (
+            result as {
+              /** 适配器返回的可选用量。 */ usage?: {
+                /** 本次调用总令牌数。 */ totalTokens?: number;
+              };
+            }
+          ).usage?.totalTokens;
+          if (typeof usage === 'number' && Number.isSafeInteger(usage) && usage >= 0)
+            emit({
+              type: 'c2k.agent',
+              id: invocation + ':usage',
+              kind: 'notice',
+              text: '',
+              state: 'done',
+              tokens: usage,
+            });
           if (result.stopReason !== 'end_turn') throw new AnalysisFailure('MODEL_FAILED');
           flush();
           if (!command.turns) {

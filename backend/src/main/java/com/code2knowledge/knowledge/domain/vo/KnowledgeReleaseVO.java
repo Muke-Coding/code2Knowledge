@@ -28,4 +28,7 @@ public class KnowledgeReleaseVO {
 
     /** 创建UTC时间。 */
     String createdAt;
+
+    /** 是否固定整包confirmed的审核版本；旧发布为false，旧文件不会自动改变。 */
+    boolean reviewedArtifact;
 }

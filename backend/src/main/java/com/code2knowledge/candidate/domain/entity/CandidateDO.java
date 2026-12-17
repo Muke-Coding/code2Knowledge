@@ -32,7 +32,10 @@ public class CandidateDO {
     /** 知识内容指纹。 */
     private String digest;
 
-    /** 原始ZIP摘要。 */
+    /** 内部审核副本对象UUID；原包为空，不对外序列化此DO。 */
+    private String reviewedObjectId;
+
+    /** 原始ZIP摘要；内部审核引用时为审核副本摘要。 */
     private String archiveSha256;
 
     /** ZIP字节数。 */

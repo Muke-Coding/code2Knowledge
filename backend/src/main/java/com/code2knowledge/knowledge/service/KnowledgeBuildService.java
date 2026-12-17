@@ -19,6 +19,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 @Profile("platform")
 public class KnowledgeBuildService {
+    /** 发布提交前重查系统归属。 */
+    private final SystemKnowledgeService systemKnowledge;
+
     /** 发布与条目SQL端口。 */
     private final KnowledgeMapper mapper;
 
@@ -47,6 +50,7 @@ public class KnowledgeBuildService {
      * @param authorization 企业互斥端口
      * @param embeddings 显式部署嵌入适配，构造不执行IO
      * @param snapshots 快照持久化
+     * @param systemKnowledge 系统归属校验
      * @param indexes 独立索引队列
      */
     public KnowledgeBuildService(
@@ -56,7 +60,9 @@ public class KnowledgeBuildService {
             AuthorizationMapper authorization,
             EmbeddingService embeddings,
             com.code2knowledge.knowledge.mapper.KnowledgeSnapshotMapper snapshots,
-            KnowledgeIndexService indexes) {
+            KnowledgeIndexService indexes,
+            SystemKnowledgeService systemKnowledge) {
+        this.systemKnowledge = systemKnowledge;
         this.mapper = mapper;
         this.packages = packages;
         this.transactions = new TransactionTemplate(manager);
@@ -113,6 +119,7 @@ public class KnowledgeBuildService {
                 mapper.collection(row.getTenantId(), row.getCollectionId());
         if (collection == null || collection.getRevision() != row.getExpectedRevision())
             throw new KnowledgeBuildException("COLLECTION_CHANGED", "", "集合版本已变化，请刷新后重新发布");
+        systemKnowledge.validatePublication(row.getTenantId(), row.getCandidateId(), collection);
         snapshots.inheritEntries(row.getId(), row.getBaseReleaseId(), row.getPackageId());
         snapshots.inheritMembers(row.getId(), row.getBaseReleaseId(), row.getPackageId());
         snapshots.ownMember(row.getId(), row.getPackageId());

@@ -249,6 +249,20 @@ class DeletionIT {
                 tenant(),
                 source,
                 system);
+        mvc.perform(
+                        put("/api/v1/systems/" + system)
+                                .session(session)
+                                .with(csrf())
+                                .contentType("application/json")
+                                .content(
+                                        "{\"name\":\" 新名称%s \",\"description\":\"修改说明\"}"
+                                                .formatted(system)))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/systems/" + system).session(session))
+                .andExpect(
+                        org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath(
+                                        "$.name")
+                                .value("新名称" + system));
         mvc.perform(delete("/api/v1/systems/" + system).session(session))
                 .andExpect(status().isForbidden());
         mvc.perform(delete("/api/v1/systems/" + system).session(session).with(csrf()))

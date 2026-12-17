@@ -58,7 +58,12 @@ public class CandidateContentService {
         if (paths.isEmpty()) return java.util.Collections.emptyMap();
         byte[] archive;
         try {
-            archive = objects.get(candidate.getTenantId(), candidate.getId());
+            archive =
+                    objects.get(
+                            candidate.getTenantId(),
+                            candidate.getReviewedObjectId() == null
+                                    ? candidate.getId()
+                                    : candidate.getReviewedObjectId());
         } catch (Exception error) {
             throw unavailable();
         }

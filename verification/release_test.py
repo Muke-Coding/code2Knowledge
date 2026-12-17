@@ -45,7 +45,7 @@ class ReleaseTest(unittest.TestCase):
             files = {name: name.encode() for name in ('images.tar', 'deploy.py', 'compose.yaml', 'release.py')}
             manifest = {'format': 1, 'version': 'test-1', 'platform': 'linux/amd64',
                         'files': {name: __import__('hashlib').sha256(value).hexdigest() for name, value in files.items()},
-                        'images': {name: {'id': 'sha256:' + 'a' * 64, 'tag': 'pgvector/pgvector:0.8.1-pg17' if name == 'postgres' else f'code2knowledge/{name}:test-1'} for name in RELEASE.SERVICES}}
+                        'images': {name: {'id': 'sha256:' + 'a' * 64, 'tag': 'pgvector/pgvector:0.8.1-pg17' if name == 'postgres' else f'code2knowledge/{name}:test-1'} for name in ('backend', 'web', 'embedding', 'postgres')}}
             files['manifest.json'] = json.dumps(manifest).encode()
             for corrupted in (False, True):
                 archive = root / ('bad.tar.gz' if corrupted else 'good.tar.gz')
@@ -142,7 +142,7 @@ class ReleaseTest(unittest.TestCase):
                 self.assertIn(key + '=' + value + '\n', result)
             self.assertIn('C2K_WEB_IMAGE=code2knowledge/web:new', result)
             active = json.loads((state / 'active-release.json').read_text())
-            self.assertEqual(set(active['images']), set(RELEASE.SERVICES))
+            self.assertEqual(set(active['images']), set(RELEASE.SERVICES) - {'runtime'})
 
     def test_missing_inherited_image_stops_before_load_and_backup(self):
         """部分包缺少基础镜像时阻断加载与备份，不修改配置。"""
@@ -188,6 +188,80 @@ class ReleaseTest(unittest.TestCase):
                 else:
                     with self.assertRaisesRegex(ValueError, '镜像列表无效'):
                         RELEASE.unpack(archive, destination)
+
+    def test_format_three_upgrade_transition_and_runtime_only(self):
+        """首次必须含Web；迁移后运行时独立更新保留应用版本，记录分发状态。"""
+        for split, service in ((False, 'backend'), (False, 'web'), (True, 'runtime')):
+            with tempfile.TemporaryDirectory() as temporary:
+                state = Path(temporary)
+                values = {'C2K_BACKEND_IMAGE': 'backend-old', 'C2K_WEB_IMAGE': 'web-old',
+                          'C2K_RUNTIME_IMAGE': 'runtime-old'}
+                if split:
+                    values['C2K_DOWNLOADS_SPLIT'] = 'true'
+                (state / '.env').write_text(''.join(key + '=' + value + '\n' for key, value in values.items()))
+                identity = 'sha256:' + 'e' * 64
+                metadata = {'format': 3, 'version': 'new', 'platform': 'linux/amd64',
+                            'images': {service: {'tag': service + '-new', 'id': identity}}}
+
+                def unpack(archive, directory):
+                    """只生成无私密信息的发布目录标记。"""
+                    (directory / 'manifest.json').write_text('{}')
+                    return metadata
+
+                def run(command):
+                    """模拟镜像检查及架构，不访问真实Docker。"""
+                    if command[1] == 'info':
+                        return 'amd64'
+                    if '{{.Id}}' in command:
+                        return identity
+                    return json.dumps([{'Os': 'linux', 'Architecture': 'amd64', 'Id': identity}])
+
+                fake = types.SimpleNamespace(settings=lambda path: values, project_lock=lambda *args: nullcontext(),
+                                             backup=__import__('unittest.mock').mock.Mock(),
+                                             compose=lambda *args, **kwargs: '', check=lambda *args: None)
+                args = types.SimpleNamespace(state=state, project='code2knowledge', embedding=False, archive=state / 'archive')
+                with patch.object(RELEASE, 'unpack', side_effect=unpack), patch.object(RELEASE, 'module', return_value=fake), patch.object(RELEASE, 'run', side_effect=run), patch.object(RELEASE.subprocess, 'run') as process:
+                    if not split and service != 'web':
+                        with self.assertRaisesRegex(ValueError, '首次拆分'):
+                            RELEASE.upgrade(args)
+                        process.assert_not_called()
+                        fake.backup.assert_not_called()
+                    else:
+                        RELEASE.upgrade(args)
+                        result = (state / '.env').read_text()
+                        self.assertIn('C2K_DOWNLOADS_SPLIT=true', result)
+                        self.assertIn('C2K_' + service.upper() + '_IMAGE=' + service + '-new', result)
+                        if service == 'runtime':
+                            self.assertIn('C2K_WEB_IMAGE=web-old', result)
+                            self.assertIn('C2K_BACKEND_IMAGE=backend-old', result)
+
+    def test_split_runtime_reuses_legacy_image_by_identity(self):
+        """首次拆分以旧Web摘要保留下载，不随新Web标签替换；检查归档存在。"""
+        metadata = {'format': 3, 'platform': 'linux/amd64',
+                    'images': {name: {} for name in ('backend', 'web', 'postgres')}}
+        identity = 'sha256:' + 'c' * 64
+        with patch.object(RELEASE, 'run', return_value=json.dumps([{'Os': 'linux', 'Architecture': 'amd64', 'Id': identity}])), patch.object(RELEASE.subprocess, 'run') as invoke:
+            inherited = RELEASE.inherited_images(metadata, {'C2K_WEB_IMAGE': 'old-web'}, False)
+        self.assertEqual(inherited['runtime'], {'tag': identity, 'id': identity})
+        self.assertIn('--network', invoke.call_args.args[0])
+
+    def test_split_runtime_preserves_independent_version(self):
+        """后续平台更新沿用独立运行时镜像，不再访问旧Web。"""
+        metadata = {'format': 3, 'platform': 'linux/amd64',
+                    'images': {name: {} for name in ('backend', 'web', 'postgres')}}
+        with patch.object(RELEASE, 'run', return_value=json.dumps([{'Os': 'linux', 'Architecture': 'amd64', 'Id': 'sha256:' + 'd' * 64}])) as inspect, patch.object(RELEASE.subprocess, 'run') as invoke:
+            inherited = RELEASE.inherited_images(metadata, {'C2K_RUNTIME_IMAGE': 'runtime-v1'}, False)
+        self.assertEqual(inherited['runtime']['tag'], 'runtime-v1')
+        self.assertEqual(inspect.call_args.args[0][-1], 'runtime-v1')
+        invoke.assert_not_called()
+
+    def test_missing_legacy_downloads_blocks_migration(self):
+        """旧镜像不含安装包时阻断迁移，要求提供独立运行时包。"""
+        metadata = {'format': 3, 'platform': 'linux/amd64',
+                    'images': {name: {} for name in ('backend', 'web', 'postgres')}}
+        with patch.object(RELEASE, 'run', return_value=json.dumps([{'Os': 'linux', 'Architecture': 'amd64', 'Id': 'sha256:' + 'd' * 64}])), patch.object(RELEASE.subprocess, 'run', side_effect=__import__('subprocess').CalledProcessError(1, 'test')):
+            with self.assertRaises(ValueError):
+                RELEASE.inherited_images(metadata, {}, False)
 
     def test_archive_path_escape_is_rejected(self):
         """归档不能写出临时目录，也不接受符号链接。"""

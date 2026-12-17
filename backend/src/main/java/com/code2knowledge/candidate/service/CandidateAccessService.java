@@ -30,6 +30,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Profile("platform")
 @RequiredArgsConstructor
 public class CandidateAccessService {
+    /** 系统归属统一校验。 */
+    private final com.code2knowledge.knowledge.service.SystemKnowledgeService systemKnowledge;
+
     /** 目录关联筛选前重查目录可见；不赋予任何来源或内容权限。 */
     private final com.code2knowledge.catalog.service.CatalogService catalogAccess;
 
@@ -224,6 +227,44 @@ public class CandidateAccessService {
         DeviceDO device = runtime.taskDevice(header);
         AccountDO actor = accounts.findById(device.getOwnerId());
         return persist(actor, device, requestId, bindings, hash, size, report, id, receipt);
+    }
+
+    /**
+     * @param system 系统 @param bindings 当前全部原料 @throws ApiException 系统范围不符时拒绝
+     */
+    @Transactional
+    public void validateSystemImport(String system, List<CandidateSourceDTO> bindings) {
+        systemKnowledge.validateImport(system, bindings);
+    }
+
+    /**
+     * @param system 系统 @param bindings 原料 @param candidate 已存在候选 @throws ApiException 幂等目标不符时拒绝
+     */
+    @Transactional
+    public void confirmSystemImport(
+            String system, List<CandidateSourceDTO> bindings, String candidate) {
+        systemKnowledge.validateImport(system, bindings);
+        systemKnowledge.assign(system, candidate);
+    }
+
+    /**
+     * @param requestId 幂等键 @param bindings 来源 @param hash 摘要 @param size 字节数 @param report
+     *     清单 @param id 新对象UUID @param system 显式目标系统 @return 原子提交归属与候选 @throws Exception 写入或鉴权失败回滚
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public CandidateVO commitBrowser(
+            String requestId,
+            List<CandidateSourceDTO> bindings,
+            String hash,
+            long size,
+            JsonNode report,
+            String id,
+            String system)
+            throws Exception {
+        if (system != null) systemKnowledge.validateImport(system, bindings);
+        CandidateVO result = commitBrowser(requestId, bindings, hash, size, report, id);
+        if (system != null) systemKnowledge.assign(system, result.getId());
+        return result;
     }
 
     /**

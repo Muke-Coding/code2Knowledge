@@ -57,6 +57,18 @@ services:
     security_opt: [no-new-privileges:true]
     logging: *logging
 
+  runtime:
+    image: ${C2K_RUNTIME_IMAGE:-code2knowledge/runtime:local}
+    build:
+      context: ../..
+      dockerfile: deploy/platform/Dockerfile
+      target: runtime
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    logging: *logging
+
   web:
     image: ${C2K_WEB_IMAGE:-code2knowledge/web:local}
     build:

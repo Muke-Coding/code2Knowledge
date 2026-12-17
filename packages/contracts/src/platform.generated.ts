@@ -453,7 +453,7 @@ export interface Review {
   reviewerId: string;
   /** SELF或ASSIGNED，不代替审核动作。 */
   method: "SELF" | "ASSIGNED";
-  /** 审核状态，与原包及发布状态独立。 */
+  /** 审核决定；新版整包确认生成审核副本，不代表代码VERIFIED或发布。 */
   state: "PENDING" | "CONFIRMED" | "REJECTED";
   /** CAS控制版本。 */
   revision: number;
@@ -469,6 +469,8 @@ export interface Review {
   reviewerName: string;
   /** 固定任务或已校验材料的业务显示名称，不作为授权标识。 */
   name: string;
+  /** 是否已显式生成整包条目confirmed的审核版本；旧审核未迁移为false。 */
+  artifactReady?: boolean;
 }
 /** 审核权限过滤分页。 */
 export interface ReviewPage {
@@ -683,6 +685,8 @@ export interface WorkorderDefinition {
   sources: (WorkorderSource)[] | null;
   /** 本次选定执行CLI；草稿未选择为null，空领取为空字符串，历史未指定任务为legacy，仅沿用设备原配置 */
   agentId: "claude" | "codex" | "opencode" | null | null;
+  /** 所属系统UUID，未选择或历史未关联为空。 */
+  systemId?: string | null;
 }
 /** 本人持久化工单；执行引用不赋予内容读取权。 */
 export interface Workorder {
@@ -722,6 +726,8 @@ export interface KnowledgeCollection {
   activeReleaseId: string;
   /** 集合控制版本。 */
   revision: number;
+  /** 所属系统UUID；历史待关联为空串。 */
+  systemId?: string;
 }
 /** 授权集合20条分页。 */
 export interface KnowledgePage {
@@ -750,6 +756,8 @@ export interface KnowledgeRelease {
   message: string;
   /** 创建UTC时间。 */
   createdAt: string;
+  /** 发布是否固定审核副本；旧发布为false，不自动改写。 */
+  reviewedArtifact?: boolean;
 }
 /** 独立授权激活版本的业务条目；证据不在响应内。 */
 export interface KnowledgeEntry {

@@ -112,6 +112,16 @@
       "order": 22
     },
     {
+      "code": "catalog.update",
+      "name": "编辑系统",
+      "description": "修改可见系统的名称和说明。",
+      "module": "catalog",
+      "moduleName": "系统目录",
+      "group": "knowledge",
+      "groupName": "知识管理",
+      "order": 25
+    },
+    {
       "code": "catalog.grant",
       "name": "系统资源授权",
       "description": "按成员或部门授予系统及其关联来源范围；角色控制具体操作，已发布知识阅读另行授权。",
@@ -454,7 +464,7 @@
     {
       "code": "knowledge.publish",
       "name": "管理知识发布",
-      "description": "创建知识集合、从已确认候选发布、回滚或停止发布；不自动授予他人阅读权。",
+      "description": "向所属系统知识库发布已确认成果、回滚或停止发布；不自动授予他人阅读权。",
       "module": "knowledge",
       "moduleName": "已发布知识",
       "group": "knowledge",
@@ -554,7 +564,7 @@
     {
       "code": "knowledge.delete",
       "name": "删除知识集合",
-      "description": "按版本删除已停止发布且无构建中的知识集合；后续阅读及MCP访问立即失效，发布历史保留。",
+      "description": "按版本删除未关联系统且已停止发布、无构建中的历史知识库；系统知识库随系统管理，发布历史保留。",
       "module": "knowledge",
       "moduleName": "已发布知识",
       "group": "knowledge",
@@ -750,6 +760,7 @@
     "role.assign": ["role.read", "member.read"],
     "catalog.read": [],
     "catalog.read.all": ["catalog.read"],
+    "catalog.update": ["catalog.read"],
     "catalog.create": ["catalog.read", "catalog.read.all"],
     "catalog.grant": ["catalog.read", "catalog.read.all"],
     "source.read": [],

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.code2knowledge.review.mapper.ReviewArtifactMapper">
+    <!-- 企业和审核双重定位；调用者须先鉴权，不按对象键暴露查询。 -->
+    <select id="get" resultType="com.code2knowledge.review.domain.entity.ReviewArtifactDO">
+        SELECT *
+        FROM c2k_review_artifact
+        WHERE tenant_id = #{tenant}
+          AND review_id = #{review}
+    </select>
+
+    <!-- 与确认决定同事务提交；主键禁止替换已存在审核副本。 -->
+    <insert id="insert">
+        INSERT INTO c2k_review_artifact(review_id,tenant_id,candidate_id,object_id,original_digest,digest,archive_sha256,archive_bytes,report,generated_by,confirmation_comment)
+        VALUES(#{row.reviewId},#{row.tenantId},#{row.candidateId},#{row.objectId},#{row.originalDigest},#{row.digest},#{row.archiveSha256},#{row.archiveBytes},#{row.report},#{row.generatedBy},#{row.confirmationComment})
+    </insert>
+</mapper>

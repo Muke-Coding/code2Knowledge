@@ -4,14 +4,21 @@
 
     <!-- 仅从完整快照成员追溯原始发布；继承包不能误读本次更新包或最新候选。 -->
     <select id="publishedCandidate" resultType="com.code2knowledge.candidate.domain.entity.CandidateDO">
-        SELECT a.*
+        SELECT a.id,a.tenant_id,a.digest,a.task_id,a.attempt_id,a.owner_id,a.device_id,a.request_id,a.mode,a.created_at,
+            v.object_id AS reviewed_object_id,
+            COALESCE(v.report,a.report) AS report,
+            COALESCE(v.archive_sha256,a.archive_sha256) AS archive_sha256,
+            COALESCE(v.archive_bytes,a.archive_bytes) AS archive_bytes
         FROM c2k_knowledge_snapshot_package s
         JOIN c2k_knowledge_release r ON r.id = s.origin_release_id AND r.state = 'READY'
         JOIN c2k_knowledge_release current ON current.id = s.release_id
           AND current.collection_id = r.collection_id AND current.tenant_id = r.tenant_id
           AND r.package_id = s.package_id
         JOIN c2k_candidate a ON a.id = r.candidate_id AND a.tenant_id = r.tenant_id AND a.digest = r.digest
+        LEFT JOIN c2k_review_artifact v ON v.review_id = r.review_artifact_id AND v.tenant_id = r.tenant_id
+          AND v.candidate_id = a.id AND v.original_digest = a.digest
         WHERE s.release_id = #{release}
+          AND (r.review_artifact_id IS NULL OR v.review_id IS NOT NULL)
           AND s.package_id = #{pack}
     </select>
 

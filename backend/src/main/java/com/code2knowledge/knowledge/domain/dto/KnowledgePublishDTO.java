@@ -16,4 +16,7 @@ public class KnowledgePublishDTO {
 
     /** 新建包名称，空值使用候选业务名称；不据名称覆盖已有包。 */
     private String packageName;
+
+    /** 显式升级当前活动旧发布的UUID；普通发布为null，服务端核对集合/候选/审核并复用原包身份。 */
+    private String upgradeReleaseId;
 }

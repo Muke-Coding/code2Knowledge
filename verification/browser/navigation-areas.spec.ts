@@ -101,7 +101,8 @@ async function fixture(page: Page, limited = false, allSettings = false): Promis
       });
     if (path === '/api/v1/workorders' || path === '/api/v1/sources')
       return route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 20 } });
-    if (path === '/api/v1/devices') return route.fulfill({ json: [] });
+    if (path === '/api/v1/devices' || path === '/api/v1/systems')
+      return route.fulfill({ json: [] });
     return route.fulfill({ status: 403, json: { code: 'FORBIDDEN', message: '合成身份未授权' } });
   });
 }

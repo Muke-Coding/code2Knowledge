@@ -27,6 +27,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Profile("platform")
 @RequiredArgsConstructor
 public class KnowledgeService {
+    /** 系统归属必须在发布写事务校验。 */
+    private final SystemKnowledgeService systemKnowledge;
+
     /** Web与MCP共享的固定版本业务查询。 */
     private final KnowledgeQueryService queries;
 
@@ -57,8 +60,24 @@ public class KnowledgeService {
     /** 已确认审核授权读取，不能绕过指定审核决定。 */
     private final ReviewService reviews;
 
+    /** 发布固定审核副本；原始候选保留审计，不从读取路径生成副本。 */
+    private final com.code2knowledge.review.mapper.ReviewArtifactMapper reviewArtifacts;
+
     /** 与治理写操作同事务审计，只记录资源UUID。 */
     private final IdentityMapper audit;
+
+    /**
+     * @param review 已确认审核UUID @param system 历史归属明确选择；null为只读 @return 固定系统知识库，不允许选择其他发布目标 @throws
+     *     ApiException 当前候选无权404或归属冲突409
+     */
+    @Transactional
+    public KnowledgeCollectionVO target(String review, String system) {
+        AccountDO actor = identity.require("knowledge.publish");
+        ReviewVO value = reviews.get(review);
+        candidates.readable(value.getCandidateId());
+        if (system != null) return systemKnowledge.assignLegacy(value.getCandidateId(), system);
+        return systemKnowledge.target(actor.getTenantId(), value.getCandidateId());
+    }
 
     /**
      * @return 当前部署检索能力，不做模型连通性宣称
@@ -295,19 +314,14 @@ public class KnowledgeService {
     }
 
     /**
-     * @param name 显式业务集合名称，不能空白
-     * @return 新集合，无激活内容
-     * @throws ApiException 无发布动作403、同名409、参数400；创建与审计原子
+     * @param name 旧客户端传入名称，不再用于创建
+     * @return 此入口不返回数据，知识库由系统自动建立
+     * @throws ApiException 无发布动作403；其他情况固定409且无写副作用
      */
     @Transactional
     public KnowledgeCollectionVO create(String name) {
-        AccountDO actor = identity.require("knowledge.publish");
-        name = IdentityService.text(name, 120, "知识集合名称");
-        String id = UUID.randomUUID().toString();
-        if (mapper.create(actor.getTenantId(), id, name) != 1)
-            throw new ApiException(409, "KNOWLEDGE_CONFLICT", "已有同名知识集合");
-        audit.audit(actor.getTenantId(), actor.getId(), "knowledge.created", id);
-        return collection(actor, id);
+        identity.require("knowledge.publish");
+        throw new ApiException(409, "SYSTEM_KNOWLEDGE_MANAGED", "知识库由系统管理自动建立，无需新建知识集合");
     }
 
     /**
@@ -349,14 +363,45 @@ public class KnowledgeService {
         if (!"CONFIRMED".equals(review.getState()))
             throw new ApiException(409, "REVIEW_REQUIRED", "仅审核确认的候选可以发布");
         CandidateDO candidate = candidates.readable(review.getCandidateId());
+        systemKnowledge.validatePublication(actor.getTenantId(), candidate.getId(), collection);
         if (!candidate.getDigest().equals(review.getDigest())) conflict();
+        com.code2knowledge.review.domain.entity.ReviewArtifactDO reviewed =
+                reviewArtifacts.get(actor.getTenantId(), review.getId());
+        if (reviewed == null)
+            throw new ApiException(
+                    409, "REVIEW_ARTIFACT_REQUIRED", "请由原审核人在待我审核的审核记录中明确确认整包并生成审核版本");
         KnowledgeReleaseDO previous =
                 mapper.existing(actor.getTenantId(), id, candidate.getId(), review.getId());
-        if (previous != null && !"FAILED".equals(previous.getState())) return releaseView(previous);
+        boolean upgrade = input.getUpgradeReleaseId() != null;
+        if (previous != null
+                && previous.getReviewArtifactId() != null
+                && !"FAILED".equals(previous.getState())) return releaseView(previous);
+        KnowledgeReleaseDO legacy = null;
+        if (upgrade) {
+            legacy = mapper.release(actor.getTenantId(), input.getUpgradeReleaseId());
+            if (legacy == null
+                    || !id.equals(legacy.getCollectionId())
+                    || !"READY".equals(legacy.getState())
+                    || legacy.getReviewArtifactId() != null
+                    || !candidate.getId().equals(legacy.getCandidateId())
+                    || !review.getId().equals(legacy.getReviewId())
+                    || snapshots.packages(actor.getTenantId(), id).stream()
+                            .noneMatch(
+                                    pack ->
+                                            input.getUpgradeReleaseId()
+                                                    .equals(pack.getOriginReleaseId())))
+                throw new ApiException(
+                        409, "LEGACY_RELEASE_CHANGED", "只能显式升级当前快照中仍在使用的旧包审核版本，请刷新后重试");
+            input.setPackageId(legacy.getPackageId());
+        } else if (previous != null
+                && previous.getReviewArtifactId() == null
+                && "READY".equals(previous.getState()))
+            throw new ApiException(409, "LEGACY_UPGRADE_REQUIRED", "请在知识库设置的发布历史中显式升级审核版本");
+        if (previous != null && previous.getReviewArtifactId() == null) previous = null;
         // 企业写锁使检查与新发布插入串行；相同发布先走幂等返回，不创建额外版本或重新打开已完成工单。
         String publicationState =
                 mapper.workorderPublicationState(actor.getTenantId(), candidate.getId());
-        if ("READY".equals(publicationState))
+        if ("READY".equals(publicationState) && !upgrade)
             throw new ApiException(409, "WORKORDER_COMPLETED", "工单已完成发布，不能重复发布");
         if (Arrays.asList("QUEUED", "BUILDING").contains(publicationState))
             throw new ApiException(409, "WORKORDER_PUBLISHING", "工单正在发布，请等待构建完成");
@@ -380,6 +425,7 @@ public class KnowledgeService {
         row.setCollectionId(id);
         row.setCandidateId(candidate.getId());
         row.setReviewId(review.getId());
+        row.setReviewArtifactId(reviewed.getReviewId());
         row.setDigest(candidate.getDigest());
         row.setExpectedRevision(collection.getRevision());
         row.setActorId(actor.getId());
@@ -682,7 +728,8 @@ public class KnowledgeService {
                 row.getDigest(),
                 row.getState(),
                 row.getMessage(),
-                row.getCreatedAt());
+                row.getCreatedAt(),
+                row.getReviewArtifactId() != null);
     }
 
     /**
@@ -738,6 +785,9 @@ public class KnowledgeService {
      */
     @Transactional
     public void delete(String id, int revision) {
+        AccountDO currentActor = identity.require("knowledge.delete");
+        if (!collection(currentActor, id).getSystemId().isEmpty())
+            throw new ApiException(409, "SYSTEM_KNOWLEDGE_MANAGED", "系统知识库不能独立删除，请管理发布内容或系统生命周期");
         AccountDO actor = identity.require("knowledge.delete");
         metadata(actor, id);
         KnowledgeCollectionVO row = collection(actor, id);

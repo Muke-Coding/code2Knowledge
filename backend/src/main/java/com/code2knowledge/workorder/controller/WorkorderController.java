@@ -1,6 +1,5 @@
 package com.code2knowledge.workorder.controller;
 
-import com.code2knowledge.task.domain.dto.TaskControlDTO;
 import com.code2knowledge.task.domain.vo.AnalysisTaskVO;
 import com.code2knowledge.workorder.domain.dto.WorkorderSaveDTO;
 import com.code2knowledge.workorder.domain.vo.WorkorderPageVO;
@@ -52,15 +51,17 @@ public class WorkorderController {
 
     /**
      * @param id 本人工单UUID
-     * @param input 当前草稿版本
+     * @param input 当前版本，可附本次直接执行的完整配置
      * @return 排队任务；会话/CSRF与当前全部来源授权，400未完成/404资源/409版本；同事务关联且重复执行幂等
      */
     @PostMapping("/{id}/execute")
-    public AnalysisTaskVO execute(@PathVariable String id, @RequestBody TaskControlDTO input) {
+    public AnalysisTaskVO execute(@PathVariable String id, @RequestBody WorkorderSaveDTO input) {
         if (input == null || input.getRevision() == null)
             throw new com.code2knowledge.common.exception.ApiException(
                     400, "INVALID_WORKORDER", "请提供工单版本");
-        return service.execute(id, input.getRevision());
+        return input.getDefinition() == null
+                ? service.execute(id, input.getRevision())
+                : service.submit(id, input);
     }
 
     /**

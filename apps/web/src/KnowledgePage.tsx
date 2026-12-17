@@ -1,8 +1,9 @@
 /** 已发布业务知识入口；与源码分析分权，仅展示激活版本，下载仅包含与在线阅读相同的知识投影。 */
 import PublishedKnowledgeReader from './PublishedKnowledgeReader';
 import KnowledgeExport from './KnowledgeExport';
+import KnowledgeSystemBinding from './KnowledgeSystemBinding';
 import OperationNotice from './OperationNotice';
-import { PlusOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons';
+import { ReloadOutlined, SettingOutlined } from '@ant-design/icons';
 import type {
   KnowledgeCollection,
   KnowledgeEntry,
@@ -16,7 +17,6 @@ import {
   Drawer,
   Form,
   Input,
-  Modal,
   Popconfirm,
   Select,
   Space,
@@ -31,7 +31,7 @@ import { useSearchParams } from 'react-router-dom';
 import type { RetrievalStatus } from './api';
 import {
   activateKnowledge,
-  createKnowledge,
+  publishKnowledge,
   deleteKnowledge,
   failureMessage,
   getKnowledge,
@@ -49,7 +49,6 @@ import {
   type KnowledgeIndexStatus,
 } from './api';
 import DeleteAction from './DeleteAction';
-import KnowledgeAccess from './KnowledgeAccess';
 import GitLabKnowledgeSettings from './GitLabKnowledgeSettings';
 import KnowledgeImport from './KnowledgeImport';
 import ListToolbar from './ListToolbar';
@@ -261,8 +260,7 @@ export default function KnowledgePage(props: Props) {
   const [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
-    [creating, setCreating] = useState(false),
-    [name, setName] = useState('');
+    [binding, setBinding] = useState<KnowledgeCollection | null>(null);
   // 构建期间只刷新当前集合状态；完成后停止轮询，避免列表长期消耗请求。
   useEffect(() => {
     if (!selected || !releases.some((row) => ['QUEUED', 'BUILDING'].includes(row.state))) return;
@@ -378,26 +376,23 @@ export default function KnowledgePage(props: Props) {
       if (evidenceTarget.current === target) setEvidenceLoading(false);
     }
   }
-  /** @returns 关闭导入并恢复仍存在的列表入口焦点；跳转成果时不聚焦已卸载元素 */
-  function closeImport(): void {
-    setImporting(false);
-    requestAnimationFrame(() => importTrigger.current?.focus());
-  }
-  /** @returns 创建集合，不自动授予普通发布者内容阅读或执行任务 */
-  async function create(): Promise<void> {
-    if (busy) return;
+  /** @param row 当前活动的旧发布版本 @returns 显式创建固定审核副本的新发布，保留旧快照；失败显示原因，不自动确认旧审核 */
+  async function upgradeReviewed(row: KnowledgeRelease): Promise<void> {
+    if (!collection || busy) return;
     setBusy(true);
-    setError('');
     try {
-      await createKnowledge(name);
-      setCreating(false);
-      setName('');
-      setRefresh((old) => old + 1);
+      await publishKnowledge(collection.id, row.reviewId, collection.revision, '', '', row.id);
+      setRefresh((value) => value + 1);
     } catch (reason) {
       setError(failureMessage(reason));
     } finally {
       setBusy(false);
     }
+  }
+  /** @returns 关闭导入并恢复仍存在的列表入口焦点；跳转成果时不聚焦已卸载元素 */
+  function closeImport(): void {
+    setImporting(false);
+    requestAnimationFrame(() => importTrigger.current?.focus());
   }
   /** @param version 目标READY版本，空串停止 @returns 服务端CAS切换，失败保留旧内容并提示重新加载 */
   async function activate(version: string): Promise<void> {
@@ -431,7 +426,7 @@ export default function KnowledgePage(props: Props) {
       <header className={`page-heading${selected ? ' has-record-heading' : ''}`}>
         {selected ? (
           <div className="knowledge-record-heading">
-            <h1>{collection?.name ?? '知识集合'}</h1>
+            <h1>{collection?.name ?? '所属系统'}</h1>
           </div>
         ) : (
           <h1>知识库</h1>
@@ -453,11 +448,11 @@ export default function KnowledgePage(props: Props) {
           setPage(1);
         }}
       >
-        <Form.Item label={selected || searchScope === 'knowledge' ? '业务知识' : '知识集合'}>
+        <Form.Item label={selected || searchScope === 'knowledge' ? '业务知识' : '所属系统'}>
           <Input
-            aria-label={selected || searchScope === 'knowledge' ? '检索业务知识' : '搜索知识集合'}
+            aria-label={selected || searchScope === 'knowledge' ? '检索业务知识' : '搜索系统'}
             placeholder={
-              selected || searchScope === 'knowledge' ? '输入业务关键词检索' : '搜索知识集合'
+              selected || searchScope === 'knowledge' ? '输入业务关键词检索' : '搜索系统'
             }
             value={query}
             allowClear
@@ -531,7 +526,7 @@ export default function KnowledgePage(props: Props) {
                 setEntries([]);
               }}
               options={[
-                { value: 'collections', label: '知识集合' },
+                { value: 'collections', label: '所属系统' },
                 { value: 'knowledge', label: '跨库知识' },
               ]}
             />
@@ -598,7 +593,7 @@ export default function KnowledgePage(props: Props) {
       ) : !selected ? (
         <div className="data-surface">
           <ListToolbar
-            title="知识集合列表"
+            title="系统知识库"
             loading={loading}
             actions={
               <>
@@ -619,11 +614,6 @@ export default function KnowledgePage(props: Props) {
                       导入知识库
                     </Button>
                   )}
-                {canPublish && (
-                  <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
-                    新建知识集合
-                  </Button>
-                )}
               </>
             }
           />
@@ -636,19 +626,19 @@ export default function KnowledgePage(props: Props) {
               current: page,
               pageSize: 20,
               total: data?.total ?? 0,
-              showTotal: (total) => `共 ${total} 个知识集合`,
+              showTotal: (total) => `共 ${total} 个系统`,
               hideOnSinglePage: false,
               showSizeChanger: false,
               onChange: setPage,
             }}
             locale={{
               emptyText: (
-                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚无可访问的已发布知识" />
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无可访问的系统知识库" />
               ),
             }}
             columns={[
               {
-                title: '知识集合',
+                title: '所属系统',
                 dataIndex: 'name',
                 width: '40%',
                 ellipsis: true,
@@ -664,7 +654,7 @@ export default function KnowledgePage(props: Props) {
                 width: 120,
                 render: (_: unknown, row: KnowledgeCollection) => (
                   <Tag color={row.activeReleaseId ? 'success' : 'default'}>
-                    {row.activeReleaseId ? '已发布' : '尚未发布'}
+                    {!row.systemId ? '待关联系统' : row.activeReleaseId ? '已发布' : '尚未发布'}
                   </Tag>
                 ),
               },
@@ -685,8 +675,17 @@ export default function KnowledgePage(props: Props) {
                     <Button type="link" onClick={() => open(row)}>
                       打开
                     </Button>
+                    {!row.systemId &&
+                      props.session.permissions.includes('knowledge.grant') &&
+                      props.session.permissions.includes('catalog.update') && (
+                        <Button type="link" onClick={() => setBinding(row)}>
+                          关联系统
+                        </Button>
+                      )}
                     <DeleteAction
-                      allowed={props.session.permissions.includes('knowledge.delete')}
+                      allowed={
+                        !row.systemId && props.session.permissions.includes('knowledge.delete')
+                      }
                       name={row.name}
                       disabled={busy}
                       description="请先停止发布；删除后Web和MCP均不可读取且不能恢复，历史版本保留。在途构建会阻止删除。"
@@ -992,20 +991,42 @@ export default function KnowledgePage(props: Props) {
                         title: <span className="table-action-heading">操作</span>,
                         className: 'table-action-cell',
                         key: 'actions',
-                        width: 100,
+                        width: 210,
                         render: (_: unknown, row: KnowledgeRelease) =>
-                          canPublish &&
-                          row.state === 'READY' &&
-                          row.id !== collection?.activeReleaseId ? (
-                            <Popconfirm
-                              title="切换到此版本？"
-                              description="后续查询将使用这个完整版本。"
-                              onConfirm={() => activate(row.id)}
-                            >
-                              <Button type="link" loading={busy}>
-                                激活
-                              </Button>
-                            </Popconfirm>
+                          canPublish && row.state === 'READY' ? (
+                            <Space wrap size={0}>
+                              {row.id !== collection?.activeReleaseId && (
+                                <Popconfirm
+                                  title="切换到此版本？"
+                                  description="后续查询将使用这个完整版本。"
+                                  onConfirm={() => activate(row.id)}
+                                >
+                                  <Button type="link" loading={busy}>
+                                    激活
+                                  </Button>
+                                </Popconfirm>
+                              )}
+                              {packages.some((pack) => pack.originReleaseId === row.id) &&
+                                row.reviewedArtifact === false && (
+                                  <Popconfirm
+                                    title="升级此包的审核版本？"
+                                    description="原审核人须先在审核记录中确认整包并生成审核版本。此操作构建新发布，保留旧快照并重新生成索引。"
+                                    onConfirm={() => upgradeReviewed(row)}
+                                    okText="构建审核版本"
+                                    cancelText="取消"
+                                  >
+                                    <Button type="link" loading={busy}>
+                                      升级审核版本
+                                    </Button>
+                                  </Popconfirm>
+                                )}
+                              {row.id === collection?.activeReleaseId &&
+                                !(
+                                  packages.some((pack) => pack.originReleaseId === row.id) &&
+                                  row.reviewedArtifact === false
+                                ) &&
+                                '—'}
+                            </Space>
                           ) : (
                             '—'
                           ),
@@ -1015,7 +1036,7 @@ export default function KnowledgePage(props: Props) {
                   {canPublish && collection?.activeReleaseId && (
                     <div className="knowledge-history-actions">
                       <Popconfirm
-                        title="停止发布这个知识集合？"
+                        title="停止发布该系统知识库？"
                         description="停止后Web与MCP都不能检索，历史版本保留。"
                         onConfirm={() => activate('')}
                       >
@@ -1129,21 +1150,6 @@ export default function KnowledgePage(props: Props) {
                 </>
               ),
             },
-            ...(props.session.permissions.includes('knowledge.grant') && collection
-              ? [
-                  {
-                    key: 'access',
-                    label: '阅读授权',
-                    children: (
-                      <KnowledgeAccess
-                        collection={collection}
-                        embedded
-                        onClose={() => setRefresh((value) => value + 1)}
-                      />
-                    ),
-                  },
-                ]
-              : []),
           ]}
         />
       </Drawer>
@@ -1153,32 +1159,15 @@ export default function KnowledgePage(props: Props) {
           onClose={() => setMcp(false)}
         />
       )}
-      <Modal
-        title="新建知识集合"
-        okText="创建集合"
-        cancelText="取消"
-        closable={!busy}
-        maskClosable={false}
-        keyboard={!busy}
-        open={creating}
-        confirmLoading={busy}
-        onOk={() => void create()}
-        onCancel={() => {
-          if (!busy) setCreating(false);
-        }}
-        okButtonProps={{ disabled: !name.trim() }}
-      >
-        <Form layout="vertical" disabled={busy}>
-          <Form.Item label="集合名称" required>
-            <Input
-              value={name}
-              maxLength={120}
-              onChange={(event) => setName(event.target.value)}
-              placeholder="例如：供应链采购与入库"
-            />
-          </Form.Item>
-        </Form>
-      </Modal>
+      {binding && (
+        <KnowledgeSystemBinding
+          collection={binding}
+          onClose={() => {
+            setBinding(null);
+            setRefresh((value) => value + 1);
+          }}
+        />
+      )}
     </section>
   );
 }

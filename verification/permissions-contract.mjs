@@ -85,6 +85,7 @@ const migrationCodes = new Set(
       'knowledge.mcp.manage',
       'knowledge.mcp.delete',
       'member.delete',
+      'catalog.update',
       'catalog.delete',
       'source.delete',
       'workorder.delete',
@@ -95,6 +96,16 @@ const migrationCodes = new Set(
 );
 for (const code of codes)
   assert(migrationCodes.has(code), '新增动作须新增独立迁移与契约校验，禁止改写已发布迁移');
+const update = catalog.permissions.find((item) => item.code === 'catalog.update');
+const updateSql = readFileSync(
+  new URL('backend/src/main/resources/db/migration/V55__catalog_update.sql', root),
+  'utf8',
+);
+assert(
+  updateSql.includes(
+    `VALUES (${literal(update.code)},${literal(update.name)},${literal(update.description)})`,
+  ),
+);
 const resource = catalog.permissions.find((item) => item.code === 'resource.read.all');
 assert(resource, 'V16全资源动作不能从当前契约遗漏');
 const resourceSql = `INSERT INTO c2k_permission(code,name,description) VALUES (${literal(resource.code)},${literal(resource.name)},${literal(resource.description)});`;
@@ -167,9 +178,16 @@ const knowledgeMigration = readFileSync(
   new URL('backend/src/main/resources/db/migration/V22__published_knowledge.sql', root),
   'utf8',
 );
-for (const item of catalog.permissions.filter(
+for (const currentItem of catalog.permissions.filter(
   (permission) => permission.module === 'knowledge' && permission.code !== 'knowledge.delete',
 )) {
+  const item =
+    currentItem.code === 'knowledge.publish'
+      ? {
+          ...currentItem,
+          description: '创建知识集合、从已确认候选发布、回滚或停止发布；不自动授予他人阅读权。',
+        }
+      : currentItem;
   assert(
     knowledgeMigration.includes(
       `INSERT INTO c2k_permission(code,name,description) VALUES (${literal(item.code)},${literal(item.name)},${literal(item.description)});`,
@@ -207,12 +225,19 @@ for (const code of [
 ]) {
   const currentItem = catalog.permissions.find((permission) => permission.code === code);
   const item =
-    code === 'workorder.delete'
+    code === 'knowledge.delete'
       ? {
           ...currentItem,
-          description: '按版本删除本人无在途任务、待审核或发布引用的工单；保留历史执行与审核记录。',
+          description:
+            '按版本删除已停止发布且无构建中的知识集合；后续阅读及MCP访问立即失效，发布历史保留。',
         }
-      : currentItem;
+      : code === 'workorder.delete'
+        ? {
+            ...currentItem,
+            description:
+              '按版本删除本人无在途任务、待审核或发布引用的工单；保留历史执行与审核记录。',
+          }
+        : currentItem;
   assert(
     deletionMigration.includes(
       `INSERT INTO c2k_permission(code,name,description) VALUES (${literal(item.code)},${literal(item.name.replaceAll('工单', '工作单'))},${literal(item.description.replaceAll('工单', '工作单'))});`,
@@ -275,3 +300,18 @@ assert(
   ),
   'V48模型管理权限与源契约不一致',
 );
+
+// 系统归属的权限说明只追加升级，历史迁移仍校验原发布语义。
+const ownershipMigration = readFileSync(
+  new URL('backend/src/main/resources/db/migration/V56__system_knowledge_ownership.sql', root),
+  'utf8',
+);
+for (const code of ['knowledge.publish', 'knowledge.delete']) {
+  const item = catalog.permissions.find((permission) => permission.code === code);
+  assert(
+    ownershipMigration.includes(
+      `UPDATE c2k_permission SET description=${literal(item.description)} WHERE code=${literal(code)};`,
+    ),
+    'V56系统知识权限说明与源契约不一致',
+  );
+}

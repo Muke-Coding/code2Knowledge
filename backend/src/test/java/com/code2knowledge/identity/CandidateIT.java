@@ -69,6 +69,9 @@ class CandidateIT {
     /** 仅测试造数与断言SQL，不进入生产服务。 */
     @Autowired private JdbcTemplate database;
 
+    /** 审核副本完整契约验收，原包独立保留。 */
+    @Autowired private com.code2knowledge.review.mapper.ReviewArtifactMapper reviewArtifacts;
+
     /** 合成账户使用生产哈希。 */
     @Autowired private PasswordEncoder passwords;
 
@@ -1141,6 +1144,17 @@ class CandidateIT {
         JsonNode result =
                 call(user, post("/api/v1/reviews/" + reviewId + "/decide"), decision, 200);
         assertEquals(1, result.get("revision").asInt());
+        assertTrue(result.path("artifactReady").asBoolean());
+        com.code2knowledge.review.domain.entity.ReviewArtifactDO reviewed =
+                reviewArtifacts.get(tenant(), reviewId);
+        assertNotNull(reviewed);
+        JsonNode revalidated =
+                validator.validate(objectStore.get(tenant(), reviewed.getObjectId()));
+        assertEquals(reviewed.getDigest(), revalidated.path("digest").asText());
+        assertEquals(
+                "confirmed",
+                revalidated.path("assets").get(0).path("meta").path("review_status").asText());
+
         assertFalse(result.get("decidedAt").asText().isEmpty());
         call(user, post("/api/v1/reviews/" + reviewId + "/decide"), decision, 200);
         call(
@@ -1804,6 +1818,36 @@ class CandidateIT {
                         "SELECT count(*) FROM c2k_knowledge_release WHERE candidate_id=?",
                         Integer.class,
                         result.path("id").asText()));
+        String originalSystem = sourceSystem(source.path("id").asText());
+        String otherSystem = system(admin);
+        database.update(
+                "INSERT INTO c2k_source_system(tenant_id,source_id,system_id) VALUES(?,?,?)",
+                tenant(),
+                source.path("id").asText(),
+                otherSystem);
+        call(
+                admin,
+                post("/api/v1/systems/" + otherSystem + "/grants"),
+                Map.of("memberId", owner),
+                204);
+        browserUpload(user, request, binding(source), zip, 409, otherSystem);
+        assertEquals(
+                originalSystem,
+                database.queryForObject(
+                        "SELECT target_system_id FROM c2k_candidate WHERE id=?",
+                        String.class,
+                        result.path("id").asText()));
+        assertEquals(
+                1,
+                database.queryForObject(
+                        "SELECT count(*) FROM c2k_candidate WHERE owner_id=? AND request_id=?",
+                        Integer.class,
+                        owner,
+                        request));
+        database.update(
+                "DELETE FROM c2k_source_system WHERE source_id=? AND system_id=?",
+                source.path("id").asText(),
+                otherSystem);
         JsonNode otherSource = source(admin, owner);
         browserUpload(user, request, binding(otherSource), zip, 409);
         String unrelated = member(tenant());
@@ -1877,6 +1921,28 @@ class CandidateIT {
     private JsonNode browserUpload(
             MockHttpSession session, String request, Object bindings, byte[] data, int expected)
             throws Exception {
+        return browserUpload(
+                session,
+                request,
+                bindings,
+                data,
+                expected,
+                sourceSystem(json.valueToTree(bindings).get(0).path("sourceId").asText()));
+    }
+
+    /**
+     * @param session 浏览器会话 @param request 导入幂等UUID @param bindings 全部仓库映射
+     * @param data 原始ZIP @param expected 预期HTTP状态 @param system 显式目标系统
+     * @return 响应JSON @throws Exception HTTP或JSON断言失败
+     */
+    private JsonNode browserUpload(
+            MockHttpSession session,
+            String request,
+            Object bindings,
+            byte[] data,
+            int expected,
+            String system)
+            throws Exception {
         String result =
                 mvc.perform(
                                 multipart("/api/v1/candidates/import")
@@ -1893,6 +1959,7 @@ class CandidateIT {
                                                         "application/json;charset=utf-8",
                                                         json.writeValueAsBytes(bindings)))
                                         .param("requestId", request)
+                                        .param("systemId", system)
                                         .session(session)
                                         .with(csrf()))
                         .andExpect(status().is(expected))

@@ -16,6 +16,8 @@ interface Props {
   collection: KnowledgeCollection;
   /** 在知识库设置内直接展示，不再套弹窗。 */
   embedded?: boolean;
+  /** 提交期间由外层阻止关闭和切换目标。 */
+  onBusyChange?: (busy: boolean) => void;
   /** 管理窗口关闭，调用方重查控制版本。 */
   onClose: () => void;
 }
@@ -36,6 +38,11 @@ export default function KnowledgeAccess(props: Props) {
     [loading, setLoading] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
+  const { onBusyChange } = props;
+  useEffect(() => {
+    onBusyChange?.(busy);
+    return () => onBusyChange?.(false);
+  }, [busy, onBusyChange]);
   useEffect(() => {
     let current = true;
     setLoading(true);

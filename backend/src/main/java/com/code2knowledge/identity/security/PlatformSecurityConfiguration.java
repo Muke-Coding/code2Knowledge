@@ -72,6 +72,7 @@ public class PlatformSecurityConfiguration {
                                                 "/api/v1/reviews/reviewers",
                                                 "/api/v1/reviews/*",
                                                 "/api/v1/reviews/*/decide",
+                                                "/api/v1/reviews/*/artifact",
                                                 "/api/v1/reviews/*/report",
                                                 "/api/v1/reviews/*/content",
                                                 "/api/v1/candidates/*/content",

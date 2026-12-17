@@ -1,11 +1,20 @@
 /** 工单执行日志；按CLI原生结构化事件展示执行动态，不模拟终端或执行命令。 */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Alert, Button, Input, Space, Switch, Typography } from 'antd';
-import { executionEvents, failureMessage } from './api';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Button } from 'antd';
+import { executionEvents, failureMessage, ApiFailure, listDevices } from './api';
 import { ExecutionLogReader, type ExecutionLogItem } from './execution-log-reader';
 import ReadableExecutionLog from './ReadableExecutionLog';
 /** 当前任务输出上下文；身份、归属及来源授权仍逐次由后端检查。 */
-interface Props {
+export interface Props {
+  /** 当前驱动。 */ agent?: string;
+  /** 仅有设备读取权时传入。 */ device?: string;
+  /** 本次执行状态。 */ state?: string;
+  /** 终态时间。 */ end?: string;
+  /** 是否已有页签标题。 */ embedded?: boolean;
+  /** 本次所选材料。 */ sources?: {
+    /** 材料类型。 */
+    kind: string;
+  }[];
   /** 当前逆向任务UUID，不为空。 */
   taskId: string;
   /** 当前尝试UUID，重试后隔离旧尝试输出。 */
@@ -17,16 +26,36 @@ interface Props {
 export default function ExecutionOutput(props: Props) {
   const [error, setError] = useState(''),
     [retry, setRetry] = useState(0),
-    [follow, setFollow] = useState(true),
     [bytes, setBytes] = useState(0),
-    [query, setQuery] = useState('');
+    [offline, setOffline] = useState(false),
+    [recovering, setRecovering] = useState(false);
   const [items, setItems] = useState<ExecutionLogItem[]>([]);
-  const readable = useRef<HTMLDivElement>(null);
   const running = useRef(props.running);
   running.current = props.running;
-  useLayoutEffect(() => {
-    if (follow && readable.current) readable.current.scrollTop = readable.current.scrollHeight;
-  }, [items, follow]);
+  useEffect(() => {
+    setOffline(false);
+    if (!props.device || !props.running) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    /** 仅依据设备服务返回的状态提示离线，不从日志静默推断。
+     * @returns 本次状态检查完成
+     */
+    async function check() {
+      try {
+        const devices = await listDevices();
+        if (live) setOffline(devices.some((d) => d.id === props.device && d.status !== 'ONLINE'));
+      } catch {
+        if (live) setOffline(false);
+      } finally {
+        if (live) timer = setTimeout(() => void check(), 5000);
+      }
+    }
+    void check();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [props.device, props.running]);
   useEffect(() => {
     let active = true;
     let cursor = 0;
@@ -36,8 +65,7 @@ export default function ExecutionOutput(props: Props) {
     let finished = false;
     let timer: ReturnType<typeof setTimeout>;
     setError('');
-    setFollow(true);
-    setQuery('');
+    setRecovering(false);
     setBytes(0);
     setItems([]);
     const reader = new ExecutionLogReader();
@@ -50,6 +78,7 @@ export default function ExecutionOutput(props: Props) {
       try {
         const rows = await executionEvents(props.taskId, cursor, props.attemptId);
         if (!active) return;
+        setRecovering(false);
         if (rows.some((row) => row.attemptId !== props.attemptId)) return;
         fullPage = rows.length === 200;
         let changed = false;
@@ -58,7 +87,7 @@ export default function ExecutionOutput(props: Props) {
           const raw = Uint8Array.from(atob(row.data), (character) => character.charCodeAt(0));
           size += raw.length;
           changed = true;
-          reader.push(row.stream, raw);
+          reader.push(row.stream, raw, row.createdAt);
           cursor = row.sequence;
         }
         const finish = !running.current && !fullPage && !finished;
@@ -74,6 +103,10 @@ export default function ExecutionOutput(props: Props) {
         }
       } catch (reason) {
         if (active) {
+          if (reason instanceof ApiFailure && (reason.status === 0 || reason.status >= 500)) {
+            setRecovering(true);
+            return;
+          }
           active = false;
           setBytes(0);
           setItems([]);
@@ -101,66 +134,16 @@ export default function ExecutionOutput(props: Props) {
   }, [props.taskId, props.attemptId, retry]);
   return (
     <section className="execution-output" aria-label="执行日志" data-output-bytes={bytes}>
-      <div className="execution-output-toolbar">
-        <Typography.Text strong>执行日志</Typography.Text>
-        <Space size="small" wrap>
-          <Input.Search
-            aria-label="搜索执行日志"
-            placeholder="搜索日志"
-            allowClear
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            className="execution-log-search"
-          />
-          {!follow && (
-            <Button size="small" onClick={() => setFollow(true)}>
-              回到最新
-            </Button>
-          )}
-          <Typography.Text type="secondary">自动滚动</Typography.Text>
-          <Switch
-            size="small"
-            checked={follow}
-            onChange={setFollow}
-            aria-label="自动滚动执行日志"
-          />
-        </Space>
-      </div>
-      {error && (
+      {error ? (
         <Alert
           role="alert"
           type="error"
           message={error}
           action={<Button onClick={() => setRetry((old) => old + 1)}>重新读取</Button>}
         />
+      ) : (
+        <ReadableExecutionLog {...props} items={items} recovering={recovering} offline={offline} />
       )}
-      <div
-        ref={readable}
-        hidden={Boolean(error)}
-        className="execution-output-readable"
-        aria-label="可读执行日志"
-        tabIndex={0}
-        onScroll={(event) => {
-          const node = event.currentTarget;
-          if (node.scrollHeight - node.scrollTop - node.clientHeight > 48) setFollow(false);
-        }}
-      >
-        <ReadableExecutionLog
-          key={query.trim() ? 'search' : 'all'}
-          items={
-            query.trim()
-              ? items.filter((item) =>
-                  `${item.title} ${item.body} ${item.input ?? ''}`
-                    .toLocaleLowerCase()
-                    .includes(query.trim().toLocaleLowerCase()),
-                )
-              : items
-          }
-          running={props.running}
-          follow={follow}
-          onFollowChange={setFollow}
-        />
-      </div>
     </section>
   );
 }

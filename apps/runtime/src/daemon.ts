@@ -39,6 +39,8 @@ interface ProcessLock {
 }
 /** 启动器的进程内协调接口；不进入平台契约，不承载设备凭证。 */
 export interface StartOptions {
+  /** 仅在任务与补传均结束后允许服务切换版本。 */
+  shouldUpgrade?: () => boolean;
   /** 首次真实心跳成功后调用一次；后台启动器据此确认接入，不把写锁当作在线。 */
   onReady?: () => void | Promise<void>;
   /** 启动握手丢失或取消时终止本实例；不影响同目录其他实例。 */
@@ -172,6 +174,7 @@ export async function start(home: string, once = false, options: StartOptions = 
       try {
         const result = await heartbeat(device.server, device.token);
         if (result.id !== device.id) throw new ConnectionFailure(401);
+        if (!replaying && announced && options.shouldUpgrade?.()) break;
         if (!replaying) {
           replaying = true;
           void Promise.all([replayExecutionOutboxes(home, device), replayResults(home, device)])

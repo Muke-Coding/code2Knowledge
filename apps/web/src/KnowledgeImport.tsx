@@ -19,14 +19,15 @@ import { UploadOutlined } from '@ant-design/icons';
 import type {
   CandidateReport,
   Source,
-  KnowledgeCollection,
+  CatalogSystem,
   GitLabInspection,
   GitLabScan,
 } from '@c2k/contracts';
 import { useNavigate } from 'react-router-dom';
 import {
   ApiFailure,
-  listKnowledge,
+  listSystems,
+  systemKnowledge,
   inspectGitLab,
   scanGitLab,
   importGitLab,
@@ -123,10 +124,7 @@ export default function KnowledgeImport(props: Props) {
   const navigate = useNavigate();
   const [mode, setMode] = useState<'zip' | 'gitlab'>('zip');
   const [collection, setCollection] = useState('');
-  const [collections, setCollections] = useState<KnowledgeCollection[]>([]);
-  const [collectionPage, setCollectionPage] = useState(1);
-  const [collectionQuery, setCollectionQuery] = useState('');
-  const [collectionMore, setCollectionMore] = useState(false);
+  const [collections, setCollections] = useState<CatalogSystem[]>([]);
   const [collectionLoading, setCollectionLoading] = useState(false);
   const [scan, setScan] = useState<GitLabScan | null>(null);
   const [roots, setRoots] = useState<BatchRoot[]>([]);
@@ -146,18 +144,12 @@ export default function KnowledgeImport(props: Props) {
   const pending = useRef(false);
   const [reload, setReload] = useState(0);
   useEffect(() => {
-    if (mode !== 'gitlab') return;
     let current = true;
     setCollectionLoading(true);
-    void listKnowledge(collectionPage, collectionQuery)
+    void listSystems()
       .then((value) => {
         if (!current) return;
-        setCollections((old) =>
-          collectionPage === 1
-            ? value.items
-            : [...old, ...value.items.filter((item) => !old.some((entry) => entry.id === item.id))],
-        );
-        setCollectionMore(collectionPage * 20 < value.total);
+        setCollections(value);
       })
       .catch((reason) => {
         if (current) setError(failureMessage(reason));
@@ -168,7 +160,7 @@ export default function KnowledgeImport(props: Props) {
     return () => {
       current = false;
     };
-  }, [mode, collectionPage, collectionQuery]);
+  }, []);
   /** @param restart true重新固定分支，false使用当前扫描下一页 @returns 读取一页目录，不持有正文、不自动导入；失败保留已有页 */
   async function discover(restart: boolean): Promise<void> {
     if (!collection || pending.current) return;
@@ -183,7 +175,7 @@ export default function KnowledgeImport(props: Props) {
     }
     try {
       const value = await scanGitLab(
-        collection,
+        (await systemKnowledge(collection)).id,
         !restart && scan
           ? { commit: scan.commit, revision: scan.revision, page: scan.nextPage }
           : undefined,
@@ -245,7 +237,7 @@ export default function KnowledgeImport(props: Props) {
               },
             );
             const value = await importGitLab(
-              collection,
+              (await systemKnowledge(collection)).id,
               scan.commit,
               scan.revision,
               bindings,
@@ -253,7 +245,10 @@ export default function KnowledgeImport(props: Props) {
             );
             next[index] = { ...root, status: 'IMPORTED', candidateId: value.id, error: undefined };
           } else {
-            const inspection = await inspectGitLab(collection, selection);
+            const inspection = await inspectGitLab(
+              (await systemKnowledge(collection)).id,
+              selection,
+            );
             sourceDeclarations(inspection.report);
             next[index] = { ...root, status: 'READY', inspection, error: undefined };
           }
@@ -286,9 +281,15 @@ export default function KnowledgeImport(props: Props) {
   // 搜索与分页均由服务端过滤授权；关闭时忽略迟到响应，避免恢复已卸载表单。
   useEffect(() => {
     let current = true;
+    if (!collection) {
+      setOptions([]);
+      setMore(false);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     const timer = window.setTimeout(() => {
-      listSources(page, query.trim())
+      listSources(page, query.trim(), collection)
         .then((value) => {
           if (!current) return;
           setOptions((old) =>
@@ -312,7 +313,7 @@ export default function KnowledgeImport(props: Props) {
       current = false;
       window.clearTimeout(timer);
     };
-  }, [page, query, reload]);
+  }, [page, query, reload, collection]);
   /** @param next 用户明确选择ZIP @returns 校验结束；换包清空原映射及幂等键 @throws 无外抛，错误留在弹窗 */
   async function inspect(next: File): Promise<void> {
     if (pending.current) return;
@@ -342,7 +343,7 @@ export default function KnowledgeImport(props: Props) {
   /** @returns 沿用本次幂等键提交；结果不确定时允许重试，成功后只保留候选回执 */
   async function submit(): Promise<void> {
     if (mode === 'gitlab') return runBatch(true);
-    if (!file || pending.current || rows.some((row) => !row.selected)) return;
+    if (!collection || !file || pending.current || rows.some((row) => !row.selected)) return;
     pending.current = true;
     setBusy(true);
     setError('');
@@ -355,7 +356,7 @@ export default function KnowledgeImport(props: Props) {
         kind: row.kind,
         path: row.path,
       }));
-      const result = await importKnowledge(file, bindings, requestId.current);
+      const result = await importKnowledge(file, bindings, requestId.current, collection);
       setCandidate(result.id);
     } catch (reason) {
       setError(failureMessage(reason));
@@ -396,7 +397,8 @@ export default function KnowledgeImport(props: Props) {
               aria-label="导入候选"
               loading={busy}
               disabled={
-                mode === 'gitlab'
+                !collection ||
+                (mode === 'gitlab'
                   ? !roots.some(
                       (root) =>
                         selectedRoots.includes(root.directory) &&
@@ -405,7 +407,7 @@ export default function KnowledgeImport(props: Props) {
                     ) ||
                     !rows.length ||
                     rows.some((row) => !row.selected)
-                  : !file || !rows.length || rows.some((row) => !row.selected)
+                  : !file || !rows.length || rows.some((row) => !row.selected))
               }
               onClick={() => void submit()}
             >
@@ -462,39 +464,31 @@ export default function KnowledgeImport(props: Props) {
                 }}
               />
             </Form.Item>
+            <Form.Item label="所属系统" required>
+              <Select
+                aria-label="所属系统"
+                loading={collectionLoading}
+                value={collection || null}
+                disabled={busy}
+                showSearch
+                optionFilterProp="label"
+                options={collections.map((item) => ({ value: item.id, label: item.name }))}
+                onChange={(id: string) => {
+                  setCollection(id);
+                  setOptions([]);
+                  setPage(1);
+                  setQuery('');
+                  setFile(null);
+                  requestId.current = crypto.randomUUID();
+                  setScan(null);
+                  setRoots([]);
+                  setSelectedRoots([]);
+                  setRows([]);
+                }}
+              />
+            </Form.Item>
             {mode === 'gitlab' ? (
               <>
-                <Form.Item label="已关联知识库" required>
-                  <Select
-                    aria-label="已关联知识库"
-                    loading={collectionLoading}
-                    value={collection || null}
-                    disabled={busy}
-                    showSearch
-                    filterOption={false}
-                    onSearch={(value) => {
-                      setCollectionQuery(value);
-                      setCollectionPage(1);
-                    }}
-                    onPopupScroll={(event) => {
-                      const t = event.currentTarget;
-                      if (
-                        collectionMore &&
-                        !collectionLoading &&
-                        t.scrollTop + t.clientHeight >= t.scrollHeight - 24
-                      )
-                        setCollectionPage((old) => old + 1);
-                    }}
-                    options={collections.map((item) => ({ value: item.id, label: item.name }))}
-                    onChange={(id: string) => {
-                      setCollection(id);
-                      setScan(null);
-                      setRoots([]);
-                      setSelectedRoots([]);
-                      setRows([]);
-                    }}
-                  />
-                </Form.Item>
                 <Form.Item>
                   <Space wrap>
                     <Button

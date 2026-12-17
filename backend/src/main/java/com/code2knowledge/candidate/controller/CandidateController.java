@@ -141,6 +141,7 @@ public class CandidateController {
     }
 
     /**
+     * @param systemId 明确归属系统；来源必须全部属于该系统
      * @param requestId 重试沿用的幂等UUID
      * @param bindings 包内声明到平台当前来源版本的完整JSON映射，最大128KiB
      * @param archive Skill ZIP，最大8MiB，不导入源码仓库
@@ -153,6 +154,7 @@ public class CandidateController {
     @ResponseStatus(HttpStatus.CREATED)
     public CandidateVO importBrowser(
             @RequestParam String requestId,
+            @RequestParam String systemId,
             @RequestPart String bindings,
             @RequestPart MultipartFile archive)
             throws Exception {
@@ -175,7 +177,7 @@ public class CandidateController {
             throw new com.code2knowledge.common.exception.ApiException(
                     400, "INVALID_IMPORT", "来源映射JSON不合法");
         }
-        return service.receiveBrowser(requestId, values, archive.getBytes());
+        return service.receiveBrowser(requestId, values, archive.getBytes(), systemId);
     }
 
     /**

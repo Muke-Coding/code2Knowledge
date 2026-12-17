@@ -53,7 +53,30 @@ public class SkillValidationService {
         if (!CAPACITY.tryAcquire())
             throw new ApiException(503, "VALIDATOR_BUSY", "校验器繁忙，请稍后沿用原请求ID重试");
         try {
-            return validateWithinBudget(archive);
+            return json.readTree(execute(archive, null));
+        } finally {
+            CAPACITY.release();
+        }
+    }
+
+    /**
+     * @param archive 已授权原始ZIP，不为空
+     * @param reviewer 当前受派审核成员UUID，不为空
+     * @param basis 明确整包确认意见，不为空
+     * @return 经共享内核再次校验的独立审核ZIP；不写原始对象
+     * @throws IOException 暂存或工具失败
+     * @throws InterruptedException 服务停止中断
+     * @throws ApiException 校验失败422、并发繁忙503
+     */
+    public byte[] review(byte[] archive, String reviewer, String basis)
+            throws IOException, InterruptedException {
+        if (!CAPACITY.tryAcquire()) throw new ApiException(503, "VALIDATOR_BUSY", "校验器繁忙，请重试");
+        try {
+            com.fasterxml.jackson.databind.node.ObjectNode audit = json.createObjectNode();
+            audit.put("reviewer", reviewer);
+            audit.put("basis", basis);
+            audit.put("reviewed_at", java.time.Instant.now().toString());
+            return execute(archive, audit);
         } finally {
             CAPACITY.release();
         }
@@ -61,11 +84,13 @@ public class SkillValidationService {
 
     /**
      * @param archive 已取得并发许可的有界ZIP
-     * @return 固定校验清单
-     * @throws IOException 暂存失败
+     * @param audit 授权后的整包人工依据；null仅校验
+     * @return 纯校验返回清单JSON字节，审核返回经复验ZIP字节
+     * @throws IOException 私有暂存失败
      * @throws InterruptedException 等待子进程被中断；外层finally始终归还许可
      */
-    private JsonNode validateWithinBudget(byte[] archive) throws IOException, InterruptedException {
+    private byte[] execute(byte[] archive, JsonNode audit)
+            throws IOException, InterruptedException {
         Path directory = Files.createTempDirectory("c2k-server-validation-");
         Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("rwx------"));
         Process process = null;
@@ -73,9 +98,22 @@ public class SkillValidationService {
             Path input = directory.resolve("input.zip"), output = directory.resolve("report.json");
             Files.write(input, archive);
             Files.setPosixFilePermissions(input, PosixFilePermissions.fromString("rw-------"));
-            ProcessBuilder builder =
-                    new ProcessBuilder(
-                            node, "--max-old-space-size=96", script.toString(), input.toString());
+            java.util.List<String> command =
+                    new java.util.ArrayList<>(
+                            java.util.Arrays.asList(
+                                    node,
+                                    "--max-old-space-size=96",
+                                    script.toString(),
+                                    input.toString()));
+            if (audit != null) {
+                Path auditPath = directory.resolve("audit.json");
+                Files.write(auditPath, json.writeValueAsBytes(audit));
+                Files.setPosixFilePermissions(
+                        auditPath, PosixFilePermissions.fromString("rw-------"));
+                command.add(auditPath.toString());
+                command.add(directory.resolve("reviewed.zip").toString());
+            }
+            ProcessBuilder builder = new ProcessBuilder(command);
             String path = builder.environment().get("PATH");
             builder.environment().clear();
             if (path != null) builder.environment().put("PATH", path);
@@ -98,7 +136,11 @@ public class SkillValidationService {
                     || !"2.0".equals(report.path("contractVersion").asText())
                     || !report.path("digest").asText().matches("[a-f0-9]{64}"))
                 throw new ApiException(503, "VALIDATOR_INVALID", "校验器响应不合法");
-            return report;
+            if (audit == null) return Files.readAllBytes(output);
+            Path reviewed = directory.resolve("reviewed.zip");
+            if (!Files.isRegularFile(reviewed) || Files.size(reviewed) > 8388608)
+                throw new ApiException(422, "BUNDLE_INVALID", "审核知识包不符合固定契约");
+            return Files.readAllBytes(reviewed);
         } finally {
             if (process != null && process.isAlive()) {
                 process.destroyForcibly();

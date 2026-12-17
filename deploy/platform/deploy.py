@@ -49,6 +49,7 @@ def initialize(state):
             'C2K_HTTP_PORT=8080\n'
             'C2K_COOKIE_SECURE=false\n'
             'C2K_CANDIDATE_STORAGE=local\n'
+            'C2K_DOWNLOADS_SPLIT=true\n'
         )
         with config.open('x', encoding='utf-8') as stream:
             os.chmod(config, 0o600)
@@ -136,6 +137,8 @@ def check(args, env):
     rows = compose(args, env, ['ps', '--format', 'json'], capture=True).strip()
     data = json.loads(rows) if rows.startswith('[') else [json.loads(line) for line in rows.splitlines() if line]
     required = {'postgres', 'backend', 'web'} | ({'embedding'} if args.embedding else set())
+    if env.get('C2K_DOWNLOADS_SPLIT') == 'true':
+        required.add('runtime')
     ready = {row['Service'] for row in data if row.get('State') == 'running' and row.get('Health') == 'healthy'}
     if not required.issubset(ready):
         raise RuntimeError('服务未全部就绪：' + '、'.join(sorted(required - ready)))
@@ -148,6 +151,9 @@ def check(args, env):
     # 在容器内核对API代理和SPA深链接，不依赖宿主Node或暴露数据库。
     compose(args, env, ['exec', '-T', 'web', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/api/v1/auth/csrf'])
     compose(args, env, ['exec', '-T', 'web', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/knowledge'])
+    if env.get('C2K_DOWNLOADS_SPLIT') == 'true':
+        for name in ('install.sh', 'install.ps1', 'c2k-runtime-darwin-arm64.json', 'c2k-runtime-darwin-x64.json', 'c2k-runtime-linux-arm64.json', 'c2k-runtime-linux-x64.json', 'c2k-runtime-win-arm64.json', 'c2k-runtime-win-x64.json'):
+            compose(args, env, ['exec', '-T', 'web', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/downloads/' + name])
     print('部署健康检查通过：数据库、后端、Web及API代理；业务全链路仍需验收。')
 
 

@@ -143,6 +143,24 @@ try {
   );
   removeTests(join(directory, 'dist'));
   removeBundledAgentCli(directory);
+  // 相同运行时代码与依赖不因 Web 重建反复升级。时间戳只用于阻止旧发布覆盖新版本。
+  const fingerprint = createHash('sha256');
+  for (const path of [
+    'pnpm-lock.yaml',
+    'scripts/runtime-node-release.json',
+    'scripts/runtime-windows-bootstrap.cjs',
+    'apps/runtime/package.json',
+    ...['apps/runtime/dist', 'packages/contracts/dist'].flatMap((root) =>
+      readdirSync(root, { recursive: true })
+        .sort()
+        .map((name) => join(root, name))
+        .filter((file) => statSync(file).isFile() && !file.endsWith('.test.js')),
+    ),
+  ]) {
+    fingerprint.update(path).update('\0').update(readFileSync(path));
+  }
+  const build = { id: fingerprint.digest('hex'), builtAt: Date.now() };
+  writeFileSync(join(directory, 'build.json'), JSON.stringify(build));
   // pnpm传统部署的自引用会指回构建工作区；替换为包内相对根，移除仅包管理器使用的本机路径元信息。
   const self = join(directory, 'node_modules/.pnpm/node_modules/@c2k/runtime');
   rmSync(self, { force: true });
@@ -160,7 +178,7 @@ try {
     '#!/bin/sh\n# 设备统一入口：只使用包内Node，不修改用户默认版本。\nset -eu\nc2k_root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\nPATH="$c2k_root/node/bin:$PATH"\nexport PATH\nexec "$c2k_root/node/bin/node" "$c2k_root/dist/cli.js" "$@"\n';
   writeFileSync(join(directory, 'c2k-runtime'), launcher, { mode: 0o755 });
   const instructions =
-    'Code2Knowledge设备运行时\n内置固定Node；设备需要Git和任务所选AI CLI。macOS使用launchd，Linux使用glibc与systemd用户服务。\n在解压目录执行 ./c2k-runtime doctor、./c2k-runtime connect --server https://平台地址、./c2k-runtime service install。\n服务保存包内Node绝对路径；保留安装目录，升级前卸载旧服务并保留设备数据。\n第三方Node许可证在node/LICENSE；模型凭证不包含在包内。\n';
+    'Code2Knowledge设备运行时\n内置固定Node；设备需要Git和任务所选AI CLI。macOS使用launchd，Linux使用glibc与systemd用户服务。\n在解压目录执行 ./c2k-runtime doctor、./c2k-runtime connect --server https://平台地址、./c2k-runtime service install。\n服务保存包内Node绝对路径；保留安装目录，使用HTTPS时服务会在空闲时自动升级，保留设备数据。\n第三方Node许可证在node/LICENSE；模型凭证不包含在包内。\n';
   writeFileSync(join(directory, 'INSTALL.txt'), instructions);
   mkdirSync(output, { recursive: true });
   // 全部目标先在临时目录生成，失败不发布一半的平台包。
@@ -272,6 +290,14 @@ try {
   }
   for (const artifact of artifacts) {
     copyFileSync(artifact.archive, join(output, artifact.name));
+    writeFileSync(
+      join(output, `c2k-runtime-${artifact.target}.json`),
+      JSON.stringify({
+        ...build,
+        target: artifact.target,
+        sha256: readFileSync(artifact.checksum, 'utf8').split(' ')[0],
+      }),
+    );
     copyFileSync(artifact.checksum, join(output, `c2k-runtime-${artifact.target}.sha256`));
   }
   // 同机旧下载地址兼容保留；新安装器始终按目标平台选择命名归档。

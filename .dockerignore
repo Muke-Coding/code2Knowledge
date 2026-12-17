@@ -48,6 +48,7 @@ deploy/**
 !deploy/platform/
 deploy/platform/**
 !deploy/platform/Dockerfile
+!deploy/platform/runtime-nginx.conf
 !deploy/platform/nginx.conf
 !deploy/platform/maven-settings.xml
 !deploy/local-embedding/

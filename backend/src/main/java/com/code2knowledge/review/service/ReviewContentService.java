@@ -20,6 +20,9 @@ public class ReviewContentService {
     /** 固定原包读取与逐资产摘要校验。 */
     private final CandidateContentService content;
 
+    /** 仅选择已经生成的审核副本，原始包仍独立保留。 */
+    private final ReviewArtifactService artifacts;
+
     /** 不可变清单解析。 */
     private final ObjectMapper json;
 
@@ -29,7 +32,7 @@ public class ReviewContentService {
      * @throws Exception 无权404或历史清单损坏
      */
     public JsonNode report(String id) throws Exception {
-        return json.readTree(access.readable(id).getReport());
+        return json.readTree(artifacts.reference(access.readable(id), id).getReport());
     }
 
     /**
@@ -39,7 +42,7 @@ public class ReviewContentService {
      * @throws Exception 无权404、原包异常503；不授予所有者导出权
      */
     public CandidateContentVO read(String id, String path) throws Exception {
-        CandidateDO candidate = access.readable(id);
+        CandidateDO candidate = artifacts.reference(access.readable(id), id);
         CandidateContentVO result = content.read(candidate, path);
         access.readable(id);
         return result;

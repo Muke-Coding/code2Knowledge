@@ -2,7 +2,7 @@ package com.code2knowledge.review.domain.vo;
 
 import lombok.Value;
 
-/** 当前本人可见审核，不代表条目逐项确认或发布。 */
+/** 当前本人可见审核，整包确认不代表代码VERIFIED或发布。 */
 @Value
 public class ReviewVO {
     /** 审核UUID。 */
@@ -46,4 +46,7 @@ public class ReviewVO {
 
     /** 决定时间，待审为空。 */
     String decidedAt;
+
+    /** 是否已持久保存整包条目confirmed的独立审核版本；旧审核未迁移为false。 */
+    boolean artifactReady;
 }

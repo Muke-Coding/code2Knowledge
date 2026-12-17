@@ -458,13 +458,10 @@ export default function CandidatesPage(props: PageProps) {
                   )}
                 </Space>
                 <Space wrap className="candidate-tags">
-                  <Tooltip title="仅结构和来源版本校验，业务仍待审核；平台执行由受控设备生成，导入仅校验包内声明。">
+                  <Tooltip title="结构和来源校验不替代业务审核；平台执行由受控设备生成，导入仅校验包内声明。">
                     <Tag tabIndex={0}>
                       {selected?.mode === 'EXECUTED' ? '平台执行' : '产物导入'}
                     </Tag>
-                  </Tooltip>
-                  <Tooltip title="此处是原包校验状态；审核决定请在候选审核中查看，原包不改写。">
-                    <Tag color="warning">原包业务待核验</Tag>
                   </Tooltip>
                 </Space>
                 <Descriptions

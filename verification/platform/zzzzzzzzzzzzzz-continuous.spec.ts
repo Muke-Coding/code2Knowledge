@@ -254,11 +254,12 @@ test('连续工单：双仓库资料、草稿恢复、真实设备执行、审�
     await expect(progress.getByLabel('可读执行日志')).toBeVisible({ timeout: 15000 });
     await expect(progress.getByText('原始日志', { exact: true })).toHaveCount(0);
     await expect(progress).not.toHaveAttribute('data-output-bytes', '0');
-    await expect(progress.getByText('执行日志', { exact: true })).toBeVisible();
+    await expect(progress.getByText('执行过程', { exact: true })).toBeVisible();
     await capture(page, 'execution-progress-running-1440');
     await expect(page.getByRole('button', { name: '提交审核', exact: true })).toBeVisible({
       timeout: 60000,
     });
+    await page.getByRole('tab', { name: '执行过程' }).click();
     await expect(progress).not.toHaveAttribute('data-output-bytes', '0');
     await page.reload();
     await expect(progress).not.toHaveAttribute('data-output-bytes', '0');

@@ -24,6 +24,9 @@ public class ReviewController {
     /** 短事务送审/决定应用服务。 */
     private final ReviewService service;
 
+    /** 审核副本IO与决定事务分离，不覆盖原包。 */
+    private final com.code2knowledge.review.service.ReviewDecisionService decisions;
+
     /** 对象读取在事务外执行。 */
     private final ReviewContentService content;
 
@@ -79,11 +82,25 @@ public class ReviewController {
     /**
      * @param id 审核UUID
      * @param input 当前revision/决定/意见
-     * @return 确认或驳回；CSRF、实际受派review.decide及全部来源，400/403/404/409，写决定及审计，不发布
+     * @throws Exception 原包损坏或审核副本存储失败时不提交决定
+     * @return 确认整包条目并生成副本或驳回；CSRF、实际受派review.decide及全部来源，400/403/404/409，写决定及审计，不发布
      */
     @PostMapping("/{id}/decide")
-    public ReviewVO decide(@PathVariable String id, @RequestBody DecideReviewDTO input) {
-        return service.decide(id, input);
+    public ReviewVO decide(@PathVariable String id, @RequestBody DecideReviewDTO input)
+            throws Exception {
+        return decisions.decide(id, input, false);
+    }
+
+    /**
+     * @param id 本人已确认的历史审核UUID
+     * @param input 当前revision、CONFIRMED和整包确认意见；Cookie身份及CSRF必需
+     * @return 显式生成的审核副本状态；需review.decide、受派身份和当前来源授权，不改旧发布
+     * @throws Exception 400参数、403动作、404对象、409版本、422契约、503对象或校验器不可用
+     */
+    @PostMapping("/{id}/artifact")
+    public ReviewVO migrate(@PathVariable String id, @RequestBody DecideReviewDTO input)
+            throws Exception {
+        return decisions.decide(id, input, true);
     }
 
     /**

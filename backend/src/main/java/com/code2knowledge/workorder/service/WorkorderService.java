@@ -27,6 +27,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Profile("platform")
 @RequiredArgsConstructor
 public class WorkorderService {
+    /** 系统归属与仓库边界。 */
+    private final com.code2knowledge.knowledge.service.SystemKnowledgeService systemKnowledge;
+
     /** 同事务追加删除审计，不保存业务正文。 */
     private final com.code2knowledge.identity.mapper.IdentityMapper audit;
 
@@ -85,6 +88,12 @@ public class WorkorderService {
     public WorkorderVO save(String id, WorkorderSaveDTO input) {
         AccountDO actor = identity.require("analysis.create");
         validate(id, input);
+        String system = input.getDefinition().getSystemId();
+        if (system != null && !system.isEmpty()) systemKnowledge.requireSystem(actor, system);
+        if (system != null && !system.isEmpty() && input.getDefinition().getSources() != null)
+            for (com.code2knowledge.task.domain.dto.AnalysisSourceDTO source :
+                    input.getDefinition().getSources())
+                systemKnowledge.requireSource(actor, system, source.getSourceId());
         String encoded;
         try {
             encoded = json.writeValueAsString(input.getDefinition());
@@ -119,6 +128,20 @@ public class WorkorderService {
     }
 
     /**
+     * 直接执行时将配置写入和任务创建放在同一事务，失败回滚到手动保存前的数据库状态。
+     *
+     * @param id 本人工单UUID，兼作执行幂等键
+     * @param input 本次完整配置与编辑版本
+     * @return 已关联的任务，重复提交复用已有任务
+     * @throws ApiException 配置错误、版本冲突或授权失效时回滚
+     */
+    @Transactional
+    public AnalysisTaskVO submit(String id, WorkorderSaveDTO input) {
+        WorkorderVO saved = save(id, input);
+        return execute(id, saved.getRevision());
+    }
+
+    /**
      * @param id 本人工单UUID
      * @param revision 用户确认的草稿版本
      * @return 现有调度任务，重复提交返回已关联任务
@@ -132,6 +155,13 @@ public class WorkorderService {
         if (row.getRevision() != revision)
             throw new ApiException(409, "WORKORDER_CHANGED", "请重新加载后执行当前工单");
         AnalysisCreateDTO definition = view(row).getDefinition();
+        if (definition.getSystemId() == null || definition.getSystemId().isEmpty())
+            throw new ApiException(400, "SYSTEM_REQUIRED", "请选择所属系统");
+        if (definition.getSources() != null)
+            for (com.code2knowledge.task.domain.dto.AnalysisSourceDTO source :
+                    definition.getSources())
+                systemKnowledge.requireSource(
+                        identity.current(), definition.getSystemId(), source.getSourceId());
         definition.setRequestId(id);
         AnalysisTaskVO task = analyses.create(definition);
         mapper.execution(id, task.getId(), revision);
@@ -189,6 +219,7 @@ public class WorkorderService {
                 || input.getDefinition() == null)
             throw new ApiException(400, "INVALID_WORKORDER", "请提供工单版本和业务配置");
         AnalysisCreateDTO value = input.getDefinition();
+        bounded(value.getSystemId(), 36);
         bounded(value.getName(), 120);
         bounded(value.getProduct(), 80);
         bounded(value.getDomain(), 80);

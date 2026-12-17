@@ -40,6 +40,14 @@ public interface CatalogMapper {
     void insert(@Param("system") SystemDO system);
 
     /**
+     * 按租户和系统标识更新未删除的记录。
+     *
+     * @param system 待更新系统
+     * @return 受影响行数
+     */
+    int updateMetadata(@Param("system") SystemDO system);
+
+    /**
      * @param tenantId 可信企业UUID，不为空
      * @param systemId 系统UUID，不为空
      * @return 当前读取授权列表，不为空

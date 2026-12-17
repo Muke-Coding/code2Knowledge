@@ -21,6 +21,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Profile("platform")
 @RequiredArgsConstructor
 public class CatalogService {
+    /** 系统知识容器自动建立，不授予内容阅读权限。 */
+    private final com.code2knowledge.knowledge.mapper.SystemKnowledgeMapper systemKnowledge;
+
     /** 企业过滤和ACL读取的持久化入口。 */
     private final CatalogMapper mapper;
 
@@ -68,17 +71,51 @@ public class CatalogService {
     @Transactional
     public SystemVO create(CreateSystemDTO input) {
         AccountDO actor = identity.require(PermissionCodes.CATALOG_CREATE);
+        SystemDO system = metadata(input);
+        system.setId(UUID.randomUUID().toString());
+        system.setTenantId(actor.getTenantId());
+        mapper.insert(system);
+        systemKnowledge.provision(
+                actor.getTenantId(), system.getId(), UUID.randomUUID().toString());
+        audit.audit(actor.getTenantId(), actor.getId(), "catalog.created", system.getId());
+        return new SystemVO(system.getId(), system.getName(), system.getDescription());
+    }
+
+    /**
+     * 仅修改可见系统元数据，保留仓库关联和成员、部门授权。
+     *
+     * @param id 系统标识
+     * @param input 名称和说明
+     * @return 更新后的系统
+     */
+    @Transactional
+    public SystemVO update(String id, CreateSystemDTO input) {
+        AccountDO actor = identity.require(PermissionCodes.CATALOG_UPDATE);
+        get(id);
+        SystemDO system = metadata(input);
+        system.setId(id);
+        system.setTenantId(actor.getTenantId());
+        if (mapper.updateMetadata(system) != 1)
+            throw new ApiException(404, "NOT_FOUND", "系统不存在或无访问权限");
+        systemKnowledge.rename(actor.getTenantId(), id);
+        audit.audit(actor.getTenantId(), actor.getId(), "catalog.updated", id);
+        return new SystemVO(id, system.getName(), system.getDescription());
+    }
+
+    /**
+     * 登记和编辑共用字段校验。
+     *
+     * @param input 名称和说明
+     * @return 校验后的系统元数据
+     */
+    private static SystemDO metadata(CreateSystemDTO input) {
         String name = IdentityService.text(input.getName(), 120, "系统名称");
         String description = input.getDescription() == null ? "" : input.getDescription().trim();
         if (description.length() > 500) throw new ApiException(400, "INVALID_TEXT", "描述不能超过500字符");
         SystemDO system = new SystemDO();
-        system.setId(UUID.randomUUID().toString());
-        system.setTenantId(actor.getTenantId());
         system.setName(name);
         system.setDescription(description);
-        mapper.insert(system);
-        audit.audit(actor.getTenantId(), actor.getId(), "catalog.created", system.getId());
-        return new SystemVO(system.getId(), name, description);
+        return system;
     }
 
     /**
@@ -134,6 +171,7 @@ public class CatalogService {
             throw new ApiException(409, "RESOURCE_IN_USE", "系统仍关联来源，请先调整来源的关联系统或删除来源");
         if (mapper.markDeleted(actor.getTenantId(), id) != 1)
             throw new ApiException(409, "RESOURCE_CHANGED", "系统已变化，请刷新列表");
+        systemKnowledge.retirePlaceholder(actor.getTenantId(), id);
         audit.audit(actor.getTenantId(), actor.getId(), "catalog.deleted", id);
     }
 }

@@ -55,6 +55,39 @@ class KnowledgeIT {
     /** 真实不可变私有对象存储。 */
     @Autowired private CandidateObjectStore objects;
 
+    /** 夹具也通过生产共享内核校验，禁止以不完整的合成包绕过审核契约。 */
+    @Autowired private com.code2knowledge.candidate.service.SkillValidationService validator;
+
+    /** 审核副本生成器，直接建数夹具仍需生成与发布绑定的真实对象。 */
+    @Autowired private com.code2knowledge.review.service.ReviewArtifactService reviewedArtifacts;
+
+    /** 仅测试夹具持久化审核副本，正式权限另由HTTP用例覆盖。 */
+    @Autowired private com.code2knowledge.review.mapper.ReviewArtifactMapper artifactMapper;
+
+    /** 原始候选读取仅用于合成夹具。 */
+    @Autowired private com.code2knowledge.review.mapper.ReviewMapper reviewMapper;
+
+    /**
+     * @param review 已由测试标记CONFIRMED的合成审核UUID @throws Exception 生成真实审核对象失败；不替代HTTP审核授权验收
+     */
+    private void reviewed(String review) throws Exception {
+        Map<String, Object> row =
+                database.queryForMap(
+                        "SELECT tenant_id,candidate_id,reviewer_id FROM c2k_review WHERE id=?",
+                        review);
+        String tenant = (String) row.get("tenant_id");
+        if (artifactMapper.get(tenant, review) != null) return;
+        com.code2knowledge.review.domain.entity.ReviewArtifactDO artifact =
+                reviewedArtifacts.generate(
+                        reviewMapper.candidate(tenant, (String) row.get("candidate_id")),
+                        review,
+                        (String) row.get("reviewer_id"),
+                        "合成整包业务确认");
+        artifact.setGeneratedBy((String) row.get("reviewer_id"));
+        artifact.setConfirmationComment("合成整包业务确认");
+        artifactMapper.insert(artifact);
+    }
+
     /**
      * @param username 合成成员登录名
      * @return 私有会话
@@ -150,28 +183,37 @@ class KnowledgeIT {
                 tenant,
                 owner,
                 UUID.randomUUID().toString().replace("-", ""));
-        byte[] text =
-                "meta:\n  schema_version: '2.0'\n  review_status: pending\nrules:\n  - id: RULE:refund:positive\n    name: 退款金额为正\n    desc: 非正数金额拒绝退款\n    evidence:\n      - snippet: PROTECTED_CODE_FRAGMENT\nentry_points:\n  - {capability_id: CAP:one, node_id: NODE:a}\n  - {capability_id: CAP:one, node_id: NODE:b}\n  - {node_id: NODE:a, capability_id: CAP:one}\n"
-                        .getBytes(StandardCharsets.UTF_8);
+        String metadata =
+                "  schema_version: '2.0'\n  product: fixture\n  domain: refund\n  systems: [fixture-core]\n  generated_at: '2026-11-20T11:18:23.321Z'\n  review_status: pending\n  owner: null\n  lifecycle: current\n  sources:\n    - {kind: code, repository: fixture-core, commit: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, worktree_status: clean}\n";
+        java.util.Map<String, String> files = new java.util.TreeMap<>();
+        files.put(
+                "domains/rules.yaml",
+                "meta:\n"
+                        + metadata
+                        + "  knowledge_id: K:fixture:refund:business_rules\n  knowledge_type: business_rules\nrules:\n  - id: RULE:refund:positive\n    name: 退款金额为正\n    desc: 非正数金额拒绝退款\n    claim_type: business_rule\n    severity: high\n    status: UNVERIFIED\n    review_status: pending\n    lifecycle: current\n    applicability: {conditions: [], versions: [], limitations: [仅为合成验收记录]}\n    evidence:\n      - {kind: code, repository: fixture-core, commit: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, path: refund.js, symbol: refund, lines: [1, 1], supports: 非正数金额拒绝退款, snippet: PROTECTED_CODE_FRAGMENT}\nentry_points:\n  - {capability_id: CAP:one, node_id: NODE:a}\n  - {capability_id: CAP:one, node_id: NODE:b}\n  - {node_id: NODE:a, capability_id: CAP:one}\n");
+        files.put(
+                "graph/empty.yaml",
+                "meta:\n"
+                        + metadata
+                        + "  knowledge_id: K:fixture:refund:code_graph\n  knowledge_type: code_graph\nnodes: [{id: NODE:a, type: BusinessDomain, name: 合成节点甲}, {id: NODE:b, type: BusinessDomain, name: 合成节点乙}]\nedges: []\ncapabilities:\n  - id: CAP:one\n    name: 合成能力\n    claim_type: business_rule\n    status: UNVERIFIED\n    review_status: pending\n    lifecycle: current\n    evidence: []\n    applicability: {conditions: [], versions: [], limitations: [仅为合成目录引用]}\n");
+        files.put(
+                "mappings/empty.yaml",
+                "meta:\n"
+                        + metadata
+                        + "  knowledge_id: K:fixture:refund:code_mappings\n  knowledge_type: code_mappings\ncapability_mappings: []\n");
+        files.put("ontology/schema.yaml", "meta: {knowledge_type: type_constraint}\n");
+        files.put("rules/maintenance.yaml", "meta: {knowledge_type: maintenance}\n");
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(buffer)) {
-            zip.putNextEntry(new ZipEntry("domains/rules.yaml"));
-            zip.write(text);
-            zip.closeEntry();
+            for (Map.Entry<String, String> file : files.entrySet()) {
+                zip.putNextEntry(new ZipEntry(file.getKey()));
+                zip.write(file.getValue().getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
         }
         byte[] archive = buffer.toByteArray();
-        String report =
-                json.writeValueAsString(
-                        Map.of(
-                                "assets",
-                                List.of(
-                                        Map.of(
-                                                "path",
-                                                "domains/rules.yaml",
-                                                "sha256",
-                                                hash(text),
-                                                "bytes",
-                                                text.length))));
+        JsonNode manifest = validator.validate(archive);
+        String report = json.writeValueAsString(manifest);
         database.update(
                 "INSERT INTO c2k_candidate(id,tenant_id,owner_id,device_id,request_id,digest,archive_sha256,archive_bytes,report) VALUES(?,?,?,?,?,?,?,?,?)",
                 candidate,
@@ -179,7 +221,7 @@ class KnowledgeIT {
                 owner,
                 device,
                 UUID.randomUUID().toString(),
-                hash(text),
+                manifest.path("digest").asText(),
                 hash(archive),
                 archive.length,
                 report);
@@ -189,7 +231,7 @@ class KnowledgeIT {
                 review,
                 tenant,
                 candidate,
-                hash(text),
+                manifest.path("digest").asText(),
                 owner,
                 owner,
                 UUID.randomUUID().toString());
@@ -216,7 +258,7 @@ class KnowledgeIT {
         String collection =
                 json.readTree(
                                 mvc.perform(
-                                                post("/api/v1/knowledge")
+                                                post("/api/v1/systems")
                                                         .session(admin)
                                                         .with(csrf())
                                                         .contentType("application/json")
@@ -230,7 +272,9 @@ class KnowledgeIT {
                                         .getContentAsString())
                         .get("id")
                         .asText();
+        collection = managedCollection(admin, collection);
         String[] fixture = candidate(tenant, owner);
+        prepareOwnership(collection, fixture[1]);
         String request = json.writeValueAsString(Map.of("reviewId", fixture[1], "revision", 0));
         mvc.perform(
                         post("/api/v1/knowledge/" + collection + "/releases")
@@ -242,6 +286,7 @@ class KnowledgeIT {
         database.update(
                 "UPDATE c2k_review SET state='CONFIRMED',revision=1,comment='合成审核通过',decided_at=now() WHERE id=?",
                 fixture[1]);
+        reviewed(fixture[1]);
         String release =
                 json.readTree(
                                 mvc.perform(
@@ -282,9 +327,11 @@ class KnowledgeIT {
                         Integer.class,
                         release));
         String[] broken = candidate(tenant, owner);
+        prepareOwnership(collection, broken[1]);
         database.update("UPDATE c2k_review SET state='CONFIRMED',revision=1 WHERE id=?", broken[1]);
+        reviewed(broken[1]);
         database.update(
-                "UPDATE c2k_candidate SET report=? WHERE id=?",
+                "UPDATE c2k_review_artifact SET report=? WHERE candidate_id=?",
                 "{\"assets\":[{\"path\":\"domains/missing.yaml\",\"bytes\":1,\"sha256\":\""
                         + "a".repeat(64)
                         + "\"}]}",
@@ -431,7 +478,7 @@ class KnowledgeIT {
                                 .andReturn()
                                 .getResponse()
                                 .getContentAsString());
-        assertEquals(1, publishedFiles.size());
+        assertEquals(3, publishedFiles.size());
         String publishedPack = publishedFiles.get(0).path("packageId").asText();
         String publishedContent =
                 mvc.perform(
@@ -465,7 +512,14 @@ class KnowledgeIT {
                     new String(zip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
             assertTrue(projected.contains("退款金额为正"));
             assertFalse(projected.contains("PROTECTED_CODE_FRAGMENT"));
-            assertNull(zip.getNextEntry());
+            int count = 1;
+            while (zip.getNextEntry() != null) {
+                assertFalse(
+                        new String(zip.readAllBytes(), StandardCharsets.UTF_8)
+                                .contains("PROTECTED_CODE_FRAGMENT"));
+                count++;
+            }
+            assertEquals(3, count);
         }
         mvc.perform(
                         get("/api/v1/knowledge/" + collection + "/export")
@@ -709,6 +763,55 @@ class KnowledgeIT {
     }
 
     /**
+     * @param admin 合成管理员会话 @param system 已由HTTP创建的系统UUID
+     * @return 系统自动生成的知识容器UUID @throws Exception HTTP或JSON断言失败
+     */
+    private String managedCollection(MockHttpSession admin, String system) throws Exception {
+        return json.readTree(
+                        mvc.perform(get("/api/v1/knowledge/system/" + system).session(admin))
+                                .andExpect(status().isOk())
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsString())
+                .path("id")
+                .asText();
+    }
+
+    /**
+     * 为直接造数的发布夹具显式建立系统归属；已有目标永不改写，跨系统发布仍由正式HTTP拒绝。
+     *
+     * @param collection 合成知识容器UUID @param review 合成审核UUID
+     */
+    private void prepareOwnership(String collection, String review) {
+        String tenant =
+                database.queryForObject(
+                        "SELECT tenant_id FROM c2k_knowledge_collection WHERE id=?",
+                        String.class,
+                        collection);
+        String system =
+                database.queryForObject(
+                        "SELECT system_id FROM c2k_knowledge_collection WHERE id=?",
+                        String.class,
+                        collection);
+        if (system == null) {
+            system = UUID.randomUUID().toString();
+            database.update(
+                    "INSERT INTO c2k_system(id,tenant_id,name,description) VALUES(?,?,?,'')",
+                    system,
+                    tenant,
+                    "合成发布系统-" + system);
+            database.update(
+                    "UPDATE c2k_knowledge_collection SET system_id=? WHERE id=?",
+                    system,
+                    collection);
+        }
+        database.update(
+                "UPDATE c2k_candidate SET target_system_id=? WHERE id=(SELECT candidate_id FROM c2k_review WHERE id=?) AND target_system_id IS NULL",
+                system,
+                review);
+    }
+
+    /**
      * @param admin 测试管理员会话
      * @param collection 已创建集合
      * @param review 已确认审核
@@ -720,6 +823,7 @@ class KnowledgeIT {
     private String publishReady(
             MockHttpSession admin, String collection, String review, String pack, int revision)
             throws Exception {
+        prepareOwnership(collection, review);
         String response =
                 mvc.perform(
                                 post("/api/v1/knowledge/" + collection + "/releases")
@@ -833,13 +937,17 @@ class KnowledgeIT {
                     id);
         String[] fixture = candidate(tenant, owner);
         String workorder = attachWorkorder(tenant, owner, fixture[0]);
+        prepareOwnership(collection, fixture[1]);
         database.update("UPDATE c2k_review SET state='CONFIRMED' WHERE id=?", fixture[1]);
+        reviewed(fixture[1]);
         assertPublicationState(admin, workorder, "NONE");
         String original =
                 database.queryForObject(
-                        "SELECT report FROM c2k_candidate WHERE id=?", String.class, fixture[0]);
+                        "SELECT report FROM c2k_review_artifact WHERE candidate_id=?",
+                        String.class,
+                        fixture[0]);
         database.update(
-                "UPDATE c2k_candidate SET report=? WHERE id=?",
+                "UPDATE c2k_review_artifact SET report=? WHERE candidate_id=?",
                 "{\"assets\":[{\"path\":\"domains/missing.yaml\",\"bytes\":1,\"sha256\":\""
                         + "a".repeat(64)
                         + "\"}]}",
@@ -871,7 +979,10 @@ class KnowledgeIT {
             Thread.sleep(100);
         }
         assertPublicationState(admin, workorder, "FAILED");
-        database.update("UPDATE c2k_candidate SET report=? WHERE id=?", original, fixture[0]);
+        database.update(
+                "UPDATE c2k_review_artifact SET report=? WHERE candidate_id=?",
+                original,
+                fixture[0]);
         String ready = publishReady(admin, collection, fixture[1], "", 0);
         assertEquals(failed, ready);
         assertPublicationState(admin, workorder, "READY");
@@ -890,7 +1001,7 @@ class KnowledgeIT {
                                 .contentType("application/json")
                                 .content(request))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("WORKORDER_COMPLETED"));
+                .andExpect(jsonPath("$.code").value("SYSTEM_MISMATCH"));
         assertEquals(
                 1,
                 database.queryForObject(
@@ -981,6 +1092,7 @@ class KnowledgeIT {
                 fixture[1]);
         // 排除待审核这一独立阻断条件，确保在途发布分支本身能够拒绝删除。
         database.update("UPDATE c2k_review SET state='CONFIRMED' WHERE id=?", fixture[1]);
+        reviewed(fixture[1]);
         for (String state : List.of("QUEUED", "BUILDING", "FAILED", "READY")) {
             database.update("UPDATE c2k_knowledge_release SET state=? WHERE id=?", state, release);
             assertPublicationState(admin, workorder, state);
@@ -1049,6 +1161,7 @@ class KnowledgeIT {
         String[] fixture = candidate(tenant, owner);
         attachWorkorder(tenant, owner, fixture[0]);
         database.update("UPDATE c2k_review SET state='CONFIRMED' WHERE id=?", fixture[1]);
+        reviewed(fixture[1]);
         List<String> collections =
                 List.of(UUID.randomUUID().toString(), UUID.randomUUID().toString());
         for (String id : collections)
@@ -1057,6 +1170,7 @@ class KnowledgeIT {
                     id,
                     tenant,
                     id);
+        prepareOwnership(collections.get(0), fixture[1]);
         String request = json.writeValueAsString(Map.of("reviewId", fixture[1], "revision", 0));
         java.util.concurrent.ExecutorService pool =
                 java.util.concurrent.Executors.newFixedThreadPool(2);
@@ -1115,6 +1229,7 @@ class KnowledgeIT {
                 collection);
         String[] a = candidate(tenant, owner);
         database.update("UPDATE c2k_review SET state='CONFIRMED' WHERE id=?", a[1]);
+        reviewed(a[1]);
         String first = publishReady(admin, collection, a[1], "", 0);
         String pack =
                 database.queryForObject(
@@ -1123,6 +1238,7 @@ class KnowledgeIT {
                         first);
         String[] b = candidate(tenant, owner);
         database.update("UPDATE c2k_review SET state='CONFIRMED' WHERE id=?", b[1]);
+        reviewed(b[1]);
         String second = publishReady(admin, collection, b[1], "", 1);
         assertEquals(
                 2,
@@ -1138,6 +1254,7 @@ class KnowledgeIT {
                         second));
         String[] c = candidate(tenant, owner);
         database.update("UPDATE c2k_review SET state='CONFIRMED' WHERE id=?", c[1]);
+        reviewed(c[1]);
         String third = publishReady(admin, collection, c[1], pack, 2);
         assertEquals(
                 6,
@@ -1179,7 +1296,7 @@ class KnowledgeIT {
                                 .andReturn()
                                 .getResponse()
                                 .getContentAsString());
-        assertEquals(2, fileRows.size());
+        assertEquals(6, fileRows.size());
         for (JsonNode fileRow : fileRows)
             mvc.perform(
                             get("/api/v1/knowledge/" + collection + "/file")
@@ -1317,6 +1434,7 @@ class KnowledgeIT {
                         independent);
                 String[] next = candidate(tenant, owner);
                 database.update("UPDATE c2k_review SET state='CONFIRMED' WHERE id=?", next[1]);
+                reviewed(next[1]);
                 publishReady(admin, independent, next[1], "", 0);
                 assertEquals(1L, modelRelease.getCount(), "发布必须在模型仍阻塞时完成");
             } finally {
@@ -1499,5 +1617,265 @@ class KnowledgeIT {
                                 .contentType("application/json")
                                 .content(json.writeValueAsString(input)))
                 .andExpect(status().isBadRequest());
+    }
+
+    /**
+     * @throws Exception 整包审核经真实HTTP生成副本，预览/发布/导出统一confirmed，原对象不变且重复决定不新增对象
+     */
+    @Test
+    void confirmedArtifactIsImmutableAndUsedAcrossPublication() throws Exception {
+        MockHttpSession admin = login("admin");
+        String owner =
+                database.queryForObject(
+                        "SELECT id FROM c2k_account WHERE username='admin'", String.class);
+        String tenant =
+                database.queryForObject(
+                        "SELECT tenant_id FROM c2k_account WHERE id=?", String.class, owner);
+        String[] fixture = candidate(tenant, owner);
+        byte[] original = objects.get(tenant, fixture[0]);
+        String decision = "{\"revision\":0,\"decision\":\"CONFIRMED\",\"comment\":\"确认本包全部业务条目\"}";
+        mvc.perform(
+                        post("/api/v1/reviews/" + fixture[1] + "/decide")
+                                .session(admin)
+                                .contentType("application/json")
+                                .content(decision))
+                .andExpect(status().isForbidden());
+        for (int replay = 0; replay < 2; replay++)
+            mvc.perform(
+                            post("/api/v1/reviews/" + fixture[1] + "/decide")
+                                    .session(admin)
+                                    .with(csrf())
+                                    .contentType("application/json")
+                                    .content(decision))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.state").value("CONFIRMED"))
+                    .andExpect(jsonPath("$.artifactReady").value(true));
+        assertEquals(
+                1,
+                database.queryForObject(
+                        "SELECT count(*) FROM c2k_review_artifact WHERE review_id=?",
+                        Integer.class,
+                        fixture[1]));
+        assertArrayEquals(original, objects.get(tenant, fixture[0]));
+        String preview =
+                mvc.perform(
+                                get("/api/v1/candidates/" + fixture[0] + "/content")
+                                        .param("path", "domains/rules.yaml")
+                                        .session(admin))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        assertTrue(json.readTree(preview).path("content").asText().contains("confirmed"));
+        String collection =
+                json.readTree(
+                                mvc.perform(
+                                                post("/api/v1/systems")
+                                                        .session(admin)
+                                                        .with(csrf())
+                                                        .contentType("application/json")
+                                                        .content(
+                                                                "{\"name\":\"审核版本-"
+                                                                        + UUID.randomUUID()
+                                                                        + "\"}"))
+                                        .andExpect(status().isCreated())
+                                        .andReturn()
+                                        .getResponse()
+                                        .getContentAsString())
+                        .path("id")
+                        .asText();
+        collection = managedCollection(admin, collection);
+        String release = publishReady(admin, collection, fixture[1], "", 0);
+        assertEquals(
+                fixture[1],
+                database.queryForObject(
+                        "SELECT review_artifact_id FROM c2k_knowledge_release WHERE id=?",
+                        String.class,
+                        release));
+        String body =
+                database.queryForObject(
+                        "SELECT body FROM c2k_knowledge_entry WHERE release_id=? AND kind='rules'",
+                        String.class,
+                        release);
+        assertTrue(body.contains("confirmed"));
+        byte[] exported =
+                mvc.perform(
+                                get("/api/v1/knowledge/" + collection + "/export")
+                                        .param("release", release)
+                                        .session(admin))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsByteArray();
+        try (java.util.zip.ZipInputStream zip =
+                new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(exported))) {
+            assertNotNull(zip.getNextEntry());
+            String text = new String(zip.readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(text.contains("confirmed"));
+            assertFalse(text.contains("PROTECTED_CODE_FRAGMENT"));
+        }
+    }
+
+    /**
+     * @throws Exception 原对象损坏时审核保持待审，不得出现确认成功却没有审核副本；驳回不产生副本
+     */
+    @Test
+    void corruptOriginalCannotConfirmAndRejectionDoesNotCreateArtifact() throws Exception {
+        MockHttpSession admin = login("admin");
+        String owner =
+                database.queryForObject(
+                        "SELECT id FROM c2k_account WHERE username='admin'", String.class);
+        String tenant =
+                database.queryForObject(
+                        "SELECT tenant_id FROM c2k_account WHERE id=?", String.class, owner);
+        String[] fixture = candidate(tenant, owner);
+        objects.discard(tenant, fixture[0]);
+        objects.put(tenant, fixture[0], new byte[] {1, 2, 3});
+        mvc.perform(
+                        post("/api/v1/reviews/" + fixture[1] + "/decide")
+                                .session(admin)
+                                .with(csrf())
+                                .contentType("application/json")
+                                .content(
+                                        "{\"revision\":0,\"decision\":\"CONFIRMED\",\"comment\":\"确认全部条目\"}"))
+                .andExpect(status().isServiceUnavailable());
+        assertEquals(
+                "PENDING",
+                database.queryForObject(
+                        "SELECT state FROM c2k_review WHERE id=?", String.class, fixture[1]));
+        assertNull(artifactMapper.get(tenant, fixture[1]));
+        mvc.perform(
+                        post("/api/v1/reviews/" + fixture[1] + "/decide")
+                                .session(admin)
+                                .with(csrf())
+                                .contentType("application/json")
+                                .content(
+                                        "{\"revision\":0,\"decision\":\"REJECTED\",\"comment\":\"原始产物损坏需重做\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.artifactReady").value(false));
+    }
+
+    /**
+     * @throws Exception 历史审核必须显式确认整包；生成副本不改旧快照，显式升级创建新版本且重复请求幂等
+     */
+    @Test
+    void historicalReviewRequiresExplicitMigrationAndNewRelease() throws Exception {
+        MockHttpSession admin = login("admin");
+        String owner =
+                database.queryForObject(
+                        "SELECT id FROM c2k_account WHERE username='admin'", String.class);
+        String tenant =
+                database.queryForObject(
+                        "SELECT tenant_id FROM c2k_account WHERE id=?", String.class, owner);
+        String[] fixture = candidate(tenant, owner);
+        database.update(
+                "UPDATE c2k_review SET state='CONFIRMED',revision=1,comment='旧整包审核',decided_at=now() WHERE id=?",
+                fixture[1]);
+        String collection = UUID.randomUUID().toString(),
+                pack = UUID.randomUUID().toString(),
+                legacy = UUID.randomUUID().toString();
+        database.update(
+                "INSERT INTO c2k_knowledge_collection(id,tenant_id,name) VALUES(?,?,?)",
+                collection,
+                tenant,
+                "旧审核迁移-" + collection);
+        prepareOwnership(collection, fixture[1]);
+        database.update(
+                "INSERT INTO c2k_knowledge_package(id,tenant_id,collection_id,name,lineage_key) VALUES(?,?,?,?,?)",
+                pack,
+                tenant,
+                collection,
+                "旧知识包",
+                "candidate:" + fixture[0]);
+        database.update(
+                "INSERT INTO c2k_knowledge_release(id,tenant_id,collection_id,candidate_id,review_id,digest,state,expected_revision,actor_id,package_id) SELECT ?,?,?,candidate_id,id,digest,'QUEUED',0,?,? FROM c2k_review WHERE id=?",
+                legacy,
+                tenant,
+                collection,
+                owner,
+                pack,
+                fixture[1]);
+        for (int i = 0;
+                i < 100
+                        && !"READY"
+                                .equals(
+                                        database.queryForObject(
+                                                "SELECT state FROM c2k_knowledge_release WHERE id=?",
+                                                String.class,
+                                                legacy));
+                i++) Thread.sleep(100);
+        assertEquals(
+                "READY",
+                database.queryForObject(
+                        "SELECT state FROM c2k_knowledge_release WHERE id=?",
+                        String.class,
+                        legacy));
+        String request =
+                json.writeValueAsString(
+                        Map.of("reviewId", fixture[1], "revision", 1, "upgradeReleaseId", legacy));
+        mvc.perform(
+                        post("/api/v1/knowledge/" + collection + "/releases")
+                                .session(admin)
+                                .with(csrf())
+                                .contentType("application/json")
+                                .content(request))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REVIEW_ARTIFACT_REQUIRED"));
+        mvc.perform(
+                        post("/api/v1/reviews/" + fixture[1] + "/artifact")
+                                .session(admin)
+                                .with(csrf())
+                                .contentType("application/json")
+                                .content(
+                                        "{\"revision\":1,\"decision\":\"CONFIRMED\",\"comment\":\"现在明确确认全部业务条目\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.artifactReady").value(true));
+        assertNull(snapshots.publishedCandidate(legacy, pack).getReviewedObjectId());
+        assertEquals(
+                "旧整包审核",
+                database.queryForObject(
+                        "SELECT comment FROM c2k_review WHERE id=?", String.class, fixture[1]));
+        String current =
+                json.readTree(
+                                mvc.perform(
+                                                post("/api/v1/knowledge/"
+                                                                + collection
+                                                                + "/releases")
+                                                        .session(admin)
+                                                        .with(csrf())
+                                                        .contentType("application/json")
+                                                        .content(request))
+                                        .andExpect(status().isOk())
+                                        .andReturn()
+                                        .getResponse()
+                                        .getContentAsString())
+                        .path("id")
+                        .asText();
+        assertNotEquals(legacy, current);
+        for (int i = 0;
+                i < 100
+                        && !"READY"
+                                .equals(
+                                        database.queryForObject(
+                                                "SELECT state FROM c2k_knowledge_release WHERE id=?",
+                                                String.class,
+                                                current));
+                i++) Thread.sleep(100);
+        assertEquals(
+                "READY",
+                database.queryForObject(
+                        "SELECT state FROM c2k_knowledge_release WHERE id=?",
+                        String.class,
+                        current));
+        assertNotNull(snapshots.publishedCandidate(current, pack).getReviewedObjectId());
+        assertNull(snapshots.publishedCandidate(legacy, pack).getReviewedObjectId());
+        mvc.perform(
+                        post("/api/v1/knowledge/" + collection + "/releases")
+                                .session(admin)
+                                .with(csrf())
+                                .contentType("application/json")
+                                .content(request))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(current));
     }
 }

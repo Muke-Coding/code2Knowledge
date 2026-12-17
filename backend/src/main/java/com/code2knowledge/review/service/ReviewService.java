@@ -40,6 +40,9 @@ public class ReviewService {
     /** 审计只记录身份和审核ID，不含正文意见。 */
     private final IdentityMapper audit;
 
+    /** 审核副本落库与决定共用企业锁事务，不执行对象IO。 */
+    private final com.code2knowledge.review.mapper.ReviewArtifactMapper artifacts;
+
     /**
      * @param input 候选/审核人/幂等键
      * @return 同输入幂等原结果；自审仍需审核动作
@@ -143,13 +146,14 @@ public class ReviewService {
     }
 
     /**
-     * @param id 受派审核UUID
-     * @param input 期望版本与意见
-     * @return 当前决定；相同revision重放同决定与意见幂等
-     * @throws ApiException 参数400/动作403/对象404/冲突409；同事务审计
+     * @param id 受派审核UUID，不为空
+     * @param input CAS版本、意见与整包确认决定，不为空
+     * @param migration true为显式确认旧审核全部条目并生成副本，false为当前审核决定
+     * @return 可在事务外读取的原候选；幂等已完成时仍返回同一固定原包
+     * @throws ApiException 身份或动作403、非受派人404、版本/资格409、输入400
      */
     @Transactional
-    public ReviewVO decide(String id, DecideReviewDTO input) {
+    public CandidateDO prepareDecision(String id, DecideReviewDTO input, boolean migration) {
         AccountDO actor = identity.require(PermissionCodes.REVIEW_DECIDE);
         identity.require(PermissionCodes.REVIEW_READ);
         ReviewDO value = visible(actor, id);
@@ -161,22 +165,67 @@ public class ReviewService {
                 || !("CONFIRMED".equals(input.getDecision())
                         || "REJECTED".equals(input.getDecision()))) invalid();
         String comment = IdentityService.text(input.getComment(), 2000, "审核意见");
-        if (!"PENDING".equals(value.getState())) {
-            if (value.getRevision() == input.getRevision() + 1
+        if (migration) {
+            if (!"CONFIRMED".equals(value.getState())
+                    || !"CONFIRMED".equals(input.getDecision())
+                    || value.getRevision() != input.getRevision()) conflict();
+        } else if (!"PENDING".equals(value.getState())) {
+            if (!(value.getRevision() == input.getRevision() + 1
                     && value.getState().equals(input.getDecision())
-                    && value.getComment().equals(comment)) return view(value);
+                    && value.getComment().equals(comment))) conflict();
+        } else if (value.getRevision() != input.getRevision()) conflict();
+        if (mapper.eligible(actor.getTenantId(), value.getCandidateId(), actor.getId()) != 1)
             conflict();
+        CandidateDO candidate = mapper.candidate(actor.getTenantId(), value.getCandidateId());
+        if (candidate == null || !candidate.getDigest().equals(value.getDigest()))
+            throw new ApiException(503, "REVIEW_CORRUPT", "审核快照完整性异常");
+        return candidate;
+    }
+
+    /**
+     * @param id 受派审核UUID，不为空
+     * @param input 明确决定、版本和意见，不为空
+     * @param artifact 事务外已写入的新审核副本；驳回或幂等已有副本时为null
+     * @param migration true只显式生成历史审核副本，不改旧决定、旧发布及索引
+     * @return 当前审核；副本、决定和审计同事务提交，失败由外层补偿新对象
+     * @throws ApiException 当前权限或CAS失效时拒绝，确认缺副本时409
+     */
+    @Transactional
+    public ReviewVO decide(
+            String id,
+            DecideReviewDTO input,
+            com.code2knowledge.review.domain.entity.ReviewArtifactDO artifact,
+            boolean migration) {
+        CandidateDO candidate = prepareDecision(id, input, migration);
+        AccountDO actor = identity.require(PermissionCodes.REVIEW_DECIDE);
+        ReviewDO value = visible(actor, id);
+        com.code2knowledge.review.domain.entity.ReviewArtifactDO existing =
+                artifacts.get(actor.getTenantId(), id);
+        if (existing != null || (!migration && !"PENDING".equals(value.getState())))
+            return view(value);
+        if ("CONFIRMED".equals(input.getDecision())) {
+            if (artifact == null
+                    || !id.equals(artifact.getReviewId())
+                    || !candidate.getId().equals(artifact.getCandidateId())
+                    || !candidate.getTenantId().equals(artifact.getTenantId())
+                    || !candidate.getDigest().equals(artifact.getOriginalDigest()))
+                throw new ApiException(409, "REVIEW_ARTIFACT_REQUIRED", "确认审核需要完整的审核版本");
+            artifact.setGeneratedBy(actor.getId());
+            artifact.setConfirmationComment(
+                    IdentityService.text(input.getComment(), 2000, "整包确认意见"));
+            artifacts.insert(artifact);
         }
-        if (value.getRevision() != input.getRevision()
-                || mapper.eligible(actor.getTenantId(), value.getCandidateId(), actor.getId()) != 1)
-            conflict();
-        value.setState(input.getDecision());
-        value.setComment(comment);
-        if (mapper.decide(value) != 1) conflict();
+        if (!migration) {
+            value.setState(input.getDecision());
+            value.setComment(IdentityService.text(input.getComment(), 2000, "审核意见"));
+            if (mapper.decide(value) != 1) conflict();
+        }
         audit.audit(
                 actor.getTenantId(),
                 actor.getId(),
-                "review." + input.getDecision().toLowerCase(java.util.Locale.ROOT),
+                migration
+                        ? "review.artifact.migrated"
+                        : "review." + input.getDecision().toLowerCase(java.util.Locale.ROOT),
                 id);
         return get(id);
     }
@@ -243,7 +292,8 @@ public class ReviewService {
                 value.getRevision(),
                 value.getComment(),
                 value.getCreatedAt(),
-                value.getDecidedAt());
+                value.getDecidedAt(),
+                artifacts.get(value.getTenantId(), value.getId()) != null);
     }
 
     /**

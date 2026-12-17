@@ -104,6 +104,25 @@ class WorkorderIT {
         save(session, id, 0, "采购到入库", 200);
         save(session, id, 0, "采购到入库异常", 200);
         save(session, id, 0, "陈旧页面输入", 409);
+        // 同时覆盖新工单和已保存草稿，执行校验失败不能留下新记录或覆盖手动保存的名称。
+        String fresh = UUID.randomUUID().toString();
+        for (String target : new String[] {fresh, id}) {
+            mvc.perform(
+                            post("/api/v1/workorders/" + target + "/execute")
+                                    .session(session)
+                                    .with(csrf())
+                                    .contentType("application/json")
+                                    .content(
+                                            json.writeValueAsString(
+                                                    Map.of(
+                                                            "revision",
+                                                            target.equals(id) ? 1 : 0,
+                                                            "definition",
+                                                            Map.of("name", "未手动保存")))))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(get("/api/v1/workorders/" + fresh).session(session))
+                .andExpect(status().isNotFound());
         String body =
                 mvc.perform(get("/api/v1/workorders/" + id).session(session))
                         .andExpect(status().isOk())
@@ -190,6 +209,7 @@ class WorkorderIT {
         MockHttpSession session = login();
         String id = UUID.randomUUID().toString(),
                 source = UUID.randomUUID().toString(),
+                system = UUID.randomUUID().toString(),
                 device = UUID.randomUUID().toString();
         String
                 owner =
@@ -201,11 +221,21 @@ class WorkorderIT {
                                 String.class,
                                 owner);
         database.update(
+                "INSERT INTO c2k_system(id,tenant_id,name,description) VALUES(?,?,?,'')",
+                system,
+                tenant,
+                "工单系统-" + system);
+        database.update(
                 "INSERT INTO c2k_source(id,tenant_id,name,kind,locator,branch) VALUES(?,?,?,'REPOSITORY',?,'main')",
                 source,
                 tenant,
                 source,
                 "https://example.invalid/" + source + ".git");
+        database.update(
+                "INSERT INTO c2k_source_system(tenant_id,source_id,system_id) VALUES(?,?,?)",
+                tenant,
+                source,
+                system);
         database.update(
                 "INSERT INTO c2k_device(id,tenant_id,owner_id,owner_version,name,os,arch,version,token_hash,expires_at) SELECT ?,tenant_id,id,auth_version,'工单设备','test','test','1',?,now()+interval '1 hour' FROM c2k_account WHERE id=?",
                 device,
@@ -218,6 +248,8 @@ class WorkorderIT {
                                 0,
                                 "definition",
                                 Map.of(
+                                        "systemId",
+                                        system,
                                         "name",
                                         "合成范围工单",
                                         "product",

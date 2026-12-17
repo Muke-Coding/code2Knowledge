@@ -74,7 +74,10 @@ export default defineConfig({
       configurePreviewServer: runtimeDownloads,
     },
   ],
+  // 直接输出 UTF-8，减少中文界面文案的转义开销。
+  esbuild: { charset: 'utf8' },
   build: {
+    target: 'es2022',
     manifest: true,
     rollupOptions: {
       output: {
@@ -82,10 +85,10 @@ export default defineConfig({
         onlyExplicitManualChunks: true,
         /** @param id Rollup解析后的模块绝对标识 @returns 已实现稳定依赖组；undefined保留按需拆分，不加入业务模块 */
         manualChunks(id) {
-          if (id.includes('/packages/contracts/') && id.endsWith('.json')) return 'schemas';
+          if (id.includes('/packages/contracts/') && id.endsWith('.json')) return 'validation';
           if (!id.includes('/node_modules/')) return;
           if (/\/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react';
-          if (/\/node_modules\/(react-router|react-router-dom)\//.test(id)) return 'router';
+          if (/\/node_modules\/(react-router|react-router-dom)\//.test(id)) return 'react';
           if (/\/node_modules\/(@ant-design\/icons|@ant-design\/icons-svg)\//.test(id))
             return 'icons';
           if (/\/node_modules\/ajv\//.test(id)) return 'validation';

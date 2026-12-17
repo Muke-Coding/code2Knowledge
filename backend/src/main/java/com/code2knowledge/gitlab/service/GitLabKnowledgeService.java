@@ -20,6 +20,23 @@ import org.springframework.stereotype.Service;
 @Profile("platform")
 @RequiredArgsConstructor
 public class GitLabKnowledgeService {
+    /** 系统知识库元数据端口，不访问正文。 */
+    private final com.code2knowledge.knowledge.mapper.KnowledgeMapper knowledge;
+
+    /**
+     * @param collection 当前授权库 @return 显式系统UUID @throws
+     *     com.code2knowledge.common.exception.ApiException 历史库未关联时拒绝
+     */
+    private String knowledgeSystem(String collection) {
+        com.code2knowledge.identity.domain.entity.AccountDO actor =
+                access.actor(collection, "candidate.import");
+        String system = knowledge.collection(actor.getTenantId(), collection).getSystemId();
+        if (system.isEmpty())
+            throw new com.code2knowledge.common.exception.ApiException(
+                    409, "SYSTEM_REQUIRED", "请先关联所属系统");
+        return system;
+    }
+
     /** 短事务当前身份、版本及审计。 */
     private final GitLabAccessService access;
 
@@ -196,7 +213,9 @@ public class GitLabKnowledgeService {
                         .toString();
         byte[] archive = gitlab.archive(binding, input.getCommit());
         access.binding(collection, binding.getRevision(), "candidate.import");
-        CandidateVO candidate = candidates.receiveBrowser(key, input.getBindings(), archive);
+        CandidateVO candidate =
+                candidates.receiveBrowser(
+                        key, input.getBindings(), archive, knowledgeSystem(collection));
         GitLabTransferDO row =
                 receipt(
                         binding,

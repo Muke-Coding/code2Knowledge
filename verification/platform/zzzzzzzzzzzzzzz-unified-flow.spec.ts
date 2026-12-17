@@ -56,7 +56,7 @@ async function capture(page: Page, name: string): Promise<void> {
   }
 }
 
-test('统一准备表单：不完整草稿可保存，直接执行失败保留同一对象，再次执行不重复创建', async ({
+test('统一准备表单：不完整草稿可保存，直接执行失败仅保留页面输入，再次执行不重复创建', async ({
   page,
 }) => {
   test.setTimeout(90000);
@@ -122,7 +122,7 @@ test('统一准备表单：不完整草稿可保存，直接执行失败保留�
     .filter({ hasText: 'Codex' })
     .click();
   await capture(page, 'prepare');
-  // 明确注入执行失败，保存仍走真实Java；验证平台不抹掉已保存输入，也不生成第二份工单。
+  // 直接执行失败时不应单独保存草稿。
   await page.route('**/api/v1/workorders/*/execute', (route) =>
     route.fulfill({
       status: 403,
@@ -131,19 +131,17 @@ test('统一准备表单：不完整草稿可保存，直接执行失败保留�
     }),
   );
   await page.getByRole('button', { name: '开始逆向', exact: true }).click();
-  await expect(page).toHaveURL(/workorder=/);
-  const savedUrl = page.url();
+  await expect(page).toHaveURL(/mode=new/);
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(page.getByLabel('业务范围', { exact: true })).toHaveValue(
     '合成业务流程，不调用真实模型',
   );
   expect(await page.locator('.ant-form-item-label').allTextContents()).toEqual(labels);
-  await page.reload();
   await expect(page.getByLabel('工单名称', { exact: true })).toHaveValue('统一直接执行');
   await page.unroute('**/api/v1/workorders/*/execute');
   await page.getByRole('button', { name: '开始逆向', exact: true }).click();
   await expect(page.getByText('等待设备', { exact: true }).first()).toBeVisible();
-  await expect(page).toHaveURL(savedUrl);
+  await expect(page).toHaveURL(/workorder=/);
 });
 
 test('资源统一入口：全部来源、系统筛选、上下文登记及目录抽屉', async ({ page }) => {

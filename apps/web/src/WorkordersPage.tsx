@@ -54,6 +54,7 @@ import {
   getWorkorder,
   listDevices,
   listSources,
+  listSystems,
   listWorkorders,
   saveWorkorder,
   taskAttempts,
@@ -78,6 +79,8 @@ interface Props {
 }
 /** 草稿表单字段；未填写允许undefined，保存时转为显式null。 */
 interface DraftFields {
+  /** 工单所属系统；未完成草稿可暂不选择。 */
+  systemId?: string | undefined;
   /** 业务工单名称。 */
   name?: string | undefined;
   /** 产品稳定标识。 */
@@ -97,8 +100,6 @@ interface DraftFields {
 interface SaveFeedback {
   /** 已保存工单UUID。 */
   id: string;
-  /** 执行失败提示；空串表示执行没有失败。 */
-  error: string;
   /** 保存成功提示；执行时为空串。 */
   notice: string;
 }
@@ -134,6 +135,7 @@ export default function WorkordersPage(props: Props) {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [notice, setNotice] = useState('');
+  const [systems, setSystems] = useState<import('@c2k/contracts').CatalogSystem[]>([]);
   const [sources, setSources] = useState<WorkorderSource[]>([]),
     [sourcePage, setSourcePage] = useState(1),
     [sourceKeyword, setSourceKeyword] = useState(''),
@@ -149,7 +151,8 @@ export default function WorkordersPage(props: Props) {
   const [form] = Form.useForm<DraftFields>();
   const saving = useRef(false),
     dirty = useRef(false),
-    newId = useRef('');
+    newId = useRef(''),
+    revisionSeed = useRef<WorkorderDefinition | null>(null);
   const publicationMutation = useRef(0);
   const routeVersion = useRef(0),
     previousRoute = useRef(''),
@@ -166,6 +169,7 @@ export default function WorkordersPage(props: Props) {
     },
     [],
   );
+  const systemId = Form.useWatch('systemId', form);
   const choice = Form.useWatch('documentsChoice', form),
     deviceId = Form.useWatch('deviceId', form);
   const editable =
@@ -205,7 +209,7 @@ export default function WorkordersPage(props: Props) {
     }
     let current = true;
     setLoading(true);
-    setError(feedback.current?.id === selected ? feedback.current.error : '');
+    setError('');
     setNotice(feedback.current?.id === selected ? feedback.current.notice : '');
     feedback.current = null;
     setDetail(null);
@@ -221,6 +225,7 @@ export default function WorkordersPage(props: Props) {
         setDetail(value);
         setSources(value.definition.sources ?? []);
         form.setFieldsValue({
+          systemId: value.definition.systemId ?? undefined,
           name: value.definition.name ?? '',
           product: value.definition.product ?? '',
           domain: value.definition.domain ?? '',
@@ -253,22 +258,10 @@ export default function WorkordersPage(props: Props) {
   );
   const displayedTask = task && historicalAttempt ? { ...task, ...historicalAttempt } : task;
   const canReadCandidate = session.permissions.includes('candidate.read');
-  const [readingAttempt, setReadingAttempt] = useState('');
-  const displayedAttemptId = displayedTask?.attemptId;
-  const displayedState = displayedTask?.state;
-  useEffect(() => {
-    if (displayedAttemptId && displayedState && ['QUEUED', 'RUNNING'].includes(displayedState))
-      setReadingAttempt(displayedAttemptId);
-  }, [displayedAttemptId, displayedState]);
   const explicitView =
     params.get('viewAttempt') === displayedTask?.attemptId ? params.get('executionView') : null;
   const hasAssets = !historicalAttempt && !!summary && !!report;
-  const activeView =
-    explicitView === 'logs' || (!explicitView && readingAttempt === displayedTask?.attemptId)
-      ? 'logs'
-      : hasAssets
-        ? 'assets'
-        : 'logs';
+  const activeView = explicitView === 'logs' ? 'logs' : hasAssets ? 'assets' : 'logs';
   useEffect(() => {
     if (!currentTaskId) return;
     let current = true;
@@ -350,9 +343,16 @@ export default function WorkordersPage(props: Props) {
     setOptionsLoading(true);
     setOptions(null);
     setOptionsError('');
-    Promise.all([listSources(sourcePage, sourceKeyword), listDevices()])
-      .then(([rows, hardware]) => {
+    Promise.all([
+      systemId
+        ? listSources(sourcePage, sourceKeyword, systemId)
+        : Promise.resolve({ items: [], total: 0, page: 1, pageSize: 20 }),
+      listDevices(),
+      listSystems(),
+    ])
+      .then(([rows, hardware, catalog]) => {
         if (current) {
+          setSystems(catalog);
           setOptions(rows);
           setDevices(hardware.filter((value) => value.status !== 'REVOKED'));
         }
@@ -370,7 +370,7 @@ export default function WorkordersPage(props: Props) {
     return () => {
       current = false;
     };
-  }, [editable, createOpen, sourcePage, sourceKeyword]);
+  }, [editable, createOpen, sourcePage, sourceKeyword, systemId]);
   const sourceIdsKey = JSON.stringify(sources.map((row) => row.sourceId).filter(Boolean));
   const sourceIds = useMemo(() => JSON.parse(sourceIdsKey) as string[], [sourceIdsKey]);
   useEffect(() => {
@@ -455,23 +455,38 @@ export default function WorkordersPage(props: Props) {
     if (!createOpen) return;
     newId.current = crypto.randomUUID();
     form.resetFields();
-    form.setFieldsValue({ documentsChoice: 'NONE' });
-    setSources([]);
+    const seed = revisionSeed.current;
+    revisionSeed.current = null;
+    form.setFieldsValue(
+      seed
+        ? {
+            systemId: seed.systemId ?? undefined,
+            name: seed.name ?? '',
+            product: seed.product ?? '',
+            domain: seed.domain ?? '',
+            scope: seed.scope ?? '',
+            documentsChoice: seed.documentsChoice === 'INCLUDE' ? 'INCLUDE' : 'NONE',
+            deviceId: seed.deviceId ?? undefined,
+            agentId: seed.agentId ?? undefined,
+          }
+        : { documentsChoice: 'NONE' },
+    );
+    setSources(seed?.sources ?? []);
     setDirectorySelections({});
     setSourceKeyword('');
     setSourcePage(1);
     setError('');
     setNotice('');
-    dirty.current = false;
-    setHasChanges(false);
+    dirty.current = !!seed;
+    setHasChanges(!!seed);
   }, [createOpen, form]);
   /** @returns 进入可刷新的新建二级页面；保存前不创建空工单。 */
   function create(): void {
     setParams({ mode: 'new' });
   }
   /**
-   * 保存新建或已有草稿，可直接提交执行；执行失败时保留已保存版本和全部输入。
-   * @param execute 是否在服务端保存成功后执行；false允许未填完的草稿
+   * 手动保存草稿或直接提交执行。派发失败保留页面输入，不写入草稿。
+   * @param execute 是否直接执行；false允许未填完的草稿
    * @returns 完成保存或执行；字段校验失败停留原表单，网络失败可用同一UUID重试
    */
   async function save(execute: boolean): Promise<void> {
@@ -526,6 +541,7 @@ export default function WorkordersPage(props: Props) {
         (row) => sourceNames[row.sourceId ?? '']?.kind === 'REPOSITORY',
       )?.sourceId;
       const definition: WorkorderDefinition = {
+        systemId: values.systemId ?? null,
         name: values.name ?? null,
         product:
           values.product ||
@@ -538,30 +554,22 @@ export default function WorkordersPage(props: Props) {
         sources,
         requestId: null,
       };
-      const value = await saveWorkorder(id, createOpen ? 0 : detail!.revision, definition);
-      let execution: AnalysisTask | null = null;
-      let executionError = '';
-      // 即使用户离开当前页，已明确发起的执行仍按固定对象完成；只隔离后续界面更新。
+      const revision = createOpen ? 0 : detail!.revision;
       if (execute) {
-        try {
-          execution = await executeWorkorder(value.id, value.revision);
-        } catch (reason) {
-          executionError = failureMessage(reason);
-        }
+        await executeWorkorder(id, revision, definition);
+        if (submissionVersion !== routeVersion.current) return;
+        if (!createOpen) setRefresh((old) => old + 1);
+      } else {
+        const value = await saveWorkorder(id, revision, definition);
+        if (submissionVersion !== routeVersion.current) return;
+        setDetail(value);
+        const notice = '草稿已保存，可继续编辑或开始逆向';
+        setNotice(notice);
+        if (createOpen) feedback.current = { id, notice };
       }
-      if (submissionVersion !== routeVersion.current) return;
-      setDetail(value);
       dirty.current = false;
       setHasChanges(false);
-      const savedNotice = execute ? '' : '草稿已保存，可继续编辑或开始逆向';
-      setError(executionError);
-      setNotice(savedNotice);
-      feedback.current = { id: value.id, error: executionError, notice: savedNotice };
-      if (createOpen) setParams({ workorder: value.id }, { replace: true });
-      if (execution) {
-        setTask(execution);
-        if (!createOpen) setRefresh((old) => old + 1);
-      }
+      if (createOpen) setParams({ workorder: id }, { replace: true });
     } catch (reason) {
       // Ant Design负责展示字段错误，不把客户端校验对象当成网络异常。
       if (
@@ -710,23 +718,15 @@ export default function WorkordersPage(props: Props) {
       setBusy(false);
     }
   }
-  /** @returns 基于原定义建立新修订草稿，保留旧任务、成果和审核记录 */
-  async function revise(): Promise<void> {
+  /** @returns 仅在当前页面预填修订配置，用户手动保存或执行前不创建记录。 */
+  function revise(): void {
     if (!detail || busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      const value = await saveWorkorder(crypto.randomUUID(), 0, {
-        ...detail.definition,
-        name: `${detail.definition.name || '业务逆向'}（修订）`.slice(0, 120),
-        requestId: null,
-      });
-      setParams({ workorder: value.id });
-    } catch (reason) {
-      setError(failureMessage(reason));
-    } finally {
-      setBusy(false);
-    }
+    revisionSeed.current = {
+      ...detail.definition,
+      name: `${detail.definition.name || '业务逆向'}（修订）`.slice(0, 120),
+      requestId: null,
+    };
+    create();
   }
   const publicationState = detail?.publicationState ?? 'NONE';
   const publicationPending = ['QUEUED', 'BUILDING'].includes(publicationState);
@@ -1051,6 +1051,25 @@ export default function WorkordersPage(props: Props) {
                         onValuesChange={markDirty}
                       >
                         <h2>业务目标</h2>
+                        <Form.Item
+                          name="systemId"
+                          label="所属系统"
+                          rules={[{ required: true, message: '请选择所属系统' }]}
+                        >
+                          <Select
+                            aria-label="所属系统"
+                            placeholder="选择系统"
+                            showSearch
+                            optionFilterProp="label"
+                            options={systems.map((row) => ({ value: row.id, label: row.name }))}
+                            onChange={() => {
+                              setSources([]);
+                              setDirectorySelections({});
+                              setSourcePage(1);
+                              markDirty();
+                            }}
+                          />
+                        </Form.Item>
                         <Form.Item
                           name="name"
                           label="工单名称"
@@ -1383,7 +1402,7 @@ export default function WorkordersPage(props: Props) {
                                   displayedTask.state,
                                 ) &&
                                 session.permissions.includes('analysis.create') && (
-                                  <Button loading={busy} onClick={() => void revise()}>
+                                  <Button loading={busy} onClick={revise}>
                                     修改配置
                                   </Button>
                                 )}
@@ -1423,7 +1442,13 @@ export default function WorkordersPage(props: Props) {
                                 role="alert"
                                 type="error"
                                 showIcon
-                                message={displayedTask.message}
+                                message="逆向任务执行失败"
+                                description={displayedTask.message}
+                                action={
+                                  <Button onClick={() => setExecutionDetailsOpen(true)}>
+                                    查看失败详情
+                                  </Button>
+                                }
                               />
                             )}
                             <Drawer
@@ -1483,7 +1508,7 @@ export default function WorkordersPage(props: Props) {
                               />
                             </Drawer>
                             <Tabs
-                              className="execution-workspace-tabs"
+                              className={`execution-workspace-tabs ${hasAssets ? '' : 'execution-single'}`}
                               destroyOnHidden
                               tabBarExtraContent={screens.md ? outcomeActions : undefined}
                               activeKey={activeView}
@@ -1496,7 +1521,7 @@ export default function WorkordersPage(props: Props) {
                               items={[
                                 {
                                   key: 'logs',
-                                  label: '执行日志',
+                                  label: '执行过程',
                                   children: (
                                     <Suspense
                                       fallback={<Spin size="small" aria-label="加载执行日志" />}
@@ -1504,6 +1529,16 @@ export default function WorkordersPage(props: Props) {
                                       <ExecutionOutput
                                         key={displayedTask.attemptId}
                                         taskId={displayedTask.id}
+                                        agent={displayedTask.agentId}
+                                        state={displayedTask.state}
+                                        end={displayedTask.updatedAt}
+                                        sources={displayedTask.sources}
+                                        device={
+                                          session.permissions.includes('device.read')
+                                            ? displayedTask.deviceId
+                                            : ''
+                                        }
+                                        embedded={hasAssets}
                                         attemptId={displayedTask.attemptId}
                                         running={
                                           !historicalAttempt &&

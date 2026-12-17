@@ -1,4 +1,4 @@
-# 平台发布镜像：源码构建、产物校验Node依赖、静态Web与设备安装包；不携带本机配置或模型身份。
+# 平台发布镜像：Web、后端与设备分发独立交付；不携带本机配置或模型身份。
 ARG NODE_IMAGE=node:22-bookworm-slim
 ARG MAVEN_IMAGE=maven:3.9.11-eclipse-temurin-21
 ARG JAVA_IMAGE=eclipse-temurin:21-jre-jammy
@@ -19,9 +19,18 @@ COPY verification/web-bundle-budget.json ./verification/web-bundle-budget.json
 COPY packages ./packages
 COPY apps/runtime ./apps/runtime
 COPY apps/web ./apps/web
-# 分发设备的Node由runtime-node-release.json校验摘要，构建机架构不决定设备目标。
-RUN --mount=type=cache,target=/source/.local/runtime-node-cache --mount=type=cache,target=/root/.local/share/pnpm/store pnpm --filter @c2k/runtime deploy --legacy --prod /tmp/runtime-deps && rm -rf /tmp/runtime-deps && pnpm build
+# 应用构建不生成设备分发归档；后端仍保留产物校验所需生产依赖。
+RUN --mount=type=cache,target=/source/.local/runtime-node-cache --mount=type=cache,target=/root/.local/share/pnpm/store pnpm --filter @c2k/runtime deploy --legacy --prod /tmp/runtime-deps && rm -rf /tmp/runtime-deps && pnpm --filter @c2k/contracts build && pnpm --filter @c2k/runtime build && pnpm --filter @c2k/web build && rm -rf apps/web/dist/downloads
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm --filter @c2k/runtime deploy --legacy --prod --offline /validator
+
+FROM javascript AS runtime-assets
+RUN --mount=type=cache,target=/source/.local/runtime-node-cache --mount=type=cache,target=/root/.local/share/pnpm/store node scripts/package-runtime.mjs
+
+FROM ${NGINX_IMAGE} AS runtime
+COPY deploy/platform/runtime-nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=runtime-assets /source/apps/web/public/downloads /usr/share/nginx/html/downloads
+EXPOSE 8080
+HEALTHCHECK --interval=15s --timeout=5s --retries=5 CMD wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1
 
 FROM ${MAVEN_IMAGE} AS java
 # 后端单测含真实Node校验进程；构建阶段保留该运行依赖，不能跳过测试掩盖镜像缺依赖。

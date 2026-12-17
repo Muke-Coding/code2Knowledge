@@ -20,6 +20,9 @@ public class KnowledgeReleaseDO {
     /** 绑定审核UUID。 */
     private String reviewId;
 
+    /** 固定审核副本对应审核UUID；旧发布为null，不能读取时自动切换。 */
+    private String reviewArtifactId;
+
     /** 候选内容摘要。 */
     private String digest;
 

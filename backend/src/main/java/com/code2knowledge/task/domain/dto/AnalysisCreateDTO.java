@@ -5,6 +5,9 @@ import lombok.Data;
 /** 多仓库和资料逆向请求；模型、端点及凭证不属于Web契约。 */
 @Data
 public class AnalysisCreateDTO {
+    /** 工单所属系统UUID；草稿未选择可为空，正式工单执行必须明确。 */
+    private String systemId;
+
     /** 任务名称，1至120字符。 */
     private String name;
 

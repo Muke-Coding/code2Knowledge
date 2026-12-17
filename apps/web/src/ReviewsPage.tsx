@@ -1,4 +1,4 @@
-/** 候选业务审核工作台；呈现当前授权的提交/受派快照；全资源权限可读本企业全部审核，确认不等于发布或逐条确认。 */
+/** 候选业务审核工作台；呈现当前授权的提交/受派快照；全资源权限可读本企业全部审核，确认整包条目但不代表代码核验或发布。 */
 import OperationNotice from './OperationNotice';
 import ContextInfo from './ContextInfo';
 import { useEffect, useRef, useState } from 'react';
@@ -23,7 +23,14 @@ import {
 } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import type { CandidateReport, Review, ReviewPage, Session } from '@c2k/contracts';
-import { decideReview, failureMessage, getReview, getReviewReport, listReviews } from './api';
+import {
+  decideReview,
+  failureMessage,
+  getReview,
+  getReviewReport,
+  listReviews,
+  migrateReviewArtifact,
+} from './api';
 import DetailPage from './DetailPage';
 import CandidateAssets from './CandidateAssets';
 /** 审核状态中文文案；不与原包条目状态混用。 */
@@ -55,6 +62,7 @@ export default function ReviewsPage(props: PageProps) {
   const [report, setReport] = useState<CandidateReport | null>(null);
   const [detailError, setDetailError] = useState('');
   const [decision, setDecision] = useState<'CONFIRMED' | 'REJECTED' | null>(null);
+  const [migration, setMigration] = useState(false);
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const [decideError, setDecideError] = useState('');
@@ -114,6 +122,7 @@ export default function ReviewsPage(props: PageProps) {
   function openDecision(value: 'CONFIRMED' | 'REJECTED'): void {
     if (!detail) return;
     decisionTarget.current = detail;
+    setMigration(detail.state === 'CONFIRMED');
     setDecision(value);
     setDecideError('');
   }
@@ -124,7 +133,8 @@ export default function ReviewsPage(props: PageProps) {
     setBusy(true);
     setDecideError('');
     try {
-      await decideReview(target.id, target.revision, decision, comment.trim());
+      if (migration) await migrateReviewArtifact(target.id, target.revision, comment.trim());
+      else await decideReview(target.id, target.revision, decision, comment.trim());
       setDecision(null);
       setComment('');
       setRefresh((value) => value + 1);
@@ -330,19 +340,22 @@ export default function ReviewsPage(props: PageProps) {
           actions={
             detail &&
             !detailError &&
-            detail.state === 'PENDING' &&
+            (detail.state === 'PENDING' ||
+              (detail.state === 'CONFIRMED' && !detail.artifactReady)) &&
             detail.reviewerId === session.id &&
             session.permissions.includes('review.decide') ? (
               <Space>
-                <Button danger onClick={() => openDecision('REJECTED')}>
-                  驳回
-                </Button>
+                {detail.state === 'PENDING' && (
+                  <Button danger onClick={() => openDecision('REJECTED')}>
+                    驳回
+                  </Button>
+                )}
                 <Button
                   ref={decisionButton}
                   type="primary"
                   onClick={() => openDecision('CONFIRMED')}
                 >
-                  确认审核
+                  {detail.state === 'CONFIRMED' ? '生成审核版本' : '确认审核'}
                 </Button>
               </Space>
             ) : null
@@ -413,7 +426,7 @@ export default function ReviewsPage(props: PageProps) {
                   ]}
                 />
                 <ContextInfo label="审核范围说明">
-                  审核只记录本候选版本的决定，不修改原包条目，也不自动发布知识。
+                  确认覆盖本包全部业务条目，生成独立审核版本；原包保留，代码核验状态不变，不自动发布。
                 </ContextInfo>
               </Drawer>
               {report && detail.id === selected && (
@@ -431,7 +444,13 @@ export default function ReviewsPage(props: PageProps) {
       <Modal
         destroyOnHidden
         afterClose={() => decisionButton.current?.focus()}
-        title={decision === 'CONFIRMED' ? '确认本候选版本' : '驳回本候选版本'}
+        title={
+          decision === 'CONFIRMED'
+            ? migration
+              ? '生成历史审核版本'
+              : '确认本包全部业务条目'
+            : '驳回本候选版本'
+        }
         open={decision !== null}
         closable={!busy}
         maskClosable={false}
@@ -452,7 +471,11 @@ export default function ReviewsPage(props: PageProps) {
               loading={busy}
               onClick={() => void decide()}
             >
-              {decision === 'CONFIRMED' ? '确认审核' : '确认驳回'}
+              {decision === 'CONFIRMED'
+                ? migration
+                  ? '确认并生成审核版本'
+                  : '确认整包审核'
+                : '确认驳回'}
             </Button>
           </Space>
         }
@@ -472,6 +495,19 @@ export default function ReviewsPage(props: PageProps) {
               >
                 刷新审核
               </Button>
+            }
+          />
+        )}
+        {decision === 'CONFIRMED' && (
+          <Alert
+            className="form-alert"
+            type="warning"
+            showIcon
+            message="确认本包全部业务条目，将审核字段设为 confirmed。原始产物保留，代码核验状态不变。"
+            description={
+              migration
+                ? '生成审核版本后，已发布内容保持原样；需要在知识库设置的发布历史中显式升级。'
+                : undefined
             }
           />
         )}

@@ -284,3 +284,23 @@ python3 /opt/code2knowledge/release.py backup --state /root/code2Knowledge/code/
 ```
 
 也支持up/down；优先使用pending-release.json记录的待修复版本，成功后使用active-release.json。新发布脚本在停服务前持久化，失败仍可维护；up仅用于修复当前版本，不是数据库回滚。
+
+### 平台与设备运行时独立更新（清单格式 3）
+
+默认 `pack` 只打包 backend/web，Web 镜像不再内置六套设备安装包。
+独立的 runtime 静态分发服务沿用 `/downloads/` 地址，安装器和设备自动更新无需改地址。
+模型服务与权重继续独立更新。
+
+```bash
+# 日常平台功能更新
+python3 deploy/platform/release.py pack --version <版本> --output <平台包.tar.gz>
+# 只有运行时代码/依赖变化时生成
+python3 deploy/platform/release.py pack --version <版本> --services runtime --output <运行时包.tar.gz>
+# 首次安装或希望同时更新平台和运行时
+python3 deploy/platform/release.py pack --version <版本> --services backend web runtime --output <应用及运行时包.tar.gz>
+```
+
+服务器仍使用同一个 `release.py upgrade <包> --state <原state> --project <原项目>`。
+首次拆分必须包含 web。默认复用旧 Web 镜像内已有的安装包，以镜像摘要固定为运行时分发服务；不会重复传输安装包，不改变设备可见的运行时版本。旧镜像缺少下载文件时会在备份和改配置前阻断，请使用同时包含 web/runtime 的包。迁移后旧镜像由分发容器引用，请勿强制删除。首次接管后，可单独升级 runtime；设备将按现有空闲升级规则获取新版本。
+
+`--full` 包含 runtime、应用、数据库与向量服务镜像，但不包含模型权重。包是组件级完整镜像，不是二进制差分；平台包不再重复携带设备分发文件，但后端依赖仍是完整镜像。
