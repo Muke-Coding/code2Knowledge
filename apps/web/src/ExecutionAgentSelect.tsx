@@ -13,6 +13,10 @@ const labels: Record<string, string> = {
 interface Props {
   /** 当前本人设备UUID；空或未提供时不请求。 */
   deviceId?: string | undefined;
+  /** 首页允许在清单加载后默认选择首个可执行CLI，其他页面保持显式选择。 */
+  autoSelect?: boolean;
+  /** 紧凑工具栏使用无边框选择器。 */
+  compact?: boolean;
   /** 已保存的CLI标识；未选时为空。 */
   value?: string | undefined;
   /** 表单接收用户明确选择；不自动切换CLI。 */
@@ -22,24 +26,30 @@ interface Props {
 }
 /** @param props 所选设备与表单受控字段 @returns 带品牌图标的CLI选择，失败提供原地重试，不上传身份 */
 export default function ExecutionAgentSelect(props: Props) {
+  const [loadedDevice, setLoadedDevice] = useState('');
   const [agents, setAgents] = useState<AgentProbe[]>([]),
     [loading, setLoading] = useState(false),
     [failed, setFailed] = useState(false),
     [revision, refresh] = useState(0);
+  const { deviceId, autoSelect, value, onChange } = props;
   useEffect(() => {
     let active = true;
     setAgents([]);
+    setLoadedDevice('');
     setFailed(false);
-    setLoading(Boolean(props.deviceId));
-    if (!props.deviceId) return;
-    deviceRuntimes(props.deviceId)
+    setLoading(Boolean(deviceId));
+    if (!deviceId) return;
+    deviceRuntimes(deviceId)
       .then((result) => {
         const raw: unknown = JSON.parse(result.agents);
         if (!Array.isArray(raw)) throw new Error('清单格式错误');
         const values = raw.map((row) => parsePlatform('AgentProbe', row));
         if (new Set(values.map((row) => row.id)).size !== values.length)
           throw new Error('清单重复');
-        if (active) setAgents(values.filter((row) => labels[row.id] && row.state === 'FOUND'));
+        if (active) {
+          setAgents(values.filter((row) => labels[row.id] && row.state === 'FOUND'));
+          setLoadedDevice(deviceId!);
+        }
       })
       .catch(() => {
         if (active) setFailed(true);
@@ -50,11 +60,16 @@ export default function ExecutionAgentSelect(props: Props) {
     return () => {
       active = false;
     };
-  }, [props.deviceId, revision]);
+  }, [deviceId, revision]);
+  useEffect(() => {
+    if (autoSelect && loadedDevice === deviceId && !value && !loading && agents[0])
+      onChange?.(agents[0].id);
+  }, [autoSelect, deviceId, value, onChange, agents, loading, loadedDevice]);
   return (
     <Space.Compact block>
       <Select
         aria-label="执行 CLI"
+        variant={props.compact ? 'borderless' : 'outlined'}
         style={{ width: '100%' }}
         value={props.value ?? null}
         onChange={(value) => props.onChange?.(value)}
@@ -76,6 +91,7 @@ export default function ExecutionAgentSelect(props: Props) {
       <Tooltip title="刷新设备 CLI 清单" trigger={['hover', 'focus']}>
         <Button
           aria-label="刷新执行 CLI"
+          type={props.compact ? 'text' : 'default'}
           icon={<ReloadOutlined aria-hidden />}
           disabled={props.disabled || !props.deviceId}
           loading={loading}

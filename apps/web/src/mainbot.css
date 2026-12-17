@@ -676,3 +676,70 @@
     gap: 8px;
   }
 }
+
+/* 环境栏采用紧凑选择入口，CLI位于输入底部，保持原生Select搜索与键盘操作。 */
+.mainbot-page:not(.mainbot-active) .mainbot-welcome {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding-bottom: 34px;
+}
+.mainbot-input-card-new .mainbot-configuration {
+  padding: 10px 14px;
+}
+.mainbot-input-card-new .mainbot-configuration-fields {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mainbot-input-card-new .mainbot-configuration .ant-form-item {
+  margin: 0;
+  width: auto;
+  min-width: 140px;
+  max-width: 300px;
+  flex: 0 1 260px;
+}
+.mainbot-input-card-new .mainbot-configuration .ant-form-item-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.mainbot-input-card-new .mainbot-device-picker {
+  order: -1;
+}
+.mainbot-input-card-new .mainbot-system-picker .ant-select {
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.mainbot-input-card-new .mainbot-system-picker .ant-select:focus-within {
+  border-color: var(--accent);
+}
+.mainbot-cli-picker.ant-form-item {
+  width: min(300px, calc(100% - 48px));
+  margin: 0;
+}
+.mainbot-cli-picker .ant-select-selection-item .cell-secondary {
+  display: none;
+}
+.mainbot-cli-picker .agent-brand {
+  width: 18px;
+  height: 18px;
+}
+@media (max-width: 600px) {
+  .mainbot-page:not(.mainbot-active) .mainbot-welcome {
+    gap: 12px;
+    padding-bottom: 22px;
+  }
+  .mainbot-page:not(.mainbot-active) .mainbot-welcome h2 {
+    font-size: 24px;
+  }
+  .mainbot-input-card-new .mainbot-configuration .ant-form-item {
+    flex: 1 1 130px;
+    min-width: 110px;
+  }
+}

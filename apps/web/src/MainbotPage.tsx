@@ -19,6 +19,8 @@ import {
   ArrowUpOutlined,
   CheckCircleOutlined,
   FileSearchOutlined,
+  LaptopOutlined,
+  FolderOutlined,
   HistoryOutlined,
   LoadingOutlined,
   MessageOutlined,
@@ -39,6 +41,7 @@ import {
   createMainbotSession,
   decideMainbotAction,
   failureMessage,
+  deviceRuntimes,
   getMainbotSession,
   listDevices,
   listMainbotSessions,
@@ -153,15 +156,34 @@ export default function MainbotPage(props: {
     setConfigurationLoading(true);
     setConfigurationError('');
     void Promise.all([listMainbotSystems(), listDevices()])
-      .then(([systemRows, deviceRows]) => {
+      .then(async ([systemRows, deviceRows]) => {
         if (!active) return;
         setSystems(systemRows);
         setDevices(deviceRows);
         const online = deviceRows.filter((item) => item.status === 'ONLINE');
         if (systemRows.length === 1 && !form.getFieldValue('systemId'))
           form.setFieldValue('systemId', systemRows[0]!.id);
-        if (online.length === 1 && !form.getFieldValue('deviceId'))
-          form.setFieldValue('deviceId', online[0]!.id);
+        if (online.length > 0 && !form.getFieldValue('deviceId')) {
+          const inventories = await Promise.all(
+            online.map(async (device) => {
+              try {
+                const result = await deviceRuntimes(device.id);
+                const agents: unknown = JSON.parse(result.agents);
+                return (
+                  Array.isArray(agents) &&
+                  agents.some(
+                    (agent) =>
+                      agent && ['claude', 'codex'].includes(agent.id) && agent.state === 'FOUND',
+                  )
+                );
+              } catch {
+                return false;
+              }
+            }),
+          );
+          if (active && !form.getFieldValue('deviceId'))
+            form.setFieldValue('deviceId', online[Math.max(0, inventories.indexOf(true))]!.id);
+        }
       })
       .catch((reason: unknown) => {
         if (active) {
@@ -596,14 +618,15 @@ export default function MainbotPage(props: {
               </div>
             )}
             <div className="mainbot-compose-area">
-              <div className={`mainbot-input-card${!current ? ' mainbot-input-card-new' : ''}`}>
+              <Form
+                form={form}
+                component="div"
+                layout="vertical"
+                disabled={busy || configurationLoading}
+                className={`mainbot-input-card${!current ? ' mainbot-input-card-new' : ''}`}
+              >
                 {!current && (
-                  <Form
-                    form={form}
-                    layout="vertical"
-                    className="mainbot-configuration"
-                    disabled={busy || configurationLoading}
-                  >
+                  <div className="mainbot-configuration">
                     {configurationError && (
                       <Alert
                         type="error"
@@ -621,11 +644,14 @@ export default function MainbotPage(props: {
                     <div className="mainbot-configuration-fields">
                       <Form.Item
                         name="systemId"
+                        className="mainbot-system-picker"
                         label="系统"
                         rules={[{ required: true, message: '请选择系统' }]}
                       >
                         <Select
                           aria-label="系统"
+                          prefix={<FolderOutlined aria-hidden />}
+                          variant="borderless"
                           placeholder="选择系统"
                           showSearch
                           optionFilterProp="label"
@@ -636,11 +662,14 @@ export default function MainbotPage(props: {
                       </Form.Item>
                       <Form.Item
                         name="deviceId"
+                        className="mainbot-device-picker"
                         label="设备"
                         rules={[{ required: true, message: '请选择在线设备' }]}
                       >
                         <Select
                           aria-label="设备"
+                          prefix={<LaptopOutlined aria-hidden />}
+                          variant="borderless"
                           placeholder="选择在线设备"
                           showSearch
                           optionFilterProp="label"
@@ -654,15 +683,8 @@ export default function MainbotPage(props: {
                           loading={configurationLoading}
                         />
                       </Form.Item>
-                      <Form.Item
-                        name="agentId"
-                        label="CLI"
-                        rules={[{ required: true, message: '请选择执行 CLI' }]}
-                      >
-                        <ExecutionAgentSelect deviceId={currentDeviceId} />
-                      </Form.Item>
                     </div>
-                  </Form>
+                  </div>
                 )}
                 <div className="mainbot-composer">
                   <Input.TextArea
@@ -687,7 +709,17 @@ export default function MainbotPage(props: {
                     }}
                   />
                   <div className="mainbot-composer-footer">
-                    <span className="mainbot-composer-hint">Enter 发送 · Shift + Enter 换行</span>
+                    {!current ? (
+                      <Form.Item
+                        name="agentId"
+                        className="mainbot-cli-picker"
+                        rules={[{ required: true, message: '请选择执行 CLI' }]}
+                      >
+                        <ExecutionAgentSelect deviceId={currentDeviceId} autoSelect compact />
+                      </Form.Item>
+                    ) : (
+                      <span className="mainbot-composer-hint">Enter 发送 · Shift + Enter 换行</span>
+                    )}
                     {running ? (
                       <Button icon={<StopOutlined />} loading={busy} onClick={() => void cancel()}>
                         停止
@@ -712,7 +744,7 @@ export default function MainbotPage(props: {
                     )}
                   </div>
                 </div>
-              </div>
+              </Form>
               {!hasContent && !current && (
                 <div className="mainbot-starters">
                   <Button

@@ -252,9 +252,7 @@ for (const width of [380, 900, 1440]) {
     await page.getByRole('button', { name: /分析系统$/ }).click();
     expect(state.creates).toBe(0);
     expect(state.sends).toBe(0);
-    await page.getByRole('combobox', { name: '执行 CLI', exact: true }).click();
-    await page.getByRole('combobox', { name: '执行 CLI', exact: true }).press('ArrowDown');
-    await page.getByRole('combobox', { name: '执行 CLI', exact: true }).press('Enter');
+    await expect(page.locator('.mainbot-cli-picker')).toContainText('Codex');
     await page.screenshot({ path: `.local/mainbot-home-${width}.png`, fullPage: true });
     await page.getByRole('button', { name: '发送消息', exact: true }).click();
     await expect(page.getByRole('region', { name: '业务面板', exact: true })).toBeVisible();
