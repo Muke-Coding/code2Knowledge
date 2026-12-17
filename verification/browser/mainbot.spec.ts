@@ -257,14 +257,22 @@ for (const width of [380, 900, 1440]) {
     expect(state.creates).toBe(0);
     expect(state.sends).toBe(0);
     await expect(page.locator('.mainbot-cli-picker')).toContainText('Codex');
-    await page.screenshot({ path: `.local/mainbot-home-${width}.png`, fullPage: true });
+    await page.screenshot({
+      path: `.local/mainbot-home-${width}.png`,
+      fullPage: true,
+      animations: 'disabled',
+    });
     await page.getByRole('button', { name: '发送消息', exact: true }).click();
     await expect(page.getByRole('region', { name: '业务面板', exact: true })).toBeVisible();
     expect(state.creates).toBe(1);
     expect(state.sends).toBe(1);
     expect(state.confirms).toBe(0);
     await expect(page.getByRole('button', { name: '确认创建工单草稿', exact: true })).toBeVisible();
-    await page.screenshot({ path: `.local/mainbot-proposal-${width}.png`, fullPage: true });
+    await page.screenshot({
+      path: `.local/mainbot-proposal-${width}.png`,
+      fullPage: true,
+      animations: 'disabled',
+    });
     await page.reload();
     const panel = page.getByRole('region', { name: '业务面板', exact: true });
     await expect(panel).toBeVisible();
@@ -279,7 +287,11 @@ for (const width of [380, 900, 1440]) {
     await expect(panel.getByText('执行结果', { exact: true })).toBeVisible();
     expect(state.confirms).toBe(1);
     await expect(panel.getByRole('link', { name: '查看商品中心逆向' })).toBeVisible();
-    await page.screenshot({ path: `.local/mainbot-result-${width}.png`, fullPage: true });
+    await page.screenshot({
+      path: `.local/mainbot-result-${width}.png`,
+      fullPage: true,
+      animations: 'disabled',
+    });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
@@ -328,7 +340,11 @@ test('模型 Markdown 不执行 HTML、脚本链接或远程图片，暗色布�
   await expect(page.locator('.mainbot-markdown a[href^="javascript:"]')).toHaveCount(0);
   await expect(page.locator('.mainbot-markdown img')).toHaveCount(0);
   expect(external).toEqual([]);
-  await page.screenshot({ path: '.local/mainbot-dark.png', fullPage: true });
+  await page.screenshot({
+    path: '.local/mainbot-dark.png',
+    fullPage: true,
+    animations: 'disabled',
+  });
 });
 
 /** 同一轮工具开始和结束事件共享调用标识；即使模型轮次结束也不能把失败或未完成工具改成成功。 */
@@ -469,4 +485,198 @@ test('不选择系统也可发送普通对话并刷新恢复', async ({ page }) 
   await page.reload();
   await expect(page.getByText('普通对话', { exact: true })).toBeVisible();
   expect(state.creates).toBe(1);
+});
+
+/** 同一轮正文跨思考/工具事件继续显示，去掉握手提示与重复传输事件，不吞掉合法重复文字。 */
+test('回复连续显示且重放不重复，业务抽屉不挤压对话', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  const state = await fixture(page, true);
+  state.value.actions = [];
+  const base = state.value.messages[1]!;
+  state.value.messages.splice(1, 0, { ...base, id: 'ready', content: 'ACP 会话已就绪' });
+  state.value.messages.push(
+    { ...base, id: 'thought', kind: 'thinking', content: '正在检查系统仓库。' },
+    {
+      ...base,
+      id: 'tool',
+      role: 'tool',
+      kind: 'tool',
+      toolName: 'list_workorders',
+      toolCallId: 'orders',
+      content: JSON.stringify({ data: { items: [], page: 1 } }),
+    },
+    { ...base, id: 'reply-end', content: '下一步检查仓库边界。' },
+    { ...base, id: 'reply-end', content: '下一步检查仓库边界。' },
+  );
+  await page.goto(`/home?session=${state.value.id}`);
+  const panel = page.getByRole('region', { name: '业务面板', exact: true });
+  await expect(panel).toHaveCount(0);
+  await page.getByRole('button', { name: '打开业务面板' }).click();
+  await expect(page.getByRole('dialog', { name: '业务详情', exact: true })).toBeVisible();
+  await expect(panel).toBeVisible();
+  await expect(page.getByText('ACP 会话已就绪', { exact: true })).toHaveCount(0);
+  await expect(
+    page.locator('.mainbot-message-name:visible').filter({ hasText: 'Mainbot' }),
+  ).toHaveCount(1);
+  await expect(page.getByText('下一步检查仓库边界。', { exact: true })).toHaveCount(1);
+  const conversation = page.locator('.mainbot-conversation');
+  const openedWidth = (await conversation.boundingBox())!.width;
+  await page.getByRole('button', { name: '关闭业务面板' }).click();
+  await expect(panel).toHaveCount(0);
+  expect((await conversation.boundingBox())!.width).toBe(openedWidth);
+  await page.getByRole('button', { name: '打开业务面板' }).click();
+  await expect(panel).toBeVisible();
+  await page.getByRole('button', { name: '展开面板', exact: true }).click();
+  await expect(page.locator('.mainbot-business-drawer .ant-drawer-content-wrapper')).toHaveCSS(
+    'width',
+    '1440px',
+  );
+  await page.getByRole('button', { name: '恢复宽度', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator('.mainbot-business-drawer')).toBeHidden();
+  await page.screenshot({
+    path: '.local/mainbot-conversation-refined.png',
+    fullPage: true,
+    animations: 'disabled',
+  });
+  await page.reload();
+  await expect(page.getByText('下一步检查仓库边界。', { exact: true })).toHaveCount(1);
+});
+
+/** 拖拽、键盘与刷新保持相同侧栏宽度，其他区域和窄窗不受影响。 */
+test('历史会话栏可拖拽及键盘调整并持久化', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  const state = await fixture(page, true);
+  state.value.actions = [];
+  await page.goto(`/home?session=${state.value.id}`);
+  await expect(page.locator('.mainbot-brand')).toHaveCount(0);
+  await expect(page.locator('.mainbot-history-link')).toHaveCSS('font-size', '14px');
+  const handle = page.getByRole('separator', { name: '调整历史会话栏宽度' });
+  const box = (await handle.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 85, box.y + 100, { steps: 5 });
+  await page.mouse.up();
+  const width = Number(await handle.getAttribute('aria-valuenow'));
+  expect(width).toBeGreaterThan(280);
+  await page.reload();
+  await expect(handle).toHaveAttribute('aria-valuenow', String(width));
+  await handle.focus();
+  await page.keyboard.press('End');
+  await expect(handle).toHaveAttribute('aria-valuenow', '420');
+  await page.keyboard.press('Home');
+  await expect(handle).toHaveAttribute('aria-valuenow', '180');
+  await page.keyboard.press('ArrowRight');
+  await expect(handle).toHaveAttribute('aria-valuenow', '196');
+  await handle.blur();
+  await page.screenshot({
+    path: '.local/mainbot-sidebar-refined.png',
+    fullPage: true,
+    animations: 'disabled',
+  });
+  await page.setViewportSize({ width: 380, height: 740 });
+  await expect(handle).not.toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+/** 抽屉只展示当前业务结果，不混入历史切换器、传输元数据或内部标识。 */
+test('设备结果仅显示业务表格，窄屏无横向溢出', async ({ page }) => {
+  const state = await fixture(page, true);
+  state.value.actions = [];
+  const base = state.value.messages[1]!;
+  state.value.messages.push({
+    ...base,
+    id: 'devices-result',
+    role: 'tool',
+    kind: 'tool',
+    toolName: 'list_devices',
+    toolCallId: 'devices',
+    content: JSON.stringify({
+      data: {
+        items: [
+          {
+            id: 'private-device-id',
+            name: '研发设备',
+            os: 'macOS',
+            status: 'ONLINE',
+            lastSeen: '2026-12-17T02:00:00Z',
+          },
+        ],
+        page: 1,
+        nextPage: 0,
+      },
+    }),
+  });
+  for (const width of [1440, 900, 380]) {
+    await page.setViewportSize({ width, height: 960 });
+    await page.goto(`/home?session=${state.value.id}`);
+    await page.getByRole('button', { name: '打开业务面板', exact: true }).click();
+    const panel = page.getByRole('region', { name: '业务面板', exact: true });
+    await expect(panel.getByText('研发设备', { exact: true })).toBeVisible();
+    await expect(panel.getByText('在线', { exact: true })).toBeVisible();
+    await expect(panel.getByRole('combobox')).toHaveCount(0);
+    await expect(panel.getByText('private-device-id')).toHaveCount(0);
+    await expect(panel.getByText('nextPage', { exact: true })).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: '查看', exact: true })).toHaveCount(0);
+    await page.screenshot({
+      path: `.local/mainbot-focused-drawer-${width}.png`,
+      fullPage: true,
+      animations: 'disabled',
+    });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  }
+});
+
+/** 精简保留真实日志正文和独立索引状态，不将发布状态互相覆盖。 */
+test('工具日志可读且发布与索引状态分开展示', async ({ page }) => {
+  const state = await fixture(page, true);
+  state.value.actions = [];
+  const base = state.value.messages[1]!;
+  state.value.messages.push({
+    ...base,
+    id: 'logs-result',
+    role: 'tool',
+    kind: 'tool',
+    toolName: 'get_execution_logs',
+    toolCallId: 'logs',
+    content: JSON.stringify({
+      data: {
+        items: [
+          {
+            stream: 'stdout',
+            data: Buffer.from('正在检查商品目录\n').toString('base64'),
+            createdAt: '2026-12-17T02:00:00Z',
+          },
+        ],
+      },
+    }),
+  });
+  await page.goto(`/home?session=${state.value.id}`);
+  await page.getByRole('button', { name: '打开业务面板', exact: true }).click();
+  const panel = page.getByRole('region', { name: '业务面板', exact: true });
+  await panel.locator('.ant-collapse-header').first().click();
+  await expect(panel.getByText('正在检查商品目录', { exact: true })).toBeVisible();
+  state.value.messages.push({
+    ...base,
+    id: 'publish-result',
+    role: 'tool',
+    kind: 'tool',
+    toolName: 'get_publish_status',
+    toolCallId: 'publish',
+    content: JSON.stringify({
+      data: {
+        collection: { name: '商品知识库', state: 'PUBLISHED' },
+        index: { state: 'BUILDING', ready: false, processedEntries: 3, totalEntries: 8 },
+        items: [],
+      },
+    }),
+  });
+  await page.reload();
+  await page.getByRole('button', { name: '打开业务面板', exact: true }).click();
+  await expect(panel.getByText('已发布', { exact: true })).toBeVisible();
+  await expect(panel.getByText('索引状态', { exact: true })).toBeVisible();
+  await expect(panel.getByText('构建中', { exact: true })).toBeVisible();
 });

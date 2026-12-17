@@ -168,13 +168,25 @@ export function mainbotToolData(content: string): Record<string, unknown> | null
 export interface MainbotDisplayMessage extends MainbotMessage {
   /** 同一阅读块实际覆盖的源消息数，不参与业务状态判断。 */
   count: number;
+  /** 同一用户轮次内的后续回复段，不重复显示机器人头像及名称。 */
+  continuation?: boolean;
 }
 
 /** @param messages 平台按接收顺序返回的当前会话消息 @returns 相邻同类正文合并后的可读消息；同轮同工具调用使用最新显式状态；不根据会话结束推断成功 */
 export function mainbotDisplayMessages(messages: MainbotMessage[]): MainbotDisplayMessage[] {
   const result: MainbotDisplayMessage[] = [];
   const tools = new Map<string, MainbotDisplayMessage>();
+  const seen = new Set<string>();
   for (const message of messages) {
+    if (seen.has(message.id)) continue;
+    seen.add(message.id);
+    // 旧运行时曾把握手提示投影为正文；只过滤该固定提示，不去重模型的合法文字增量。
+    if (
+      message.role === 'assistant' &&
+      message.kind === 'message' &&
+      message.content === 'ACP 会话已就绪'
+    )
+      continue;
     if (message.role === 'user') tools.clear();
     if (message.kind === 'tool' && message.toolCallId) {
       const existing = tools.get(message.toolCallId);
@@ -202,6 +214,14 @@ export function mainbotDisplayMessages(messages: MainbotMessage[]): MainbotDispl
       previous.count++;
       previous.state = message.state;
     } else result.push({ ...message, count: 1 });
+  }
+  let assistantStarted = false;
+  for (const message of result) {
+    if (message.role === 'user') assistantStarted = false;
+    else if (message.role === 'assistant' && ['message', 'error'].includes(message.kind)) {
+      message.continuation = assistantStarted;
+      assistantStarted = true;
+    }
   }
   return result;
 }

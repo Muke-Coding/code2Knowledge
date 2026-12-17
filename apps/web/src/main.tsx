@@ -22,7 +22,7 @@ import {
 } from '@ant-design/icons';
 import type { Session } from '@c2k/contracts';
 import { Alert, Breadcrumb, Button, Menu, Spin, Tooltip, type MenuProps } from 'antd';
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   BrowserRouter,
@@ -113,6 +113,14 @@ function Loading() {
 /** @returns 平台会话门禁与主导航，不为空。 */
 function Workspace() {
   const [session, setSession] = useState<Session | null>(null);
+  const [historyWidth, setHistoryWidth] = useState(() => {
+    try {
+      const value = Number(localStorage.getItem('c2k-history-width'));
+      return Number.isFinite(value) && value >= 180 && value <= 420 ? value : 216;
+    } catch {
+      return 216;
+    }
+  });
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState('');
   const [leaving, setLeaving] = useState(false);
@@ -460,6 +468,7 @@ function Workspace() {
   );
   return (
     <div
+      style={{ '--history-width': `${historyWidth}px` } as CSSProperties}
       className={`workspace${collapsed ? ' workspace-collapsed' : ''}${currentPath === '/home' ? ' workspace-home' : ''}`}
     >
       <a className="skip-link" href="#workspace-main">
@@ -491,7 +500,6 @@ function Workspace() {
       <aside className="sidebar">
         {currentPath === '/home' && current ? (
           <>
-            <div className="sidebar-heading mainbot-brand">Code2Knowledge</div>
             <Suspense fallback={<Spin size="small" />}>
               <MainbotNavigation
                 onNavigate={() => {
@@ -499,6 +507,56 @@ function Workspace() {
                 }}
               />
             </Suspense>
+            {!compact && (
+              <div
+                className="mainbot-history-resizer"
+                role="separator"
+                aria-label="调整历史会话栏宽度"
+                aria-orientation="vertical"
+                aria-valuemin={180}
+                aria-valuemax={420}
+                aria-valuenow={historyWidth}
+                tabIndex={0}
+                onKeyDown={(event) => {
+                  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+                  event.preventDefault();
+                  const width =
+                    event.key === 'Home'
+                      ? 180
+                      : event.key === 'End'
+                        ? 420
+                        : Math.max(
+                            180,
+                            Math.min(420, historyWidth + (event.key === 'ArrowRight' ? 16 : -16)),
+                          );
+                  setHistoryWidth(width);
+                  try {
+                    localStorage.setItem('c2k-history-width', String(width));
+                  } catch {
+                    /* 存储不可用时保留本页宽度。 */
+                  }
+                }}
+                onPointerDown={(event) => {
+                  if (event.button !== 0) return;
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                }}
+                onPointerMove={(event) => {
+                  if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                  const left =
+                    event.currentTarget.parentElement?.getBoundingClientRect().left ?? 64;
+                  setHistoryWidth(Math.max(180, Math.min(420, event.clientX - left)));
+                }}
+                onPointerUp={(event) => {
+                  if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                  event.currentTarget.releasePointerCapture(event.pointerId);
+                  try {
+                    localStorage.setItem('c2k-history-width', String(historyWidth));
+                  } catch {
+                    /* 不影响拖拽。 */
+                  }
+                }}
+              />
+            )}
           </>
         ) : (
           <>

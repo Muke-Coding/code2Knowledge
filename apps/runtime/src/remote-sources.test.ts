@@ -7,6 +7,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, chmodSync } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
+import { MainbotRepositories } from './mainbot-repositories.js';
+import { SourceFetchFailure } from './source-fetch-failure.js';
 import { saveDevice } from './store.js';
 import {
   bindRemote,
@@ -27,6 +29,8 @@ await test('设备专用HTTP凭证拉取main固定提交，不修改原工作区
     join(repo, 'flow.ts'),
     '/** 合成业务，无客户代码。 */\nexport const refund = true;',
   );
+  mkdirSync(join(repo, 'src'));
+  writeFileSync(join(repo, 'src/detail.ts'), 'export const detail = true;');
   execFileSync('git', ['-C', repo, 'add', '.']);
   execFileSync('git', [
     '-C',
@@ -47,9 +51,14 @@ await test('设备专用HTTP凭证拉取main固定提交，不修改原工作区
     execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim(),
     'git-http-backend',
   );
+  let unavailable = false;
   const children = new Set<ReturnType<typeof spawn>>();
   // 测试CGI只服务私有合成根；专用Basic身份独立于平台Bearer，错误请求不打印鉴权头。
   const server = createServer((request, response) => {
+    if (unavailable) {
+      response.writeHead(503).end();
+      return;
+    }
     if (
       request.headers.authorization !==
       'Basic ' + Buffer.from('device:synthetic-secret').toString('base64')
@@ -181,6 +190,55 @@ await test('设备专用HTTP凭证拉取main固定提交，不修改原工作区
       }).trim(),
       expected,
     );
+    // 实测Mainbot相同工具链：真实Git传输、列目录、搜索及读取；失败后同一轮可以重试。
+    const botJob = join(root, 'mainbot-job');
+    mkdirSync(botJob, { mode: 0o700 });
+    const repositories = new MainbotRepositories(
+      [
+        {
+          sourceId,
+          alias: 'fixture',
+          directorySelectionId: '',
+          kind: 'REPOSITORY',
+          locator: url,
+          branch: 'main',
+          paths: [],
+          revision: 1,
+        },
+      ],
+      botJob,
+      new AbortController().signal,
+      {
+        ...process.env,
+        HOME: gitHome,
+        GIT_CONFIG_GLOBAL: join(gitHome, '.gitconfig'),
+        GIT_CONFIG_NOSYSTEM: '1',
+      },
+    );
+    unavailable = true;
+    await assert.rejects(repositories.call('inspect_repository', { sourceId }), SourceFetchFailure);
+    unavailable = false;
+    const listing = await repositories.call('inspect_repository', { sourceId });
+    assert.deepEqual(listing.files, ['flow.ts', 'src/detail.ts']);
+    assert.equal(listing.commit, expected);
+    assert.deepEqual(
+      (await repositories.call('inspect_repository', { sourceId, prefix: 'src/' })).files,
+      ['src/detail.ts'],
+    );
+    const search = await repositories.call('search_repository', { sourceId, query: 'refund' });
+    assert.equal((search.matches as Array<Record<string, string>>)[0]!.path, 'flow.ts');
+    const file = await repositories.call('read_repository_file', { sourceId, path: 'flow.ts' });
+    assert.equal(
+      (file.lines as Array<Record<string, string>>).some((line) =>
+        line.content?.includes('refund'),
+      ),
+      true,
+    );
+    assert.deepEqual(
+      (await repositories.call('inspect_repository', { sourceId, prefix: '.' })).files,
+      ['flow.ts', 'src/detail.ts'],
+    );
+
     // 真实Git通过合成HTTP服务验证分支与认证错误，凭证不得出现在异常中。
     const branchJob = join(root, 'missing-branch');
     mkdirSync(branchJob, { mode: 0o700 });

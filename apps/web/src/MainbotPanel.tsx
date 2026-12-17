@@ -1,15 +1,15 @@
 /** Mainbot 动态业务面板；预览平台返回的实际对象和不可变确认参数，不根据模型文本自行执行。 */
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
   Alert,
   Button,
+  Collapse,
   Descriptions,
   Drawer,
   Empty,
   Form,
   Input,
   Modal,
-  Select,
   Space,
   Table,
   Tag,
@@ -20,6 +20,7 @@ import { parsePlatform, type MainbotAction, type MainbotSession } from '@c2k/con
 import { Link } from 'react-router-dom';
 import CandidateAssets from './CandidateAssets';
 import MainbotMarkdown from './MainbotMarkdown';
+import { ExecutionLogReader } from './execution-log-reader';
 import {
   mainbotDisplayMessages,
   mainbotFieldNames,
@@ -36,11 +37,9 @@ interface Props {
   session: MainbotSession;
   /** 当前选中的工具消息或确认单标识。 */
   selected: string;
-  /** 选择其他已持久化结果。 */
-  onSelect: (value: string) => void;
   /** 关闭面板，保持会话。 */
   onClose: () => void;
-  /** 桌面面板是否铺满内容区。 */
+  /** 抽屉是否铺满视口。 */
   expanded: boolean;
   /** 切换面板宽度，不改变当前操作。 */
   onExpand: () => void;
@@ -88,6 +87,7 @@ function scalar(value: unknown, name = ''): React.ReactNode {
 export function MainbotValue(props: {
   /** 当前业务结果。 */ value: unknown;
   /** 字段名，用于语义标签。 */ name?: string;
+  /** 工具阅读投影不打开原始对象详情。 */ compact?: boolean;
 }) {
   const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
   const { value, name = '' } = props;
@@ -102,6 +102,7 @@ export function MainbotValue(props: {
     );
     const preferred = [
       'name',
+      'displayName',
       'title',
       'sourceName',
       'path',
@@ -114,6 +115,8 @@ export function MainbotValue(props: {
       'publicationState',
       'branch',
       'os',
+      'enabled',
+      'canAnalyze',
       'updatedAt',
     ];
     const columns = preferred.filter((key) => fields.includes(key));
@@ -132,9 +135,9 @@ export function MainbotValue(props: {
           pagination={rows.length > 10 ? { pageSize: 10, showSizeChanger: false } : false}
           scroll={{ x: 450 }}
           columns={[
-            ...columns.slice(0, 4).map((key, index) => ({
+            ...columns.slice(0, props.compact ? 6 : 4).map((key, index) => ({
               key,
-              title: mainbotFieldNames[key] ?? key,
+              title: key === 'displayName' ? '姓名' : (mainbotFieldNames[key] ?? key),
               dataIndex: key,
               ...(index
                 ? {
@@ -149,24 +152,28 @@ export function MainbotValue(props: {
                 </span>
               ),
             })),
-            {
-              key: '_actions',
-              title: '操作',
-              width: 76,
-              align: 'center' as const,
-              render: (_: unknown, row: Record<string, unknown>) => (
-                <Button
-                  type="link"
-                  size="small"
-                  onClick={() => {
-                    const { _row: _index, ...content } = row;
-                    setDetail(content);
-                  }}
-                >
-                  查看
-                </Button>
-              ),
-            },
+            ...(props.compact
+              ? []
+              : [
+                  {
+                    key: '_actions',
+                    title: '操作',
+                    width: 76,
+                    align: 'center' as const,
+                    render: (_: unknown, row: Record<string, unknown>) => (
+                      <Button
+                        type="link"
+                        size="small"
+                        onClick={() => {
+                          const { _row: _index, ...content } = row;
+                          setDetail(content);
+                        }}
+                      >
+                        查看
+                      </Button>
+                    ),
+                  },
+                ]),
           ]}
         />
         <Drawer title="记录详情" open={detail !== null} onClose={() => setDetail(null)} width={560}>
@@ -176,6 +183,8 @@ export function MainbotValue(props: {
     );
   }
   const object = mainbotObject(value);
+  if (object && !Object.keys(object).length)
+    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无记录" />;
   if (object)
     return (
       <Descriptions
@@ -184,10 +193,29 @@ export function MainbotValue(props: {
         className="mainbot-descriptions"
         items={Object.entries(object).map(([key, item]) => ({
           key,
-          label: mainbotFieldNames[key] ?? key,
+          label:
+            (
+              {
+                collection: '知识库',
+                index: '索引状态',
+                data: '日志内容',
+                stream: '输出类型',
+                enabled: '启用',
+                canAnalyze: '可分析',
+                reviewerName: '审核人',
+                submitterName: '提交人',
+                decidedAt: '审核时间',
+                configured: '已配置',
+                ready: '就绪',
+                processedEntries: '已处理',
+                totalEntries: '总条目',
+              } as Record<string, string>
+            )[key] ??
+            mainbotFieldNames[key] ??
+            key,
           children:
             typeof item === 'object' && item !== null ? (
-              <MainbotValue value={item} name={key} />
+              <MainbotValue value={item} name={key} compact={props.compact === true} />
             ) : ['content', 'body', 'summary', 'description', 'scope', 'message'].includes(key) &&
               typeof item === 'string' ? (
               <MainbotMarkdown content={item} />
@@ -291,6 +319,112 @@ function ReviseWorkorders(props: {
   );
 }
 
+/** 工具阅读只投影用户可理解的业务字段；确认参数不经过此过滤，避免隐藏写操作范围。 */
+const businessFields = new Set([
+  'name',
+  'displayName',
+  'title',
+  'alias',
+  'sourceName',
+  'path',
+  'files',
+  'lines',
+  'line',
+  'content',
+  'body',
+  'summary',
+  'description',
+  'scope',
+  'message',
+  'error',
+  'state',
+  'status',
+  'reviewState',
+  'publicationState',
+  'branch',
+  'os',
+  'platform',
+  'agentId',
+  'agents',
+  'runtimes',
+  'updatedAt',
+  'createdAt',
+  'lastSeen',
+  'comment',
+  'reason',
+  'kind',
+  'type',
+  'indexState',
+  'enabled',
+  'canAnalyze',
+  'reviewerName',
+  'submitterName',
+  'decidedAt',
+  'configured',
+  'ready',
+  'processedEntries',
+  'totalEntries',
+  'stream',
+  'data',
+]);
+/** @param value 平台工具原始结果 @returns 业务阅读投影，不暴露内部标识和传输分页元数据 */
+function businessValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(businessValue);
+  const object = mainbotObject(value);
+  if (!object) return value;
+  const entries: [string, unknown][] = [];
+  for (const [key, item] of Object.entries(object)) {
+    if (businessFields.has(key)) entries.push([key, businessValue(item)]);
+    else if (
+      ['items', 'system', 'collection', 'index', 'definition', 'entry', 'evidence'].includes(key)
+    ) {
+      const projected = businessValue(item);
+      if (Array.isArray(projected)) entries.push([key, projected]);
+      else if (['collection', 'index'].includes(key)) entries.push([key, projected]);
+      else {
+        const nested = mainbotObject(projected);
+        if (nested) entries.push(...Object.entries(nested));
+      }
+    }
+  }
+  if (entries.length === 1 && entries[0]?.[0] === 'items') return entries[0][1];
+  return Object.fromEntries(entries);
+}
+
+/** 工具日志只读输入；不额外请求任务接口。 */
+interface ToolLogsProps {
+  /** 当前工具返回的有序日志片段。 */
+  items: unknown[];
+}
+/** @param props 当前工具返回的有序日志片段 @returns 复用正式执行阅读器，保留中文与跨片段事件，不展示Base64传输数据 */
+function ToolLogs(props: ToolLogsProps) {
+  const reader = new ExecutionLogReader();
+  for (const item of props.items) {
+    const row = mainbotObject(item);
+    if (!row || typeof row.data !== 'string' || typeof row.createdAt !== 'string') continue;
+    if (!['stdout', 'stderr', 'runtime'].includes(String(row.stream))) continue;
+    try {
+      const raw = Uint8Array.from(atob(row.data), (character) => character.charCodeAt(0));
+      reader.push(row.stream as 'stdout' | 'stderr' | 'runtime', raw, row.createdAt);
+    } catch {
+      return <Alert type="error" message="日志内容无法解析，请在执行记录中查看" />;
+    }
+  }
+  reader.finish();
+  return (
+    <Collapse
+      ghost
+      items={reader.snapshot().map((item) => ({
+        key: item.id,
+        label: item.title,
+        children: (
+          <MainbotMarkdown content={[item.input, item.body].filter(Boolean).join('\n\n')} />
+        ),
+      }))}
+    />
+  );
+}
+
 /** @param props 实际工具结果与当前系统固定配置 @returns 合法成果目录阅读或语义化结果，不把任意 JSON 渲染为可执行控件 */
 function ToolContent(props: {
   /** 真实工具名。 */ name: string;
@@ -298,6 +432,8 @@ function ToolContent(props: {
   /** 可查看页面路由。 */ routes: string[];
 }) {
   const { data, name } = props;
+  if (name === 'get_execution_logs' && Array.isArray(data.items))
+    return <ToolLogs items={data.items} />;
   if (name === 'list_artifacts') {
     const candidate = mainbotObject(data.candidate);
     if (candidate && typeof candidate.id === 'string' && mainbotObject(data.report)) {
@@ -323,28 +459,13 @@ function ToolContent(props: {
         <MainbotMarkdown content={data.content} />
       </>
     );
-  return <MainbotValue value={data} />;
+  return <MainbotValue value={businessValue(data)} compact />;
 }
 
-/** @param props 当前本人会话和明确操作回调 @returns 可收起、可扩展的业务面板，确认始终针对服务端参数 */
+/** @param props 当前本人会话和明确操作回调 @returns 可关闭、可扩展的抽屉业务内容，确认始终针对服务端参数 */
 export default function MainbotPanel(props: Props) {
   const [confirming, setConfirming] = useState<MainbotAction | null>(null),
     [editing, setEditing] = useState<MainbotAction | null>(null);
-  const options = useMemo(
-    () => [
-      ...props.session.actions.map((item) => ({
-        value: `action:${item.id}`,
-        label: `${item.title} · ${mainbotStateNames[item.status] ?? item.status}`,
-      })),
-      ...mainbotDisplayMessages(props.session.messages)
-        .filter((item) => item.role === 'tool' && mainbotToolData(item.content))
-        .map((item) => ({
-          value: `tool:${item.id}`,
-          label: `${mainbotToolNames[item.toolName] ?? item.toolName} · ${mainbotTime(item.createdAt)}`,
-        })),
-    ],
-    [props.session.actions, props.session.messages],
-  );
   const action = props.session.actions.find((item) => `action:${item.id}` === props.selected);
   const message = mainbotDisplayMessages(props.session.messages).find(
     (item) => `tool:${item.id}` === props.selected,
@@ -359,11 +480,11 @@ export default function MainbotPanel(props: Props) {
       <header className="mainbot-panel-heading">
         <strong>{title}</strong>
         <Space size={2}>
-          <Tooltip title={props.expanded ? '恢复双栏' : '展开面板'}>
+          <Tooltip title={props.expanded ? '恢复宽度' : '展开面板'}>
             <Button
               type="text"
               icon={props.expanded ? <ShrinkOutlined /> : <ExpandOutlined />}
-              aria-label={props.expanded ? '恢复双栏' : '展开面板'}
+              aria-label={props.expanded ? '恢复宽度' : '展开面板'}
               onClick={props.onExpand}
             />
           </Tooltip>
@@ -375,17 +496,6 @@ export default function MainbotPanel(props: Props) {
           />
         </Space>
       </header>
-      {options.length > 1 && (
-        <div className="mainbot-panel-selector">
-          <Select
-            aria-label="选择业务内容"
-            value={props.selected}
-            options={options}
-            onChange={props.onSelect}
-            style={{ width: '100%' }}
-          />
-        </div>
-      )}
       <div className="mainbot-panel-content">
         {action ? (
           <>

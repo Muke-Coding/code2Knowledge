@@ -3020,3 +3020,30 @@ textarea {
     display: none;
   }
 }
+
+/* 首页历史栏宽度仅保存外观偏好；窄窗继续使用覆盖式导航。 */
+@media (min-width: 851px) {
+  .workspace-home:not(.workspace-collapsed) {
+    grid-template-columns: 64px var(--history-width, 216px) minmax(0, 1fr);
+  }
+}
+.workspace-home .mainbot-navigation {
+  margin-top: 0;
+}
+.mainbot-history-resizer {
+  position: absolute;
+  inset: 0 -4px 0 auto;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 1;
+}
+.mainbot-history-resizer:hover,
+.mainbot-history-resizer:focus-visible {
+  background: var(--accent-soft);
+}
+.mainbot-navigation,
+.mainbot-history-link {
+  font-size: 14px;
+  font-family: inherit;
+}

@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { mainbotToolFailure, MainbotToolFailure } from './mainbot-tool-failure.js';
 import type { MainbotToolDefinition } from './mainbot-connection.js';
 /** 执行器持有的短期代理生命周期。 */
 export interface MainbotBroker {
@@ -44,7 +45,7 @@ export async function startMainbotBroker(
         request.method !== 'POST' ||
         request.url !== '/'
       ) {
-        response.writeHead(403).end(JSON.stringify({ error: '本轮工具权限已失效' }));
+        response.writeHead(403).end(JSON.stringify({ error: { code: 'TOOL_AUTH' } }));
         return;
       }
       const chunks: Buffer[] = [];
@@ -58,7 +59,8 @@ export async function startMainbotBroker(
         chunks.push(Buffer.from(chunk));
       }
       const input: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      if (!input || typeof input !== 'object' || !('operation' in input)) throw new Error();
+      if (!input || typeof input !== 'object' || !('operation' in input))
+        throw new MainbotToolFailure('TOOL_ARGUMENTS');
       if (input.operation === 'catalog') {
         response.end(JSON.stringify({ tools }));
         return;
@@ -73,19 +75,14 @@ export async function startMainbotBroker(
         typeof input.arguments !== 'object' ||
         Array.isArray(input.arguments)
       )
-        throw new Error();
+        throw new MainbotToolFailure('TOOL_ARGUMENTS');
       const result = await invoke(input.name, input.arguments as Record<string, unknown>);
       signal.throwIfAborted();
       response.end(JSON.stringify({ result }));
-    })().catch(() => {
+    })().catch((error: unknown) => {
       if (!response.headersSent) response.writeHead(400);
-      response.end(
-        JSON.stringify({
-          error: signal.aborted
-            ? '本轮已取消或授权失效'
-            : '工具执行未完成，请核对参数或查看平台错误',
-        }),
-      );
+      const failure = mainbotToolFailure(error, signal.aborted);
+      response.end(JSON.stringify({ error: { code: failure.code, message: failure.message } }));
     });
   });
   await new Promise<void>((resolve, reject) => {

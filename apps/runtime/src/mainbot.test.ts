@@ -1,4 +1,5 @@
 /** Mainbot设备隔离验收；合成HTTP/MCP和ACP不使用真实模型、企业源码或本机身份。 */
+import { MainbotToolFailure } from './mainbot-tool-failure.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -74,6 +75,8 @@ await test('Mainbot回环MCP只接受本轮能力与已注册工具，取消后�
       mainbotRepositoryTools,
       async (name) => {
         calls.push(name);
+        if (name === 'search_repository') throw new MainbotToolFailure('SOURCE_FETCH_AUTH');
+        if (name === 'read_repository_file') throw new Error('private-fixture-secret');
         return { files: ['src/main.ts'] };
       },
       controller.signal,
@@ -100,6 +103,18 @@ await test('Mainbot回环MCP只接受本轮能力与已注册工具，取消后�
         arguments: { sourceId: randomUUID() },
       });
       assert.equal(JSON.stringify(result).includes('src/main.ts'), true);
+      const failure = await client.callTool({
+        name: 'search_repository',
+        arguments: { sourceId: randomUUID(), query: 'test' },
+      });
+      assert.equal(failure.isError, true);
+      assert.match(JSON.stringify(failure), /SOURCE_FETCH_AUTH/);
+      const hidden = await client.callTool({
+        name: 'read_repository_file',
+        arguments: { sourceId: randomUUID(), path: 'test' },
+      });
+      assert.match(JSON.stringify(hidden), /TOOL_EXECUTION/);
+      assert.equal(JSON.stringify(hidden).includes('private-fixture-secret'), false);
       const unknown = await fetch(manifest.url, {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + manifest.capability },
@@ -110,7 +125,7 @@ await test('Mainbot回环MCP只接受本轮能力与已注册工具，取消后�
         }),
       });
       assert.equal(unknown.status, 400);
-      assert.deepEqual(calls, ['inspect_repository']);
+      assert.deepEqual(calls, ['inspect_repository', 'search_repository', 'read_repository_file']);
       controller.abort();
       await assert.rejects(fetch(manifest.url));
     } finally {
@@ -217,9 +232,13 @@ await test('Mainbot仓库工具拒绝未下发仓库和路径越界，不访问�
     const repositories = new MainbotRepositories([], root, new AbortController().signal);
     for (const name of mainbotRepositoryTools.map((tool) => tool.name))
       await assert.rejects(
-        repositories.call(name, { sourceId: randomUUID(), path: '/etc/passwd', query: 'secret' }),
+        repositories.call(name, { sourceId: randomUUID(), path: 'src/main.ts', query: 'secret' }),
         /授权范围/,
       );
+    await assert.rejects(
+      repositories.call('read_repository_file', { sourceId: randomUUID(), path: '../secret' }),
+      (error: unknown) => error instanceof MainbotToolFailure && error.code === 'REPOSITORY_PATH',
+    );
   });
 });
 await test('ACP Mainbot仅授权当前MCP白名单，知识工具不能越过Mainbot上下文', async () => {
@@ -484,4 +503,20 @@ await test('Mainbot租约409仅使助手重试，不结束通道或中断独立�
   assert.equal(stop.signal.aborted, false);
   stop.abort();
   await waiting;
+});
+
+await test('Mainbot握手通知不作为机器人正文，模型notice增量仍完整保留', () => {
+  const events = new MainbotEvents([]);
+  const event = {
+    type: 'c2k.agent' as const,
+    id: 'invocation:session',
+    kind: 'notice' as const,
+    text: 'ACP 会话已就绪',
+    state: 'running' as const,
+  };
+  assert.deepEqual(events.project(event), []);
+  assert.equal(
+    events.project({ ...event, id: 'invocation:message', text: '模型的回答' })[0]!.content,
+    '模型的回答',
+  );
 });

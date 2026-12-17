@@ -59,7 +59,8 @@ export class MainbotEvents {
   }
   /** @param event 规范ACP增量或工具状态 @returns 可持久化不可变事件；空正文工具终态仍正确追加 */
   project(event: AgentSessionEvent): MainbotRuntimeEvent[] {
-    if (event.tokens !== undefined) return [];
+    if (event.tokens !== undefined || (event.kind === 'notice' && event.id.endsWith(':session')))
+      return [];
     if (event.kind === 'tool') {
       const previous = this.tools.get(event.id);
       const name = this.name(event.title) ?? this.name(event.text) ?? previous?.name ?? '工具调用';

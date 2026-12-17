@@ -2,6 +2,11 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import {
+  MainbotToolFailure,
+  mainbotToolFailureCode,
+  mainbotToolFailure,
+} from './mainbot-tool-failure.js';
 import { readFile } from 'node:fs/promises';
 const bridge: unknown = JSON.parse(await readFile(process.argv[2]!, 'utf8'));
 if (
@@ -36,8 +41,17 @@ async function request(payload: object): Promise<Record<string, unknown>> {
     credentials: 'omit',
   });
   if (!response.ok) {
-    await response.body?.cancel();
-    throw new Error('本轮工具不可用');
+    let code: unknown;
+    try {
+      const value: unknown = await response.json();
+      if (value && typeof value === 'object' && 'error' in value) {
+        const error = value.error;
+        if (error && typeof error === 'object' && 'code' in error) code = error.code;
+      }
+    } catch {
+      /* 非契约响应不透传正文。 */
+    }
+    throw new MainbotToolFailure(mainbotToolFailureCode(code));
   }
   return (await response.json()) as Record<string, unknown>;
 }
@@ -58,12 +72,11 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
       arguments: params.arguments ?? {},
     });
     return { content: [{ type: 'text', text: JSON.stringify(result.result) }] };
-  } catch {
+  } catch (error) {
+    const failure = mainbotToolFailure(error);
     return {
       isError: true,
-      content: [
-        { type: 'text', text: '本轮工具调用未完成，请核对参数、当前授权或设备连接后重试。' },
-      ],
+      content: [{ type: 'text', text: `[${failure.code}] ${failure.message}` }],
     };
   }
 });

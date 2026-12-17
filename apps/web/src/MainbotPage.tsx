@@ -14,6 +14,7 @@ import {
   Table,
   Tag,
   Tooltip,
+  theme,
 } from 'antd';
 import {
   ArrowUpOutlined,
@@ -88,6 +89,7 @@ function activeTurn(value: MainbotSession | null): boolean {
 export default function MainbotPage(props: {
   /** 当前浏览器公开会话，不含凭证。 */ session: Session;
 }) {
+  const { token } = theme.useToken();
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const selectedId = params.get('session') ?? '';
@@ -110,7 +112,6 @@ export default function MainbotPage(props: {
     [historyError, setHistoryError] = useState('');
   const [panel, setPanel] = useState(''),
     [panelExpanded, setPanelExpanded] = useState(false);
-  const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 1050px)').matches);
   const messagesEnd = useRef<HTMLDivElement>(null),
     messagesPane = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -140,16 +141,6 @@ export default function MainbotPage(props: {
     setInput('');
     setError('');
   }, [location.state]);
-
-  useEffect(() => {
-    const query = window.matchMedia('(max-width: 1050px)');
-    /** @returns 仅切换业务面板的浮层形态，保持当前对象与对话 */
-    function sync(): void {
-      setMobile(query.matches);
-    }
-    query.addEventListener('change', sync);
-    return () => query.removeEventListener('change', sync);
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -276,7 +267,7 @@ export default function MainbotPage(props: {
     };
   }, [historyOpen]);
 
-  // 新结果只自动展开一次；用户关闭面板后，普通轮询不能反复将其打开。
+  // 只读结果由用户主动打开，避免执行中抽屉不断遮挡对话；新确认单仅提示一次。
   useEffect(() => {
     if (!current) return;
     const action = current.actions.filter((item) => item.status === 'PENDING').at(-1);
@@ -286,7 +277,7 @@ export default function MainbotPage(props: {
     const next = action ? `action:${action.id}` : tool ? `tool:${tool.id}` : '';
     if (next && next !== lastPanel.current) {
       lastPanel.current = next;
-      setPanel(next);
+      if (action) setPanel(next);
     }
   }, [current, displayed]);
 
@@ -424,7 +415,6 @@ export default function MainbotPage(props: {
       <MainbotPanel
         session={current}
         selected={panel}
-        onSelect={setPanel}
         onClose={() => {
           setPanel('');
           setPanelExpanded(false);
@@ -441,7 +431,8 @@ export default function MainbotPage(props: {
   const hasContent = Boolean(current?.messages.length);
   return (
     <section
-      className={`mainbot-page${hasContent ? ' mainbot-active' : ''}${panelView && !mobile ? ' mainbot-with-panel' : ''}${panelExpanded && !mobile && panelView ? ' mainbot-panel-expanded' : ''}`}
+      className={`mainbot-page${hasContent ? ' mainbot-active' : ''}`}
+      style={{ fontFamily: token.fontFamily, fontSize: token.fontSize }}
       aria-label="Mainbot 工作区"
     >
       <h1>首页</h1>
@@ -585,7 +576,7 @@ export default function MainbotPage(props: {
                   ) : (
                     <article
                       key={message.id}
-                      className={`mainbot-message mainbot-message-${message.role}${message.kind === 'error' ? ' mainbot-message-error' : ''}`}
+                      className={`mainbot-message mainbot-message-${message.role}${message.kind === 'error' ? ' mainbot-message-error' : ''}${message.continuation ? ' mainbot-message-continuation' : ''}`}
                     >
                       <div className="mainbot-message-avatar" aria-hidden>
                         {message.role === 'user' ? (
@@ -791,11 +782,12 @@ export default function MainbotPage(props: {
           </>
         )}
       </div>
-      {!mobile && panelView}
       <Drawer
         title={null}
-        width="min(760px, 100vw)"
-        open={mobile && Boolean(panelView)}
+        aria-label="业务详情"
+        width={panelExpanded ? '100vw' : 'min(760px, 100vw)'}
+        rootClassName="mainbot-business-drawer"
+        open={Boolean(panelView)}
         onClose={() => {
           setPanel('');
           setPanelExpanded(false);
@@ -804,7 +796,7 @@ export default function MainbotPage(props: {
         styles={{ body: { padding: 0 } }}
         destroyOnHidden
       >
-        {mobile && panelView}
+        {panelView}
       </Drawer>
       <Drawer
         title="历史会话"

@@ -1,6 +1,9 @@
 /** Mainbot本机只读仓库工具；按领取快照懒拉取固定提交，禁止Shell、符号链接与授权范围外路径。 */
 import type { AnalysisSource } from '@c2k/contracts';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { MainbotToolFailure } from './mainbot-tool-failure.js';
 import { localTool } from './analysis-materials.js';
 import { fetchSource } from './remote-sources.js';
 import { materialExclusion } from './material-policy.js';
@@ -73,7 +76,8 @@ export const mainbotRepositoryTools: MainbotToolDefinition[] = [
 ];
 /** @param value 模型提供的相对路径或前缀 @param empty 是否允许空前缀 @returns 规范路径，不做猜测或隐式修正 @throws {Error} 越界、控制字符或Git元数据路径拒绝 */
 function repositoryPath(value: unknown, empty = false): string {
-  if (empty && (value === undefined || value === '')) return '';
+  if (empty && (value === undefined || value === '' || value === '.')) return '';
+  if (empty && typeof value === 'string') value = value.replace(/\/$/, '');
   if (
     typeof value !== 'string' ||
     !value ||
@@ -84,14 +88,14 @@ function repositoryPath(value: unknown, empty = false): string {
     value.split('/').some((part) => !part || part === '.' || part === '..' || part === '.git') ||
     /[\r\n\0]/.test(value)
   )
-    throw new Error('请选择授权仓库内的相对路径');
+    throw new MainbotToolFailure('REPOSITORY_PATH');
   return value;
 }
 /** @param value 可信工具输入的可选窗口偏移 @returns 非负整数，缺省0 @throws {Error} 非整数、负数或安全整数外拒绝 */
 function offsetValue(value: unknown): number {
   if (value === undefined) return 0;
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
-    throw new Error('分页位置不合法');
+    throw new MainbotToolFailure('REPOSITORY_OFFSET');
   return value;
 }
 /** @param path Git树路径 @param source 领取时固定的系统仓库范围 @returns 路径处于明确授权范围且非工程或敏感文件 */
@@ -113,46 +117,55 @@ function included(path: string, source: AnalysisSource): boolean {
 export class MainbotRepositories {
   /** 当前轮次已冻结的仓库快照Promise，防止并发拉取相同目录。 */
   private readonly snapshots = new Map<string, Promise<RepositorySnapshot>>();
-  /** @param sources 领取时固定的来源快照 @param directory 本轮私有任务根 @param signal 当前设备、租约与取消信号 */
+  /** @param sources 领取时固定的来源快照 @param directory 本轮私有任务根 @param signal 当前设备、租约与取消信号 @param environment 设备Git环境，测试可提供隔离凭证助手 */
   constructor(
     private readonly sources: AnalysisSource[],
     private readonly directory: string,
     private readonly signal: AbortSignal,
+    private readonly environment: NodeJS.ProcessEnv = process.env,
   ) {}
   /** @param source 本轮固定仓库 @returns 固定提交和文件清单，不含宿主或凭证 @throws {Error} Git拉取、文件类型或对象读取失败 */
   private async load(source: AnalysisSource): Promise<RepositorySnapshot> {
-    const directory = await fetchSource(
-      source.sourceId,
-      source.locator,
-      source.branch,
-      this.directory,
-      this.signal,
-    );
-    const commit = (
-      await localTool(
-        'git',
-        ['rev-parse', '--verify', 'refs/heads/' + source.branch],
-        directory,
-        1024,
+    const attempt = join(this.directory, 'repository-' + randomUUID());
+    await mkdir(attempt, { mode: 0o700 });
+    try {
+      const directory = await fetchSource(
+        source.sourceId,
+        source.locator,
+        source.branch,
+        attempt,
         this.signal,
+        this.environment,
+      );
+      const commit = (
+        await localTool(
+          'git',
+          ['-C', directory, 'rev-parse', '--verify', 'refs/heads/' + source.branch],
+          directory,
+          1024,
+          this.signal,
+        )
       )
-    )
-      .toString('utf8')
-      .trim();
-    if (!/^[a-f0-9]{40,64}$/.test(commit)) throw new Error('仓库版本不合法');
-    const tree = await localTool(
-      'git',
-      ['ls-tree', '-r', '-z', '--full-tree', commit],
-      directory,
-      64 * 1024 * 1024,
-      this.signal,
-    );
-    const files: RepositoryFile[] = [];
-    for (const entry of tree.toString('utf8').split('\0')) {
-      const match = /^(100644|100755) blob ([a-f0-9]{40,64})\t([\s\S]+)$/.exec(entry);
-      if (match && included(match[3]!, source)) files.push({ path: match[3]!, blob: match[2]! });
+        .toString('utf8')
+        .trim();
+      if (!/^[a-f0-9]{40,64}$/.test(commit)) throw new MainbotToolFailure('REPOSITORY_VERSION');
+      const tree = await localTool(
+        'git',
+        ['-C', directory, 'ls-tree', '-r', '-z', '--full-tree', commit],
+        directory,
+        64 * 1024 * 1024,
+        this.signal,
+      );
+      const files: RepositoryFile[] = [];
+      for (const entry of tree.toString('utf8').split('\0')) {
+        const match = /^(100644|100755) blob ([a-f0-9]{40,64})\t([\s\S]+)$/.exec(entry);
+        if (match && included(match[3]!, source)) files.push({ path: match[3]!, blob: match[2]! });
+      }
+      return { directory, commit, files };
+    } catch (error) {
+      await rm(attempt, { recursive: true, force: true });
+      throw error;
     }
-    return { directory, commit, files };
   }
   /** @param id 平台来源UUID，仅允许本轮来源 @returns 固定快照；同轮次重复访问复用 @throws {Error} 未授权、资料来源或当前取消时拒绝 */
   private async snapshot(id: unknown): Promise<RepositorySnapshot> {
@@ -160,10 +173,13 @@ export class MainbotRepositories {
     const source = this.sources.find(
       (value) => value.sourceId === id && value.kind === 'REPOSITORY',
     );
-    if (!source) throw new Error('仓库不在当前会话授权范围');
+    if (!source) throw new MainbotToolFailure('REPOSITORY_SCOPE');
     let snapshot = this.snapshots.get(source.sourceId);
     if (!snapshot) {
-      snapshot = this.load(source);
+      snapshot = this.load(source).catch((error: unknown) => {
+        this.snapshots.delete(source.sourceId);
+        throw error;
+      });
       this.snapshots.set(source.sourceId, snapshot);
     }
     return snapshot;
@@ -172,21 +188,18 @@ export class MainbotRepositories {
   private async lines(snapshot: RepositorySnapshot, file: RepositoryFile): Promise<string[]> {
     const bytes = await localTool(
       'git',
-      ['cat-file', 'blob', file.blob],
+      ['-C', snapshot.directory, 'cat-file', 'blob', file.blob],
       snapshot.directory,
       16 * 1024 * 1024,
       this.signal,
     );
-    if (bytes.includes(0)) throw new Error('该文件不是文本文件');
+    if (bytes.includes(0)) throw new MainbotToolFailure('REPOSITORY_TEXT');
     return sourceLines(bytes.toString('utf8'));
   }
   /** @param name 固定本机工具名 @param args 经过MCP校验但仍需业务校验的参数 @returns 相对路径、版本与原文窗口；仅进入所选模型，不直接上传平台 @throws {Error} 授权、路径或输入不合法 */
   async call(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const snapshot = await this.snapshot(args.sourceId);
     if (name === 'read_repository_file') {
       const path = repositoryPath(args.path);
-      const file = snapshot.files.find((value) => value.path === path);
-      if (!file) throw new Error('文件不存在或不在授权范围');
       const start = args.startLine === undefined ? 1 : args.startLine;
       const count = args.lineCount === undefined ? 100 : args.lineCount;
       if (
@@ -198,7 +211,10 @@ export class MainbotRepositories {
         count < 1 ||
         count > 200
       )
-        throw new Error('请提供有效的行窗口');
+        throw new MainbotToolFailure('REPOSITORY_LINES');
+      const snapshot = await this.snapshot(args.sourceId);
+      const file = snapshot.files.find((value) => value.path === path);
+      if (!file) throw new MainbotToolFailure('REPOSITORY_FILE');
       const lines = await this.lines(snapshot, file);
       return {
         sourceId: args.sourceId,
@@ -212,6 +228,15 @@ export class MainbotRepositories {
     }
     const prefix = repositoryPath(args.prefix, true),
       offset = offsetValue(args.offset);
+    if (
+      name !== 'inspect_repository' &&
+      (name !== 'search_repository' ||
+        typeof args.query !== 'string' ||
+        !args.query ||
+        args.query.length > 1000)
+    )
+      throw new MainbotToolFailure('REPOSITORY_QUERY');
+    const snapshot = await this.snapshot(args.sourceId);
     const selected = snapshot.files.filter(
       (file) =>
         !prefix ||
@@ -226,13 +251,6 @@ export class MainbotRepositories {
         total: selected.length,
         nextOffset: offset + 100 < selected.length ? offset + 100 : null,
       };
-    if (
-      name !== 'search_repository' ||
-      typeof args.query !== 'string' ||
-      !args.query ||
-      args.query.length > 1000
-    )
-      throw new Error('请提供文本搜索词');
     const hits: Record<string, unknown>[] = [];
     let seen = 0,
       more = false;
@@ -247,7 +265,7 @@ export class MainbotRepositories {
       }
       for (let index = 0; index < lines.length; index++) {
         const content = lines[index]!;
-        if (!content.includes(args.query)) continue;
+        if (!content.includes(args.query as string)) continue;
         if (seen++ < offset) continue;
         if (hits.length === 100) {
           more = true;

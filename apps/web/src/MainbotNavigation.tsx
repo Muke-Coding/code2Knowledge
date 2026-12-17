@@ -1,7 +1,7 @@
 /** 首页会话侧栏；只读取本人会话，入口不改变业务权限，刷新与浏览器历史沿用会话URL。 */
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Alert, Button, Empty, Spin } from 'antd';
+import { Alert, Button, Empty, Spin, theme } from 'antd';
 import { MessageOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { MainbotSession } from '@c2k/contracts';
 import { failureMessage, listMainbotSessions } from './api';
@@ -11,6 +11,7 @@ export default function MainbotNavigation(props: {
   /** 会话切换后收起窄屏导航。 */
   onNavigate: () => void;
 }) {
+  const { token } = theme.useToken();
   const [params] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -45,7 +46,10 @@ export default function MainbotNavigation(props: {
     };
   }, [location.search, revision]);
   return (
-    <div className="mainbot-navigation">
+    <div
+      className="mainbot-navigation"
+      style={{ fontFamily: token.fontFamily, fontSize: token.fontSize }}
+    >
       <Button
         icon={<PlusOutlined />}
         aria-label="新建对话"
