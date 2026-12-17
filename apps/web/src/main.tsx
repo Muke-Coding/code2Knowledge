@@ -44,6 +44,8 @@ const LockScreen = lazy(() => import('./LockScreen'));
 /** 登录表单独立按需加载；未认证时由无业务数据占位承接，避免表单依赖进入工作壳首包。 */
 const LoginPage = lazy(() => import('./LoginPage'));
 const MainbotPage = lazy(() => import('./MainbotPage'));
+/** 首页侧栏独立加载，仅在已授权首页展示会话入口。 */
+const MainbotNavigation = lazy(() => import('./MainbotNavigation'));
 const ModelsPage = lazy(() => import('./ModelsPage'));
 const KnowledgePage = lazy(() => import('./KnowledgePage'));
 const WorkordersPage = lazy(() => import('./WorkordersPage'));
@@ -269,11 +271,17 @@ function Workspace() {
   const home = preferredPath(session?.navigation ?? []);
   const currentPath = location.pathname.replace(/\/+$/, '') || '/';
   const current = session?.navigation.find((item) => item.path === currentPath);
-  const currentGroup = currentPath === '/profile' ? '账户' : (current?.groupTitle ?? '访问权限');
+  const currentGroup =
+    currentPath === '/home'
+      ? (current?.title ?? '首页')
+      : currentPath === '/profile'
+        ? '账户'
+        : (current?.groupTitle ?? '访问权限');
   const currentPage = currentPath === '/profile' ? '个人中心' : (current?.title ?? '访问权限');
   // 目录顺序直接使用服务端配置；兼容页面已在服务端过滤，前端不再维护第二套分组白名单。
   const groupMap = new Map<string, NavigationGroup>();
   for (const item of visibleNavigation) {
+    if (item.path === '/home') continue;
     const group = groupMap.get(item.group) ?? {
       key: item.group,
       title: item.groupTitle,
@@ -287,7 +295,19 @@ function Workspace() {
     (left, right) => left.order - right.order || left.key.localeCompare(right.key),
   );
   // 一级区域只聚合服务端已授权的菜单；企业自定义分组、名称、排序和隐藏配置仍由服务端决定。
+  const mainbotEntry = visibleNavigation.find((item) => item.path === '/home');
   const areas = [
+    ...(mainbotEntry
+      ? [
+          {
+            key: 'home',
+            title: mainbotEntry.title,
+            icon: <HomeOutlined aria-hidden />,
+            groups: [],
+            path: mainbotEntry.path,
+          },
+        ]
+      : []),
     {
       key: 'work',
       title: '工作台',
@@ -308,9 +328,11 @@ function Workspace() {
         (group) => !['runtime', 'review', 'knowledge'].includes(group.key),
       ),
     },
-  ].filter((area) => area.groups.length > 0);
+  ].filter((area) => area.key === 'home' || area.groups.length > 0);
   const activeArea = areas.find((area) =>
-    area.groups.some((group) => group.key === current?.group),
+    area.key === 'home'
+      ? currentPath === '/home'
+      : currentPath !== '/home' && area.groups.some((group) => group.key === current?.group),
   );
   const menuItems: MenuProps['items'] = (activeArea?.groups ?? []).flatMap<
     NonNullable<MenuProps['items']>[number]
@@ -437,7 +459,9 @@ function Workspace() {
     </Suspense>
   );
   return (
-    <div className={`workspace${collapsed ? ' workspace-collapsed' : ''}`}>
+    <div
+      className={`workspace${collapsed ? ' workspace-collapsed' : ''}${currentPath === '/home' ? ' workspace-home' : ''}`}
+    >
       <a className="skip-link" href="#workspace-main">
         跳转到主内容
       </a>
@@ -452,7 +476,7 @@ function Workspace() {
             const area = areas.find((item) => item.key === key);
             if (area) {
               setCollapsed(false);
-              void navigate(area.groups[0]!.rows[0]!.path);
+              void navigate(area.key === 'home' ? '/home' : area.groups[0]!.rows[0]!.path);
             }
           }}
           selectedKeys={activeArea ? [activeArea.key] : []}
@@ -465,10 +489,28 @@ function Workspace() {
         />
       </aside>
       <aside className="sidebar">
-        <div className="sidebar-heading">{activeArea?.title ?? '账户'}</div>
-        <nav aria-label="主导航">
-          <Menu mode="inline" selectedKeys={[currentPath]} items={menuItems} />
-        </nav>
+        {currentPath === '/home' && current ? (
+          <>
+            <div className="sidebar-heading mainbot-brand">
+              <img src="/logo.svg" alt="" />
+              Code2Knowledge
+            </div>
+            <Suspense fallback={<Spin size="small" />}>
+              <MainbotNavigation
+                onNavigate={() => {
+                  if (compact) setCollapsed(true);
+                }}
+              />
+            </Suspense>
+          </>
+        ) : (
+          <>
+            <div className="sidebar-heading">{activeArea?.title ?? '账户'}</div>
+            <nav aria-label="主导航">
+              <Menu mode="inline" selectedKeys={[currentPath]} items={menuItems} />
+            </nav>
+          </>
+        )}
       </aside>
       <div className="workspace-body">
         <header className="workspace-topbar">

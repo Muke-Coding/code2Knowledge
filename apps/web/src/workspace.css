@@ -2959,3 +2959,68 @@ textarea {
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
+
+/* 首页是独立一级入口，内侧栏仅承载会话；其他区域保留原业务导航。 */
+.workspace-home .sidebar {
+  padding-inline: 14px;
+}
+.mainbot-brand {
+  padding-inline: 2px;
+  gap: 8px;
+  font-size: 15px;
+}
+.mainbot-brand img {
+  width: 25px;
+  height: 25px;
+}
+.mainbot-navigation {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 12px;
+  margin-top: 24px;
+}
+.mainbot-history-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 12px;
+}
+.mainbot-navigation nav {
+  padding: 0;
+  overflow-y: auto;
+}
+.mainbot-history-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  margin-bottom: 4px;
+  border-radius: 8px;
+  color: var(--muted);
+  text-decoration: none;
+}
+.mainbot-history-link span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mainbot-history-link:hover,
+.mainbot-history-link.selected {
+  color: var(--ink);
+  background: var(--selected);
+}
+.mainbot-history-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.workspace-home .workspace-main {
+  background: var(--surface);
+}
+@media (min-width: 851px) {
+  .workspace-home:not(.workspace-collapsed) .mainbot-session-actions {
+    display: none;
+  }
+}

@@ -22,6 +22,12 @@ interface Fixture {
   value: MainbotSession;
   /** 撤权后所有会话读取拒绝。 */
   revoked: boolean;
+  /** 模拟服务端菜单配置，不在前端补权限。 */
+  homeVisible: boolean;
+  /** 服务端是否授予首页路由。 */
+  homeAllowed: boolean;
+  /** 菜单配置返回的名称。 */
+  homeTitle: string;
 }
 
 /** @returns 固定不可变创建草稿方案，不使用真实企业资源 */
@@ -64,6 +70,9 @@ async function fixture(page: Page, ready = false): Promise<Fixture> {
     sends: 0,
     confirms: 0,
     revoked: false,
+    homeVisible: true,
+    homeAllowed: true,
+    homeTitle: '首页',
     value: {
       id: '11111111-1111-4111-8111-111111111111',
       title: '供应链系统知识建设',
@@ -121,7 +130,7 @@ async function fixture(page: Page, ready = false): Promise<Fixture> {
           navigation: [
             {
               path: '/home',
-              title: '首页',
+              title: state.homeTitle,
               group: 'runtime',
               groupTitle: '工作台',
               groupOrder: 0,
@@ -137,7 +146,12 @@ async function fixture(page: Page, ready = false): Promise<Fixture> {
               permission: 'analysis.read',
               visible: true,
             },
-          ],
+          ]
+            .filter((item) => state.homeAllowed || item.path !== '/home')
+            .map((item) => ({
+              ...item,
+              visible: item.path === '/home' ? state.homeVisible : item.visible,
+            })),
         },
       });
     if (path === '/api/v1/auth/csrf')
@@ -228,7 +242,13 @@ for (const width of [380, 900, 1440]) {
     await page.setViewportSize({ width, height: width === 380 ? 740 : 960 });
     const state = await fixture(page);
     await page.goto('/home');
-    await expect(page.getByRole('heading', { name: '今天需要处理什么？' })).toBeVisible();
+    await expect(
+      page
+        .getByRole('complementary', { name: '业务区域' })
+        .getByRole('menuitem', { name: '首页', exact: true }),
+    ).toHaveCount(1);
+    await expect(page.getByRole('navigation', { name: '主导航' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Code2Knowledge' })).toBeVisible();
     await page.getByRole('button', { name: /分析系统$/ }).click();
     expect(state.creates).toBe(0);
     expect(state.sends).toBe(0);
@@ -278,8 +298,10 @@ test('权限撤销销毁对话和确认单，不保留已加载内容', async ({
 test('历史会话恢复且关闭业务面板不会被轮询反复打开', async ({ page }) => {
   const state = await fixture(page, true);
   await page.goto('/home');
-  await page.getByRole('button', { name: '历史会话', exact: true }).click();
-  await page.getByRole('button', { name: '打开', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: '会话导航' })
+    .getByRole('link', { name: state.value.title })
+    .click();
   await expect(page).toHaveURL(new RegExp(`session=${state.value.id}`));
   await expect(page.getByRole('region', { name: '业务面板', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '关闭业务面板', exact: true }).click();
@@ -373,4 +395,40 @@ test('工具调用按轮次合并，失败保持失败且未完成保持执行�
   await expect(tools).toHaveCount(3);
   await expect(tools.filter({ hasText: '检查仓库' }).first()).toContainText('失败');
   await expect(tools.filter({ hasText: '检查仓库' }).last()).toContainText('已完成');
+});
+
+test('首页沿用自定义名称，隐藏后不恢复一级入口', async ({ page }) => {
+  const state = await fixture(page);
+  state.homeTitle = '智能首页';
+  await page.goto('/home');
+  const rail = page.getByRole('complementary', { name: '业务区域' });
+  await expect(rail.getByRole('menuitem', { name: '智能首页', exact: true })).toHaveClass(
+    /ant-menu-item-selected/,
+  );
+  state.homeVisible = false;
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Code2Knowledge', exact: true })).toBeVisible();
+  await expect(rail.getByRole('menuitem', { name: '智能首页', exact: true })).toHaveCount(0);
+});
+
+test('无首页权限不展示首页或会话侧栏', async ({ page }) => {
+  const state = await fixture(page);
+  state.homeAllowed = false;
+  await page.goto('/home');
+  await expect(
+    page
+      .getByRole('complementary', { name: '业务区域' })
+      .getByRole('menuitem', { name: '工作台', exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: '首页', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: '会话导航' })).toHaveCount(0);
+});
+
+test('侧栏新建对话清空未发送输入且不创建草稿', async ({ page }) => {
+  const state = await fixture(page);
+  await page.goto('/home');
+  await page.getByRole('textbox', { name: '发送给 Mainbot 的消息' }).fill('尚未发送');
+  await page.getByRole('button', { name: '新建对话', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: '发送给 Mainbot 的消息' })).toHaveValue('');
+  expect(state.creates).toBe(0);
 });

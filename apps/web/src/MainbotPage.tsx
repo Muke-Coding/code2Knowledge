@@ -1,6 +1,6 @@
 /** Mainbot 首页；对话由设备 ACP 执行，平台持久化会话和精确确认单，页面只调用固定浏览器接口。 */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import {
   Alert,
   Button,
@@ -86,6 +86,7 @@ export default function MainbotPage(props: {
   /** 当前浏览器公开会话，不含凭证。 */ session: Session;
 }) {
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
   const selectedId = params.get('session') ?? '';
   const [form] = Form.useForm<Configuration>();
   const [systems, setSystems] = useState<CatalogSystem[]>([]),
@@ -128,6 +129,14 @@ export default function MainbotPage(props: {
   const currentSystem = systems.find((item) => item.id === current?.systemId);
   const currentDevice = devices.find((item) => item.id === current?.deviceId);
   const availableDevices = devices.filter((item) => item.status !== 'REVOKED');
+
+  // 侧栏新建是显式重置；即使已经位于空会话URL，也清除尚未发送的输入。
+  useEffect(() => {
+    if (!location.state?.mainbotNew) return;
+    pending.current = null;
+    setInput('');
+    setError('');
+  }, [location.state]);
 
   useEffect(() => {
     const query = window.matchMedia('(max-width: 1050px)');
@@ -451,11 +460,17 @@ export default function MainbotPage(props: {
                 type="text"
                 icon={<HistoryOutlined />}
                 aria-label="历史会话"
+                className="mainbot-session-actions"
                 disabled={busy}
                 onClick={() => setHistoryOpen(true)}
               />
             </Tooltip>
-            <Button icon={<PlusOutlined />} disabled={busy} onClick={newConversation}>
+            <Button
+              className="mainbot-session-actions"
+              icon={<PlusOutlined />}
+              disabled={busy}
+              onClick={newConversation}
+            >
               新建会话
             </Button>
           </Space>
@@ -579,7 +594,7 @@ export default function MainbotPage(props: {
                 <div className="mainbot-welcome-mark">
                   <img src="/logo.svg" alt="" />
                 </div>
-                <h2>今天需要处理什么？</h2>
+                <h2>Code2Knowledge</h2>
               </div>
             )}
             <div className="mainbot-compose-area">

@@ -606,3 +606,23 @@
     animation-duration: 0s !important;
   }
 }
+
+/* 新对话的产品标识与输入形成同一视觉中心，不将输入推到屏幕底部。 */
+.mainbot-page:not(.mainbot-active) .mainbot-welcome {
+  flex: 0 0 auto;
+  margin-top: clamp(24px, 13svh, 150px);
+  padding-bottom: 32px;
+}
+.mainbot-page:not(.mainbot-active) .mainbot-compose-area {
+  width: min(100%, 880px);
+}
+.mainbot-welcome h2 {
+  font-size: clamp(25px, 3vw, 36px);
+  letter-spacing: -1px;
+}
+@media (max-width: 600px) {
+  .mainbot-page:not(.mainbot-active) .mainbot-welcome {
+    margin-top: 20px;
+    padding-bottom: 22px;
+  }
+}
