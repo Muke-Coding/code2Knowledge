@@ -1,7 +1,6 @@
 /** 任务CLI选择；读取所选本人设备安全清单，不读取账号或模型设置，也不把安装发现当登录验证。 */
 import { useEffect, useState } from 'react';
-import { Button, Select, Space, Tooltip } from 'antd';
-import { ReloadOutlined } from '@ant-design/icons';
+import { Select, Space } from 'antd';
 import { parsePlatform, type AgentProbe } from '@c2k/contracts';
 import { deviceRuntimes } from './api';
 /** 已实现的执行适配器；CodeBuddy尚未适配，不进入可执行选项。 */
@@ -24,13 +23,12 @@ interface Props {
   /** 业务提交中禁止变更。 */
   disabled?: boolean | undefined;
 }
-/** @param props 所选设备与表单受控字段 @returns 带品牌图标的CLI选择，失败提供原地重试，不上传身份 */
+/** @param props 所选设备与表单受控字段 @returns 带品牌图标的CLI选择，随设备变化加载清单，不上传身份 */
 export default function ExecutionAgentSelect(props: Props) {
   const [loadedDevice, setLoadedDevice] = useState('');
   const [agents, setAgents] = useState<AgentProbe[]>([]),
     [loading, setLoading] = useState(false),
-    [failed, setFailed] = useState(false),
-    [revision, refresh] = useState(0);
+    [failed, setFailed] = useState(false);
   const { deviceId, autoSelect, value, onChange } = props;
   useEffect(() => {
     let active = true;
@@ -60,7 +58,7 @@ export default function ExecutionAgentSelect(props: Props) {
     return () => {
       active = false;
     };
-  }, [deviceId, revision]);
+  }, [deviceId]);
   useEffect(() => {
     if (autoSelect && loadedDevice === deviceId && !value && !loading && agents[0])
       onChange?.(agents[0].id);
@@ -88,16 +86,6 @@ export default function ExecutionAgentSelect(props: Props) {
           ),
         }))}
       />
-      <Tooltip title="刷新设备 CLI 清单" trigger={['hover', 'focus']}>
-        <Button
-          aria-label="刷新执行 CLI"
-          type={props.compact ? 'text' : 'default'}
-          icon={<ReloadOutlined aria-hidden />}
-          disabled={props.disabled || !props.deviceId}
-          loading={loading}
-          onClick={() => refresh((old) => old + 1)}
-        />
-      </Tooltip>
     </Space.Compact>
   );
 }
