@@ -843,3 +843,31 @@ for (const current of [true, false])
     await expect(input).toHaveValue(current ? '' : '未发送的问题');
     expect(removed).toBe(true);
   });
+/** 模型在一句话和加粗标记之间交错发送思考时，正文连续且不会吞掉自然段或跨轮合并。 */
+test('思考增量不会切断回答和 Markdown，刷新后仍连续', async ({ page }) => {
+  const state = await fixture(page, true);
+  state.value.actions = [];
+  const [user, answer] = state.value.messages;
+  state.value.messages = [
+    user!,
+    { ...answer!, id: 't1', kind: 'thinking', content: '核对' },
+    { ...answer!, content: '我是 Mainbot。\n\n不过按**产' },
+    { ...answer!, id: 't2', kind: 'thinking', content: '设定' },
+    { ...answer!, id: 'a2', content: '品设定**，我可以直接说明。' },
+    { ...user!, id: 'u2', content: '继续' },
+    { ...answer!, id: 'a3', content: '下一轮回答' },
+  ];
+  await page.goto(`/home?session=${state.value.id}`);
+  const replies = page.locator('.mainbot-message-assistant .mainbot-markdown');
+  await expect(replies).toHaveCount(2);
+  await expect(replies.first().locator('p')).toHaveText([
+    '我是 Mainbot。',
+    '不过按产品设定，我可以直接说明。',
+  ]);
+  await expect(replies.first().locator('strong')).toHaveText('产品设定');
+  await page.getByText('思考过程', { exact: true }).click();
+  await expect(page.getByText('核对设定', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(replies.first().locator('p').last()).toHaveText('不过按产品设定，我可以直接说明。');
+  await page.screenshot({ path: '.local/mainbot-continuous.png' });
+});
