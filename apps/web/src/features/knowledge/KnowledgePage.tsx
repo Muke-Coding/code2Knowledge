@@ -878,6 +878,8 @@ export default function KnowledgePage(props: Props) {
                   {props.session.permissions.includes('knowledge.evidence.read') && (
                     <div className="knowledge-evidence">
                       <Button
+                        key={`${entry.releaseId}:${entry.entryKey}`}
+                        aria-label={evidence ? '收起证据片段' : '查看证据片段'}
                         aria-expanded={Boolean(evidence)}
                         aria-controls="knowledge-evidence-content"
                         disabled={evidenceLoading}
