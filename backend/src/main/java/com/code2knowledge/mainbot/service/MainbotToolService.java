@@ -330,7 +330,12 @@ public class MainbotToolService {
             case "list_workorders":
                 exact(args, "page", "keyword");
                 com.code2knowledge.workorder.domain.vo.WorkorderPageVO page =
-                        workorders.list(integer(args, "page", 1), optional(args, "keyword"));
+                        workorders.list(
+                                integer(args, "page", 1),
+                                optional(args, "keyword"),
+                                session.getSystemId(),
+                                "",
+                                "");
                 return Map.of(
                         "items",
                         page.getItems().stream()

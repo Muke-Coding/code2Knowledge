@@ -1,4 +1,5 @@
 /** 知识库设置中的GitLab关联及交付；只处理已部署连接，凭证不进入浏览器，不改变审核和发布状态。 */
+import './settings-detail.css';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Form, Input, Popconfirm, Select, Space, Table, Tag, Typography } from 'antd';
 import type { GitLabSettings, GitLabTransfer, Session } from '@c2k/contracts';
@@ -33,6 +34,7 @@ export default function GitLabKnowledgeSettings(props: Props) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const [pack, setPack] = useState<string>();
   const [reload, setReload] = useState(0);
   const [form] = Form.useForm<Omit<GitLabSettings, 'profiles'>>();
@@ -45,6 +47,7 @@ export default function GitLabKnowledgeSettings(props: Props) {
         setSettings(value);
         setHistory(rows);
         form.setFieldsValue(value);
+        setDirty(false);
       })
       .catch((reason) => {
         if (current) setError(failureMessage(reason));
@@ -73,11 +76,18 @@ export default function GitLabKnowledgeSettings(props: Props) {
     props.session.permissions.includes('knowledge.publish') &&
     props.session.permissions.includes('knowledge.evidence.read');
   return (
-    <Space direction="vertical" size="large" style={{ width: '100%' }}>
+    <Space direction="vertical" size="large" className="settings-gitlab-detail">
       {error && <OperationNotice type="error" message={error} />}
       {notice && <OperationNotice type="success" message={notice} />}
       <Form
         form={form}
+        onValuesChange={(_, values) =>
+          setDirty(
+            (['profileId', 'projectId', 'branch', 'directory'] as const).some(
+              (key) => (values[key] ?? '') !== (settings?.[key] ?? ''),
+            ),
+          )
+        }
         layout="vertical"
         disabled={busy || !settings}
         onFinish={(values) =>
@@ -89,39 +99,48 @@ export default function GitLabKnowledgeSettings(props: Props) {
               revision: settings.revision,
             });
             setSettings(value);
+            form.setFieldsValue(value);
+            setDirty(false);
             setNotice('GitLab关联已保存');
           })
         }
       >
-        <Form.Item
-          name="profileId"
-          label="GitLab连接"
-          rules={[{ required: true, message: '选择部署连接' }]}
-        >
-          <Select
-            aria-label="GitLab连接"
-            options={(settings?.profiles ?? []).map((p) => ({ value: p.id, label: p.name }))}
-            notFoundContent="部署端尚未配置GitLab连接"
-          />
-        </Form.Item>
-        <Form.Item
-          name="projectId"
-          label="项目ID"
-          rules={[{ required: true, pattern: /^[1-9][0-9]*$/, message: '填写GitLab数字项目ID' }]}
-        >
-          <Input aria-label="项目ID" inputMode="numeric" />
-        </Form.Item>
-        <Form.Item
-          name="branch"
-          label="基线分支"
-          rules={[{ required: true, message: '填写基线分支' }]}
-        >
-          <Input aria-label="基线分支" />
-        </Form.Item>
-        <Form.Item name="directory" label="知识目录">
-          <Input aria-label="知识目录" placeholder="留空使用仓库根目录" />
-        </Form.Item>
-        <Space wrap>
+        <div className="settings-gitlab-fields">
+          <Form.Item
+            name="profileId"
+            label="GitLab连接"
+            rules={[{ required: true, message: '选择部署连接' }]}
+          >
+            <Select
+              aria-label="GitLab连接"
+              options={(settings?.profiles ?? []).map((p) => ({ value: p.id, label: p.name }))}
+              notFoundContent="部署端尚未配置GitLab连接"
+            />
+          </Form.Item>
+          <Form.Item
+            name="projectId"
+            label="项目ID"
+            rules={[{ required: true, pattern: /^[1-9][0-9]*$/, message: '填写GitLab数字项目ID' }]}
+          >
+            <Input aria-label="项目ID" inputMode="numeric" />
+          </Form.Item>
+          <Form.Item
+            name="branch"
+            label="基线分支"
+            rules={[{ required: true, message: '填写基线分支' }]}
+          >
+            <Input aria-label="基线分支" />
+          </Form.Item>
+          <Form.Item name="directory" label="知识目录">
+            <Input aria-label="知识目录" placeholder="留空使用仓库根目录" />
+          </Form.Item>
+        </div>
+        <Space wrap className="settings-gitlab-actions">
+          {settings && (
+            <Tag color={dirty ? 'warning' : settings.profileId ? 'success' : 'default'}>
+              {dirty ? '更改未保存' : settings.profileId ? '已关联' : '未关联'}
+            </Tag>
+          )}
           <Button
             icon={<ReloadOutlined />}
             disabled={busy}
@@ -141,7 +160,7 @@ export default function GitLabKnowledgeSettings(props: Props) {
             保存关联
           </Button>
           <Button
-            disabled={busy || !settings?.profileId}
+            disabled={busy || dirty || !settings?.profileId}
             onClick={() =>
               void run(async () => {
                 const value = await checkGitLab(props.collectionId);
@@ -210,6 +229,7 @@ export default function GitLabKnowledgeSettings(props: Props) {
                     busy ||
                     !pack ||
                     !props.releaseId ||
+                    dirty ||
                     !settings?.profileId ||
                     !settings.profiles.find((p) => p.id === settings.profileId)?.writeEnabled
                   }
@@ -222,10 +242,11 @@ export default function GitLabKnowledgeSettings(props: Props) {
         </Form>
       )}
       <Table<GitLabTransfer>
+        className="settings-detail-table"
         size="small"
         rowKey="id"
         dataSource={history}
-        scroll={{ x: 620 }}
+        scroll={{ x: 530 }}
         tableLayout="fixed"
         pagination={{ pageSize: 5, showSizeChanger: false }}
         columns={[
@@ -235,11 +256,12 @@ export default function GitLabKnowledgeSettings(props: Props) {
             width: 80,
             render: (v: string) => <Tag>{v === 'IMPORT' ? '导入' : '回写'}</Tag>,
           },
-          { title: '分支', dataIndex: 'branch', width: 250, ellipsis: true },
+          { title: '分支', dataIndex: 'branch', ellipsis: true },
           {
             title: '提交',
             dataIndex: 'commit',
-            width: 170,
+            width: 148,
+            className: 'settings-code-cell',
             render: (v: string) => (
               <Typography.Text copyable={{ text: v }}>{v.slice(0, 12)}</Typography.Text>
             ),

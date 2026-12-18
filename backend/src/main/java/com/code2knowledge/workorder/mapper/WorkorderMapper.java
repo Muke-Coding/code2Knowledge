@@ -11,15 +11,23 @@ public interface WorkorderMapper {
     /**
      * @param tenant 可信企业UUID
      * @param owner 当前所有者UUID
+     * @param candidates 当前主体是否具有查看候选与分析动作，具体仓库授权另查
      * @param id 工单UUID
      * @return 本人记录，不可见为null
      */
     WorkorderDO get(
-            @Param("tenant") String tenant, @Param("owner") String owner, @Param("id") String id);
+            @Param("tenant") String tenant,
+            @Param("owner") String owner,
+            @Param("candidates") boolean candidates,
+            @Param("id") String id);
 
     /**
      * @param tenant 可信企业UUID
      * @param owner 当前所有者UUID
+     * @param candidates 当前主体是否具有查看候选与分析动作，具体仓库授权另查
+     * @param systemId 所属系统UUID，空串不限
+     * @param state 当前可见阶段，空串不限
+     * @param creator 本人姓名或登录名关键词，空串不限
      * @param keyword 转义后ILIKE关键词，空串不限
      * @param offset 起始行，单位条
      * @return 最近更新优先的20条本人记录
@@ -27,18 +35,30 @@ public interface WorkorderMapper {
     List<WorkorderDO> list(
             @Param("tenant") String tenant,
             @Param("owner") String owner,
+            @Param("candidates") boolean candidates,
+            @Param("systemId") String systemId,
+            @Param("state") String state,
+            @Param("creator") String creator,
             @Param("keyword") String keyword,
             @Param("offset") int offset);
 
     /**
      * @param tenant 可信企业UUID
      * @param owner 当前所有者UUID
+     * @param candidates 当前主体是否具有查看候选与分析动作，具体仓库授权另查
+     * @param systemId 所属系统UUID，空串不限
+     * @param state 当前可见阶段，空串不限
+     * @param creator 本人姓名或登录名关键词，空串不限
      * @param keyword 转义后ILIKE关键词
      * @return 过滤后总数，单位条
      */
     long count(
             @Param("tenant") String tenant,
             @Param("owner") String owner,
+            @Param("candidates") boolean candidates,
+            @Param("systemId") String systemId,
+            @Param("state") String state,
+            @Param("creator") String creator,
             @Param("keyword") String keyword);
 
     /**

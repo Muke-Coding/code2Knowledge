@@ -272,6 +272,7 @@ class KnowledgeIT {
                                         .getContentAsString())
                         .get("id")
                         .asText();
+        String scopedSystem = collection;
         collection = managedCollection(admin, collection);
         String[] fixture = candidate(tenant, owner);
         prepareOwnership(collection, fixture[1]);
@@ -443,6 +444,13 @@ class KnowledgeIT {
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/knowledge/" + collection + "/search").session(reader))
                 .andExpect(status().isNotFound());
+        String deniedSystems =
+                mvc.perform(get("/api/v1/knowledge/systems").session(reader))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        assertFalse(deniedSystems.contains(scopedSystem));
         String deniedGlobal =
                 mvc.perform(get("/api/v1/knowledge/search").session(reader).param("keyword", "退款"))
                         .andExpect(status().isOk())
@@ -541,6 +549,18 @@ class KnowledgeIT {
                                 .param("path", "../private")
                                 .param("release", release))
                 .andExpect(status().isNotFound());
+        String allowedSystems =
+                mvc.perform(get("/api/v1/knowledge/systems").session(reader))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        assertTrue(allowedSystems.contains(scopedSystem));
+        for (JsonNode option : json.readTree(allowedSystems)) {
+            assertEquals(2, option.size());
+            assertTrue(option.hasNonNull("id"));
+            assertTrue(option.hasNonNull("name"));
+        }
         String allowedGlobal =
                 mvc.perform(get("/api/v1/knowledge/search").session(reader).param("keyword", "退款"))
                         .andExpect(status().isOk())
@@ -550,6 +570,28 @@ class KnowledgeIT {
         for (JsonNode hit : json.readTree(allowedGlobal))
             assertEquals(collection, hit.path("collectionId").asText());
         assertTrue(allowedGlobal.contains(release));
+        for (String system : java.util.List.of(scopedSystem, UUID.randomUUID().toString())) {
+            String hits =
+                    mvc.perform(
+                                    get("/api/v1/knowledge/search")
+                                            .session(reader)
+                                            .param("keyword", "退款")
+                                            .param("systemId", system))
+                            .andExpect(status().isOk())
+                            .andReturn()
+                            .getResponse()
+                            .getContentAsString();
+            assertEquals(system.equals(scopedSystem), hits.contains(release));
+            String libraries =
+                    mvc.perform(get("/api/v1/knowledge").session(reader).param("systemId", system))
+                            .andExpect(status().isOk())
+                            .andReturn()
+                            .getResponse()
+                            .getContentAsString();
+            assertEquals(
+                    system.equals(scopedSystem) ? 1 : 0,
+                    json.readTree(libraries).path("total").asInt());
+        }
         String key = json.readTree(found).get(0).get("entryKey").asText();
         mvc.perform(
                         get("/api/v1/knowledge/" + collection + "/evidence")

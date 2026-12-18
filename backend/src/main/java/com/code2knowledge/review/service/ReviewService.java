@@ -101,6 +101,8 @@ public class ReviewService {
     }
 
     /**
+     * @param systemId 所属系统
+     * @param field 字面搜索字段
      * @param scope ALL全部可读/PENDING待我审核/SUBMITTED我提交/HISTORY已决定；不扩大可见性
      * @param candidateId 可选成果UUID；空串不限定
      * @param keyword 检索关键词，null或空白不筛选；最多120字符，权限和计数均在分页前过滤
@@ -109,7 +111,15 @@ public class ReviewService {
      * @throws ApiException 401身份/403分析动作/400页码
      */
     @Transactional
-    public ReviewPageVO list(int page, String keyword, String scope, String candidateId) {
+    public ReviewPageVO list(
+            int page,
+            String keyword,
+            String scope,
+            String candidateId,
+            String systemId,
+            String field) {
+        if (!java.util.Set.of("NAME", "SUBMITTER", "REVIEWER", "DIGEST", "ALL").contains(field))
+            throw new ApiException(400, "INVALID_INPUT", "审核筛选字段不合法");
         if (!java.util.Arrays.asList("ALL", "PENDING", "SUBMITTED", "HISTORY").contains(scope))
             throw new ApiException(400, "INVALID_INPUT", "审核范围不合法");
         if (candidateId == null) candidateId = "";
@@ -126,11 +136,20 @@ public class ReviewService {
                         (page - 1) * 20,
                         keyword,
                         scope,
-                        candidateId)) rows.add(view(item));
+                        candidateId,
+                        systemId,
+                        field)) rows.add(view(item));
         return new ReviewPageVO(
                 rows,
                 page,
-                mapper.count(actor.getTenantId(), actor.getId(), keyword, scope, candidateId));
+                mapper.count(
+                        actor.getTenantId(),
+                        actor.getId(),
+                        keyword,
+                        scope,
+                        candidateId,
+                        systemId,
+                        field));
     }
 
     /**

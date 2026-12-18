@@ -113,7 +113,7 @@ for (const width of [380, 1440]) {
     expect(JSON.parse(copied)).toEqual({
       mcpServers: {
         code2knowledge: {
-          url: 'http://127.0.0.1:15173/mcp',
+          url: new URL('/mcp', page.url()).href,
           headers: { Authorization: 'Bearer fixture-only-credential' },
         },
       },

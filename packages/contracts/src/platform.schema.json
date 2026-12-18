@@ -1752,6 +1752,10 @@
           },
           "description": "历史任务UUID列表。"
         },
+        "state": {
+          "type": "string",
+          "description": "本人当前执行和可读成果归并后的工单阶段，未取得候选权限时只显示执行结果。"
+        },
         "publicationState": {
           "type": "string",
           "enum": ["NONE", "QUEUED", "BUILDING", "READY", "FAILED"],

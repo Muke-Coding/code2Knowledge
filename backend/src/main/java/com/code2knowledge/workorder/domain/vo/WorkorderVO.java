@@ -25,6 +25,9 @@ public class WorkorderVO {
     /** 当前任务发布状态NONE、QUEUED、BUILDING、READY或FAILED；READY表示工单已完成，停止发布不重新打开。 */
     String publicationState;
 
+    /** 本人当前可见的执行、审核和发布阶段。 */
+    String state;
+
     /** 创建UTC时间。 */
     String createdAt;
 

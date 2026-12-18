@@ -660,12 +660,19 @@ export async function submitReview(candidateId: string, reviewerId: string, requ
     await write('/api/v1/reviews', 'POST', { candidateId, reviewerId, requestId }),
   );
 }
-/** @param scope 审核范围，省略ALL；不扩大对象权限 @param candidateId 可选成果UUID，省略不筛选 @param page 起始1 @param keyword 可选搜索词，省略或空串搜索全部当前授权记录；最多120字符 @returns 当前可见审核分页，不包含隐藏计数 @throws {ApiFailure} 当前身份、动作或对象范围失效，以及版本冲突或响应契约不符时拒绝 */
-export async function listReviews(page: number, keyword = '', scope = 'ALL', candidateId = '') {
+/** @param systemId 系统范围 @param field 可选审核搜索字段 @param scope 审核范围，省略ALL；不扩大对象权限 @param candidateId 可选成果UUID，省略不筛选 @param page 起始1 @param keyword 可选搜索词，省略或空串搜索全部当前授权记录；最多120字符 @returns 当前可见审核分页，不包含隐藏计数 @throws {ApiFailure} 当前身份、动作或对象范围失效，以及版本冲突或响应契约不符时拒绝 */
+export async function listReviews(
+  page: number,
+  keyword = '',
+  scope = 'ALL',
+  candidateId = '',
+  systemId = '',
+  field = 'ALL',
+) {
   return parsePlatform(
     'ReviewPage',
     await request(
-      `/api/v1/reviews?page=${page}&keyword=${encodeURIComponent(keyword)}&scope=${encodeURIComponent(scope)}&candidateId=${encodeURIComponent(candidateId)}`,
+      `/api/v1/reviews?page=${page}&keyword=${encodeURIComponent(keyword)}&scope=${encodeURIComponent(scope)}&candidateId=${encodeURIComponent(candidateId)}&systemId=${encodeURIComponent(systemId)}&field=${encodeURIComponent(field)}`,
     ),
   );
 }
@@ -816,12 +823,19 @@ export async function getCandidateSummary(id: string) {
   );
 }
 
-/** @param page 起始1页码 @param keyword 可选工单名称 @returns 本人持久化工单分页 @throws {ApiFailure} 无读取动作或响应契约不符 */
-export async function listWorkorders(page: number, keyword = '') {
-  return parsePlatform(
-    'WorkorderPage',
-    await request(`/api/v1/workorders?page=${page}&keyword=${encodeURIComponent(keyword)}`),
-  );
+/** @param page 起始1页码 @param keyword 可选工单名称 @param systemId 系统范围，空串不限 @param state 工单阶段，空串不限 @param creator 创建人姓名或登录名，空串不限 @returns 本人持久化工单分页 @throws {ApiFailure} 无读取动作或响应契约不符 */
+export async function listWorkorders(
+  page: number,
+  keyword = '',
+  systemId = '',
+  state = '',
+  creator = '',
+) {
+  const query = new URLSearchParams({ page: String(page), keyword });
+  if (systemId) query.set('systemId', systemId);
+  if (state) query.set('state', state);
+  if (creator) query.set('creator', creator);
+  return parsePlatform('WorkorderPage', await request(`/api/v1/workorders?${query.toString()}`));
 }
 /** @param id 本人工单UUID @returns 草稿和执行关联，不包含候选正文 @throws {ApiFailure} 对象不可见404 */
 export async function getWorkorder(id: string) {
@@ -878,11 +892,20 @@ export async function executeWorkorder(
   );
 }
 
-/** @param page 起始1页码 @param keyword 可选集合名称 @returns 独立授权集合分页 @throws {ApiFailure} 无知识动作403 */
-export async function listKnowledge(page: number, keyword = '') {
+/** @returns 知识授权可见系统，目录描述始终为空。 @throws {ApiFailure} 无阅读权限或契约错误 */
+export async function listKnowledgeSystems(): Promise<CatalogSystem[]> {
+  const value = await request('/api/v1/knowledge/systems');
+  if (!Array.isArray(value)) throw new ApiFailure(0, '系统列表响应不正确');
+  return value.map((item) => parsePlatform('CatalogSystem', { ...item, description: '' }));
+}
+
+/** @param page 起始1页码 @param systemId 所属系统 @param keyword 可选集合名称 @returns 独立授权集合分页 @throws {ApiFailure} 无知识动作403 */
+export async function listKnowledge(page: number, keyword = '', systemId = '') {
   return parsePlatform(
     'KnowledgePage',
-    await request(`/api/v1/knowledge?page=${page}&keyword=${encodeURIComponent(keyword)}`),
+    await request(
+      `/api/v1/knowledge?page=${page}&keyword=${encodeURIComponent(keyword)}${systemId ? `&systemId=${encodeURIComponent(systemId)}` : ''}`,
+    ),
   );
 }
 /** @param id 集合UUID @returns 最近100条发布元数据 @throws {ApiFailure} 不可见404、响应异常 */
@@ -1273,10 +1296,10 @@ export async function relatedKnowledge(id: string, key: string) {
   return rows.map((row) => parsePlatform('KnowledgeEntry', row));
 }
 
-/** @param page 起始1页码 @param query 企业业务问题 @param kind 可选类别 @returns 当前成员全部可读集合的混合结果 @throws {ApiFailure} 动作失权或响应格式异常 */
-export async function searchAllKnowledge(page: number, query: string, kind = '') {
+/** @param page 起始1页码 @param systemId 所属系统 @param query 企业业务问题 @param kind 可选类别 @returns 当前成员全部可读集合的混合结果 @throws {ApiFailure} 动作失权或响应格式异常 */
+export async function searchAllKnowledge(page: number, query: string, kind = '', systemId = '') {
   const rows = await request(
-    `/api/v1/knowledge/search?page=${page}&keyword=${encodeURIComponent(query)}&kind=${encodeURIComponent(kind)}`,
+    `/api/v1/knowledge/search?page=${page}&keyword=${encodeURIComponent(query)}&kind=${encodeURIComponent(kind)}${systemId ? `&systemId=${encodeURIComponent(systemId)}` : ''}`,
   );
   if (!Array.isArray(rows) || rows.length > 20) throw new ApiFailure(0, '跨库检索响应无效');
   return rows.map((row) => parsePlatform('KnowledgeEntry', row));

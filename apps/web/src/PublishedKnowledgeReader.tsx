@@ -14,10 +14,30 @@ interface Props {
   /** 当前发布完整快照；停止发布后不保留正文。 */
   releaseId: string;
 }
+const titles: Record<string, string> = {
+  readme: '阅读指南',
+  overview: '业务概览',
+  rules: '业务规则',
+  flows: '业务流程',
+  concepts: '业务概念',
+  capabilities: '业务能力',
+  nodes: '代码图谱',
+  flow_mappings: '流程映射',
+  rule_mappings: '规则映射',
+};
+/** @param path 发布目录路径 @returns 业务标题或实际文件名 */
+function titleFor(path: string): string {
+  const name = path.split('/').pop() ?? path;
+  return titles[name.replace(/\.(md|ya?ml|json)$/i, '').toLowerCase()] ?? name;
+}
 /** @param rows 当前快照白名单文件 @param query 文件名筛选，空串全部 @returns 包、目录、文件原生树节点，不接受任意设备路径 */
 function fileTree(rows: KnowledgeFile[], query: string): DataNode[] {
   const roots: DataNode[] = [];
-  for (const file of rows.filter((row) => row.path.toLowerCase().includes(query.toLowerCase()))) {
+  for (const file of rows.filter((row) =>
+    [row.packageName, row.path, titleFor(row.path)].some((value) =>
+      value.toLowerCase().includes(query.trim().toLowerCase()),
+    ),
+  )) {
     let root = roots.find((node) => node.key === file.packageId);
     if (!root) {
       root = {
@@ -39,7 +59,13 @@ function fileTree(rows: KnowledgeFile[], query: string): DataNode[] {
         const leaf = index === parts.length - 1;
         node = {
           key,
-          title: parts[index],
+          title: leaf ? (
+            <span title={file.path} aria-label={`${titleFor(file.path)} ${parts[index]}`}>
+              {titleFor(file.path)}
+            </span>
+          ) : (
+            parts[index]
+          ),
           isLeaf: leaf,
           selectable: leaf,
           icon: leaf ? <FileTextOutlined /> : <FolderOutlined />,
@@ -65,10 +91,9 @@ export default function PublishedKnowledgeReader(props: Props) {
   const [reload, setReload] = useState(0);
   const selectedPath = params.get('file') ?? '';
   const selectedPackage = params.get('package') ?? '';
-  const selected =
-    files.find((row) => row.path === selectedPath && row.packageId === selectedPackage) ??
-    files.find((row) => /(?:overview|README)\.md$/i.test(row.path)) ??
-    files[0];
+  const selected = selectedPath
+    ? files.find((row) => row.path === selectedPath && row.packageId === selectedPackage)
+    : (files.find((row) => /(?:overview|README)\.md$/i.test(row.path)) ?? files[0]);
   useEffect(() => {
     let active = true;
     setFiles([]);
@@ -128,16 +153,19 @@ export default function PublishedKnowledgeReader(props: Props) {
     <>
       <Input.Search
         aria-label="筛选知识文件"
-        placeholder="文件名"
+        placeholder="搜索知识包、目录或文件"
         value={query}
         onChange={(event) => setQuery(event.target.value)}
         allowClear
       />
+      {nodes.length === 0 && query && (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="未找到匹配文件" />
+      )}
       <Tree
         showIcon
         blockNode
         defaultExpandAll
-        key={files.map((row) => row.releaseId).join('') + query}
+        key={releaseId + query + Boolean(files.length)}
         treeData={nodes}
         selectedKeys={selected ? [selected.packageId + '/' + selected.path] : []}
         onSelect={(keys) => {
@@ -171,7 +199,7 @@ export default function PublishedKnowledgeReader(props: Props) {
               onClick={() => setTreeOpen(true)}
             />
             <div className="knowledge-file-identity">
-              <h3>{selected?.path.split('/').pop() ?? '知识文档'}</h3>
+              <h3>{selected ? titleFor(selected.path) : '知识文档'}</h3>
               <Typography.Text type="secondary">
                 {selected ? selected.packageName + ' / ' + selected.path : ''}
               </Typography.Text>
@@ -192,7 +220,18 @@ export default function PublishedKnowledgeReader(props: Props) {
               onOpen={(path, anchor) => open(selected.packageId, path, anchor)}
             />
           ) : (
-            !error && <Empty description="暂无知识文件" />
+            !error &&
+            (selectedPath ? (
+              <Empty description="当前版本中找不到该文件">
+                {files[0] && (
+                  <Button onClick={() => open(files[0]!.packageId, files[0]!.path)}>
+                    打开首个文件
+                  </Button>
+                )}
+              </Empty>
+            ) : (
+              <Empty description="暂无知识文件" />
+            ))
           )}
         </article>
       </div>

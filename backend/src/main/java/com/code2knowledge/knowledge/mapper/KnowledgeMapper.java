@@ -50,6 +50,17 @@ public interface KnowledgeMapper {
             @Param("offset") int offset);
 
     /**
+     * @param tenant 当前企业
+     * @param actor 当前成员
+     * @param capability 固定知识阅读能力
+     * @return 可读系统ID及知识库名称
+     */
+    List<com.code2knowledge.knowledge.domain.vo.KnowledgeSystemVO> systems(
+            @Param("tenant") String tenant,
+            @Param("actor") String actor,
+            @Param("capability") String capability);
+
+    /**
      * @param tenant 可信企业
      * @param kind 已验证主体类别
      * @param keyword 转义后名称关键词
@@ -74,6 +85,7 @@ public interface KnowledgeMapper {
     /**
      * @param tenant 可信企业
      * @param actor 当前启用成员
+     * @param systemId 可选系统，不改变授权
      * @param manage 是否具备集合管理动作，仅扩大元数据范围
      * @param keyword 转义后名称关键词
      * @param offset 起始行，条
@@ -86,11 +98,13 @@ public interface KnowledgeMapper {
             @Param("manage") boolean manage,
             @Param("keyword") String keyword,
             @Param("offset") int offset,
-            @Param("capability") String capability);
+            @Param("capability") String capability,
+            @Param("systemId") String systemId);
 
     /**
      * @param tenant 可信企业
      * @param actor 当前启用成员
+     * @param systemId 可选系统，不改变授权
      * @param manage 是否可管理元数据
      * @param keyword 转义后关键词
      * @param capability 固定KNOWLEDGE
@@ -101,7 +115,8 @@ public interface KnowledgeMapper {
             @Param("actor") String actor,
             @Param("manage") boolean manage,
             @Param("keyword") String keyword,
-            @Param("capability") String capability);
+            @Param("capability") String capability,
+            @Param("systemId") String systemId);
 
     /**
      * @param tenant 可信企业

@@ -1,4 +1,5 @@
 /** Web平台入口；浏览器会话控制受保护路由，客户端隐藏仅为体验，真正权限由每个Java接口实施。 */
+import { SystemScopeProvider } from './SystemScope';
 import OperationNotice from './OperationNotice';
 import {
   HomeOutlined,
@@ -39,6 +40,7 @@ import { pagePurposes } from './page-purposes';
 import './styles.css';
 import './workspace.css';
 /** 锁屏独立按需加载；锁定后先卸载业务树，加载期间只显示无业务数据占位。 */
+const ScopePicker = lazy(() => import('./ScopePicker'));
 const LockScreen = lazy(() => import('./LockScreen'));
 /** 登录表单独立按需加载；未认证时由无业务数据占位承接，避免表单依赖进入工作壳首包。 */
 const LoginPage = lazy(() => import('./LoginPage'));
@@ -460,148 +462,155 @@ function Workspace() {
     </Suspense>
   );
   return (
-    <div
-      style={{ '--history-width': `${historyWidth}px` } as CSSProperties}
-      className={`workspace${collapsed ? ' workspace-collapsed' : ''}${currentPath === '/home' ? ' workspace-home' : ''}`}
-    >
-      <a className="skip-link" href="#workspace-main">
-        跳转到主内容
-      </a>
-      <aside className="area-rail" aria-label="业务区域">
-        <NavLink to={home} className="rail-brand" aria-label="Code2Knowledge">
-          <img src="/logo.svg" width="28" height="28" alt="" />
-        </NavLink>
-        <Menu
-          mode="inline"
-          inlineCollapsed
-          onClick={({ key }) => {
-            const area = areas.find((item) => item.key === key);
-            if (area) {
-              setCollapsed(false);
-              void navigate(area.key === 'home' ? '/home' : area.groups[0]!.rows[0]!.path);
-            }
-          }}
-          selectedKeys={activeArea ? [activeArea.key] : []}
-          items={areas.map((area) => ({
-            key: area.key,
-            icon: area.icon,
-            label: area.title,
-            title: area.title,
-          }))}
-        />
-      </aside>
-      <aside className="sidebar">
-        {currentPath === '/home' && current ? (
-          <>
-            <Suspense fallback={<Spin size="small" />}>
-              <MainbotNavigation
-                onNavigate={() => {
-                  if (compact) setCollapsed(true);
-                }}
-              />
-            </Suspense>
-            {!compact && (
-              <div
-                className="mainbot-history-resizer"
-                role="separator"
-                aria-label="调整历史会话栏宽度"
-                aria-orientation="vertical"
-                aria-valuemin={180}
-                aria-valuemax={420}
-                aria-valuenow={historyWidth}
-                tabIndex={0}
-                onKeyDown={(event) => {
-                  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-                  event.preventDefault();
-                  const width =
-                    event.key === 'Home'
-                      ? 180
-                      : event.key === 'End'
-                        ? 420
-                        : Math.max(
-                            180,
-                            Math.min(420, historyWidth + (event.key === 'ArrowRight' ? 16 : -16)),
-                          );
-                  setHistoryWidth(width);
-                  try {
-                    localStorage.setItem('c2k-history-width', String(width));
-                  } catch {
-                    /* 存储不可用时保留本页宽度。 */
-                  }
-                }}
-                onPointerDown={(event) => {
-                  if (event.button !== 0) return;
-                  event.currentTarget.setPointerCapture(event.pointerId);
-                }}
-                onPointerMove={(event) => {
-                  if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-                  const left =
-                    event.currentTarget.parentElement?.getBoundingClientRect().left ?? 64;
-                  setHistoryWidth(Math.max(180, Math.min(420, event.clientX - left)));
-                }}
-                onPointerUp={(event) => {
-                  if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-                  event.currentTarget.releasePointerCapture(event.pointerId);
-                  try {
-                    localStorage.setItem('c2k-history-width', String(historyWidth));
-                  } catch {
-                    /* 不影响拖拽。 */
-                  }
-                }}
-              />
-            )}
-          </>
-        ) : (
-          <>
-            <div className="sidebar-heading">{activeArea?.title ?? '账户'}</div>
-            <nav aria-label="主导航">
-              <Menu mode="inline" selectedKeys={[currentPath]} items={menuItems} />
-            </nav>
-          </>
-        )}
-      </aside>
-      <div className="workspace-body">
-        <header className="workspace-topbar">
-          <Button
-            type="text"
-            aria-label={collapsed ? '展开导航' : '收起导航'}
-            icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-            onClick={() => setCollapsed((value) => !value)}
+    <SystemScopeProvider key={session.id} account={session.id}>
+      <div
+        style={{ '--history-width': `${historyWidth}px` } as CSSProperties}
+        className={`workspace${collapsed ? ' workspace-collapsed' : ''}${currentPath === '/home' ? ' workspace-home' : ''}`}
+      >
+        <a className="skip-link" href="#workspace-main">
+          跳转到主内容
+        </a>
+        <aside className="area-rail" aria-label="业务区域">
+          <NavLink to={home} className="rail-brand" aria-label="Code2Knowledge">
+            <img src="/logo.svg" width="28" height="28" alt="" />
+          </NavLink>
+          <Menu
+            mode="inline"
+            inlineCollapsed
+            onClick={({ key }) => {
+              const area = areas.find((item) => item.key === key);
+              if (area) {
+                setCollapsed(false);
+                void navigate(area.key === 'home' ? '/home' : area.groups[0]!.rows[0]!.path);
+              }
+            }}
+            selectedKeys={activeArea ? [activeArea.key] : []}
+            items={areas.map((area) => ({
+              key: area.key,
+              icon: area.icon,
+              label: area.title,
+              title: area.title,
+            }))}
           />
-          <Breadcrumb
-            className="workspace-breadcrumb"
-            aria-label="当前位置"
-            items={
-              currentGroup === currentPage
-                ? [{ title: currentGroup }]
-                : [{ title: currentGroup }, { title: currentPage }]
-            }
-          />
-          {pagePurposes[currentPath] && (
-            <Tooltip title={pagePurposes[currentPath]} trigger={['hover', 'focus']}>
-              <Button
-                className="page-purpose"
-                type="text"
-                size="small"
-                aria-label="查看页面用途"
-                icon={<QuestionCircleOutlined aria-hidden />}
-              />
-            </Tooltip>
+        </aside>
+        <aside className="sidebar">
+          {currentPath === '/home' && current ? (
+            <>
+              <Suspense fallback={<Spin size="small" />}>
+                <MainbotNavigation
+                  onNavigate={() => {
+                    if (compact) setCollapsed(true);
+                  }}
+                />
+              </Suspense>
+              {!compact && (
+                <div
+                  className="mainbot-history-resizer"
+                  role="separator"
+                  aria-label="调整历史会话栏宽度"
+                  aria-orientation="vertical"
+                  aria-valuemin={180}
+                  aria-valuemax={420}
+                  aria-valuenow={historyWidth}
+                  tabIndex={0}
+                  onKeyDown={(event) => {
+                    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+                    event.preventDefault();
+                    const width =
+                      event.key === 'Home'
+                        ? 180
+                        : event.key === 'End'
+                          ? 420
+                          : Math.max(
+                              180,
+                              Math.min(420, historyWidth + (event.key === 'ArrowRight' ? 16 : -16)),
+                            );
+                    setHistoryWidth(width);
+                    try {
+                      localStorage.setItem('c2k-history-width', String(width));
+                    } catch {
+                      /* 存储不可用时保留本页宽度。 */
+                    }
+                  }}
+                  onPointerDown={(event) => {
+                    if (event.button !== 0) return;
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                  }}
+                  onPointerMove={(event) => {
+                    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                    const left =
+                      event.currentTarget.parentElement?.getBoundingClientRect().left ?? 64;
+                    setHistoryWidth(Math.max(180, Math.min(420, event.clientX - left)));
+                  }}
+                  onPointerUp={(event) => {
+                    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                    event.currentTarget.releasePointerCapture(event.pointerId);
+                    try {
+                      localStorage.setItem('c2k-history-width', String(historyWidth));
+                    } catch {
+                      /* 不影响拖拽。 */
+                    }
+                  }}
+                />
+              )}
+            </>
+          ) : (
+            <>
+              <div className="sidebar-heading">{activeArea?.title ?? '账户'}</div>
+              <nav aria-label="主导航">
+                <Menu mode="inline" selectedKeys={[currentPath]} items={menuItems} />
+              </nav>
+            </>
           )}
-          <WorkspaceTools
-            session={session}
-            busy={leaving}
-            onProfile={() => void navigate('/profile')}
-            onLock={lock}
-            onLogout={signOut}
-          />
-        </header>
-        <main id="workspace-main" className="workspace-main" tabIndex={-1}>
-          {error && <Alert role="alert" type="error" message={error} className="form-alert" />}
-          {routeContent}
-        </main>
+        </aside>
+        <div className="workspace-body">
+          <header className="workspace-topbar">
+            <Button
+              type="text"
+              aria-label={collapsed ? '展开导航' : '收起导航'}
+              icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+              onClick={() => setCollapsed((value) => !value)}
+            />
+            <Breadcrumb
+              className="workspace-breadcrumb"
+              aria-label="当前位置"
+              items={
+                currentGroup === currentPage
+                  ? [{ title: currentGroup }]
+                  : [{ title: currentGroup }, { title: currentPage }]
+              }
+            />
+            {pagePurposes[currentPath] && (
+              <Tooltip title={pagePurposes[currentPath]} trigger={['hover', 'focus']}>
+                <Button
+                  className="page-purpose"
+                  type="text"
+                  size="small"
+                  aria-label="查看页面用途"
+                  icon={<QuestionCircleOutlined aria-hidden />}
+                />
+              </Tooltip>
+            )}
+            {current && ['/knowledge', '/reviews', '/workorders'].includes(current.path) && (
+              <Suspense fallback={null}>
+                <ScopePicker session={session} />
+              </Suspense>
+            )}
+            <WorkspaceTools
+              session={session}
+              busy={leaving}
+              onProfile={() => void navigate('/profile')}
+              onLock={lock}
+              onLogout={signOut}
+            />
+          </header>
+          <main id="workspace-main" className="workspace-main" tabIndex={-1}>
+            {error && <Alert role="alert" type="error" message={error} className="form-alert" />}
+            {routeContent}
+          </main>
+        </div>
       </div>
-    </div>
+    </SystemScopeProvider>
   );
 }
 /** @returns 路由根；诊断页独立存在，不作为认证成功依据。 */

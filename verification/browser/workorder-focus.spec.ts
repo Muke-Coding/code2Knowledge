@@ -8,13 +8,14 @@ import type {
   Workorder,
 } from '@c2k/contracts';
 
-/** @param page 独立同源页面 @param state 执行状态，DRAFT表示准备页 @param reviewState 当前候选审核状态 @param writable 是否具备写入动作 @param publicationState 服务端发布状态，NONE表示尚未发布 @returns 已挂载真实工单页的合成工单，供后续覆盖发布状态；默认写请求拒绝 */
+/** @param page 独立同源页面 @param state 执行状态，DRAFT表示准备页 @param reviewState 当前候选审核状态 @param writable 是否具备写入动作 @param publicationState 服务端发布状态，NONE表示尚未发布 @param permissions 自定义权限用于隔离验证 @returns 已挂载真实工单页的合成工单，供后续覆盖发布状态；默认写请求拒绝 */
 async function fixture(
   page: Page,
   state = 'SUCCEEDED',
   reviewState = 'CONFIRMED',
   writable = true,
   publicationState: Workorder['publicationState'] = 'NONE',
+  permissions?: string[],
 ): Promise<Workorder> {
   const task: AnalysisTask = {
     id: 'task',
@@ -123,7 +124,7 @@ async function fixture(
           displayName: '操作员',
           tenantName: '合成企业',
           role: 'MEMBER',
-          permissions: [
+          permissions: permissions ?? [
             'analysis.read',
             'candidate.read',
             'review.read',
@@ -269,9 +270,8 @@ test('只读成果无空操作栏且不能发布或删除', async ({ page }) => 
 
 test('执行中以日志为主且取消入口按动作显示', async ({ page }) => {
   await fixture(page, 'RUNNING');
-  await expect(
-    page.getByRole('region', { name: '执行日志' }).getByText('执行过程', { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('tab', { name: '执行过程', selected: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: '执行日志' })).toBeVisible();
   await expect(page.getByRole('button', { name: '取消执行', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: '知识成果', exact: true })).toHaveCount(0);
   await page.screenshot({ path: '.local/workorder-focus-running.png', fullPage: false });
@@ -392,6 +392,7 @@ test('没有候选阅读权限时发布阶段仍正确', async ({ page }) => {
 test('已完成工单删除权限与确认后果', async ({ page }) => {
   await fixture(page, 'SUCCEEDED', 'CONFIRMED', true, 'READY');
   await page.goto('/workorders');
+  await page.getByRole('button', { name: '更多', exact: true }).click();
   await page.getByRole('button', { name: '删除', exact: true }).click();
   await expect(
     page.getByText(
@@ -402,14 +403,14 @@ test('已完成工单删除权限与确认后果', async ({ page }) => {
   await page.getByRole('button', { name: '取消', exact: true }).click();
   await fixture(page, 'SUCCEEDED', 'CONFIRMED', false, 'READY');
   await page.goto('/workorders');
-  await expect(page.getByRole('button', { name: '删除', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '更多', exact: true })).toHaveCount(0);
 });
 
 for (const state of ['QUEUED', 'BUILDING'] as const) {
   test(`发布在途不提供工单删除 ${state}`, async ({ page }) => {
     await fixture(page, 'SUCCEEDED', 'CONFIRMED', true, state);
     await page.goto('/workorders');
-    await expect(page.getByRole('button', { name: '删除', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '更多', exact: true })).toHaveCount(0);
   });
 }
 
@@ -489,4 +490,71 @@ test('切换所属系统清除已选仓库且不自动保存', async ({ page }) 
   expect(requests).toContain('payment');
   expect(writes).toEqual([]);
   await page.screenshot({ path: '.local/workorder-system-changed.png', fullPage: true });
+});
+
+/** 从运行中工单查看配置与记录，返回日志时固定当前尝试。 */
+test('工单配置及执行记录可直接打开对应日志', async ({ page }) => {
+  await fixture(page, 'RUNNING');
+  await page.getByRole('tab', { name: '工单配置' }).click();
+  await expect(page.getByRole('tabpanel')).toContainText('业务范围');
+  await page.getByRole('tab', { name: '执行记录' }).click();
+  await page.getByRole('button', { name: '查看日志' }).first().click();
+  await expect(page.getByRole('tab', { name: '执行过程' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+});
+/** 工单名称、阶段与创建人共同提交，清空查询时不保留旧条件。 */
+test('工单筛选和重置请求', async ({ page }) => {
+  await fixture(page, 'DRAFT');
+  await page.goto('/workorders');
+  await expect(page.getByRole('button', { name: '继续编辑' })).toBeVisible();
+  await page.getByLabel('搜索工单', { exact: true }).fill('商品');
+  await page.getByLabel('创建人', { exact: true }).fill('admin');
+  await page.getByText('全部状态', { exact: true }).click();
+  await page
+    .locator('.ant-select-item-option-content')
+    .filter({ hasText: /^草稿$/ })
+    .click();
+  const query = page.waitForRequest((r) => new URL(r.url()).searchParams.has('creator'));
+  await page.getByRole('button', { name: '搜索', exact: true }).click();
+  expect(Object.fromEntries(new URL((await query).url()).searchParams)).toMatchObject({
+    keyword: '商品',
+    creator: 'admin',
+    state: 'DRAFT',
+  });
+  const reset = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/v1/workorders');
+  await page.getByRole('button', { name: '重置', exact: true }).click();
+  expect(new URL((await reset).url()).searchParams.has('creator')).toBe(false);
+});
+
+/** 仅有工单读取权限时不请求目录，也不承诺可阅读已发布成果。 */
+test('只读工单不越权请求目录或提示查看成果', async ({ page }) => {
+  const catalog: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/v1/systems') catalog.push(request.url());
+  });
+  await fixture(page, 'SUCCEEDED', 'CONFIRMED', false, 'READY', ['analysis.read']);
+  await page.goto('/workorders');
+  await expect(page.getByRole('button', { name: '查看详情' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: '所属系统' })).toHaveCount(0);
+  expect(catalog).toEqual([]);
+});
+/** 处于审核中的工单即使有删除动作权限也不能删除。 */
+test('待审核工单不可删除，有目录权限时可见所属系统', async ({ page }) => {
+  const order = await fixture(page, 'SUCCEEDED', 'PENDING', true, 'NONE', [
+    'analysis.read',
+    'candidate.read',
+    'source.analyze',
+    'workorder.delete',
+    'catalog.read',
+  ]);
+  await page.route('**/api/v1/workorders?*', (route) =>
+    route.fulfill({ json: { items: [{ ...order, state: 'PENDING' }], total: 1, page: 1 } }),
+  );
+  await page.goto('/workorders');
+  await expect(page.getByRole('cell', { name: '待审核', exact: true })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '商品中心', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '更多', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '查看成果', exact: true })).toBeVisible();
 });

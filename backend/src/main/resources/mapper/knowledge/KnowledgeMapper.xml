@@ -41,11 +41,20 @@
         ))
     </sql>
 
+    <!-- 知识阅读筛选不要求系统目录权限，也不借用知识管理动作扩大范围。 -->
+    <select id="systems" resultType="com.code2knowledge.knowledge.domain.vo.KnowledgeSystemVO">
+        SELECT c.system_id AS id,c.name FROM c2k_knowledge_collection c
+        WHERE c.deleted_at IS NULL AND c.tenant_id = #{tenant} AND c.system_id IS NOT NULL
+          AND <include refid="acl"/>
+        ORDER BY c.name,c.system_id
+    </select>
+
     <!-- 管理动作只扩大集合元数据范围，正文另核ACL。 -->
     <select id="list" resultType="com.code2knowledge.knowledge.domain.vo.KnowledgeCollectionVO">
         SELECT COALESCE(c.system_id,'') AS system_id,c.id,c.name,COALESCE(c.active_release_id,'') AS active_release_id,c.revision
         FROM c2k_knowledge_collection c
         WHERE c.deleted_at IS NULL AND c.tenant_id = #{tenant} AND (#{manage} OR <include refid="acl"/>)
+          <if test="systemId != ''">AND c.system_id = #{systemId}</if>
           AND (#{keyword} = '' OR c.name ILIKE '%' || #{keyword} || '%' ESCAPE '\')
         ORDER BY c.name,c.id LIMIT 20 OFFSET #{offset}
     </select>
@@ -54,6 +63,7 @@
     <select id="count" resultType="long">
         SELECT count(*) FROM c2k_knowledge_collection c
         WHERE c.deleted_at IS NULL AND c.tenant_id = #{tenant} AND (#{manage} OR <include refid="acl"/>)
+          <if test="systemId != ''">AND c.system_id = #{systemId}</if>
           AND (#{keyword} = '' OR c.name ILIKE '%' || #{keyword} || '%' ESCAPE '\')
     </select>
 

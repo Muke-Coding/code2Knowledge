@@ -375,7 +375,7 @@ export default function DevicesPage(props: PageProps) {
           rowKey="id"
           dataSource={filtered}
           loading={loading}
-          scroll={{ x: 960 }}
+          scroll={{ x: 1040 }}
           pagination={{
             current: page,
             pageSize: 20,
@@ -433,6 +433,13 @@ export default function DevicesPage(props: PageProps) {
                   {stateLabels[device.status]}
                 </Tag>
               ),
+            },
+            {
+              title: '运行时版本',
+              dataIndex: 'version',
+              width: 130,
+              ellipsis: true,
+              render: (version: string) => version || '—',
             },
             {
               title: '最近心跳',

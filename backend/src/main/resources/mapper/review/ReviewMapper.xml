@@ -3,7 +3,25 @@
 <mapper namespace="com.code2knowledge.review.mapper.ReviewMapper">
     <!-- 列表和总数共用字面包含检索，关键词始终参数绑定；不改变企业、所有者或来源授权谓词。 -->
     <sql id="searchKeyword">
-        AND (position(lower(#{keyword}) in lower(r.digest || ' ' || r.id::text || ' ' || <include refid="com.code2knowledge.candidate.mapper.CandidateMapper.businessName" />)) &gt; 0 OR EXISTS (SELECT 1 FROM c2k_account n WHERE n.tenant_id = r.tenant_id AND n.id IN (r.submitter_id, r.reviewer_id) AND position(lower(#{keyword}) in lower(n.display_name)) &gt; 0))
+        <if test="keyword != ''">
+            <choose>
+                <when test="field == 'NAME'">AND position(lower(#{keyword}) in lower(<include refid="com.code2knowledge.candidate.mapper.CandidateMapper.businessName" />)) &gt; 0</when>
+                <when test="field == 'DIGEST'">AND position(lower(#{keyword}) in lower(r.digest)) &gt; 0</when>
+                <when test="field == 'SUBMITTER' or field == 'REVIEWER'">
+                    AND EXISTS (SELECT 1 FROM c2k_account n WHERE n.tenant_id = r.tenant_id
+                        AND n.id = <choose><when test="field == 'SUBMITTER'">r.submitter_id</when><otherwise>r.reviewer_id</otherwise></choose>
+                        AND position(lower(#{keyword}) in lower(n.display_name)) &gt; 0)
+                </when>
+                <otherwise>AND (position(lower(#{keyword}) in lower(r.digest || ' ' || r.id::text || ' ' || <include refid="com.code2knowledge.candidate.mapper.CandidateMapper.businessName" />)) &gt; 0 OR EXISTS (SELECT 1 FROM c2k_account n WHERE n.tenant_id = r.tenant_id AND n.id IN (r.submitter_id, r.reviewer_id) AND position(lower(#{keyword}) in lower(n.display_name)) &gt; 0))</otherwise>
+            </choose>
+        </if>
+        <if test="systemId != ''">
+          AND COALESCE(c.target_system_id, (
+            SELECT NULLIF(w.definition-&gt;&gt;'systemId','') FROM c2k_workorder w
+            JOIN c2k_workorder_execution e ON e.workorder_id=w.id
+            WHERE w.tenant_id=c.tenant_id AND e.task_id=c.task_id LIMIT 1
+          )) = #{systemId}
+        </if>
     </sql>
 
     <!-- 工作待办与成果过滤始终叠加对象权限，分页和计数共用。 -->

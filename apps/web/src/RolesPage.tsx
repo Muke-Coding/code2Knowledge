@@ -1,4 +1,5 @@
 /** 企业角色管理页面；复用工作区表格与弹窗，动作资格与系统资源范围分离，内置角色可编辑权限且不可删除。 */
+import './settings-detail.css';
 import DeleteConfirm from './DeleteConfirm';
 import OperationNotice from './OperationNotice';
 import { useEffect, useRef, useState } from 'react';
@@ -217,6 +218,8 @@ export default function RolesPage(props: PageProps) {
           }
         />
         <Table<Role>
+          className="settings-detail-table"
+          size="middle"
           rowKey="id"
           dataSource={filtered}
           loading={loading}
@@ -231,7 +234,7 @@ export default function RolesPage(props: PageProps) {
               setPageSize(size);
             },
           }}
-          scroll={{ x: 800 }}
+          scroll={{ x: 680 }}
           locale={{
             emptyText: <Empty description="暂无角色" image={Empty.PRESENTED_IMAGE_SIMPLE} />,
           }}
@@ -239,7 +242,7 @@ export default function RolesPage(props: PageProps) {
             {
               title: '角色名称',
               dataIndex: 'name',
-              width: '34%',
+              width: '28%',
               ellipsis: true,
               render: (name: string, role: Role) => (
                 <span>
@@ -256,14 +259,20 @@ export default function RolesPage(props: PageProps) {
             {
               title: '权限动作',
               key: 'permissions',
-              width: 140,
+              width: 130,
+              align: 'center',
               render: (_, role) =>
                 role.permissions.length ? (
                   <Popover
                     trigger="click"
-                    title="权限动作"
+                    title={`${role.name} · 权限动作`}
                     content={
-                      <div className="permission-summary">
+                      <div
+                        className="permission-summary settings-permission-list"
+                        role="region"
+                        aria-label="权限动作列表"
+                        tabIndex={0}
+                      >
                         {role.permissions.map((code) => (
                           <div key={code}>
                             <span>
@@ -287,7 +296,7 @@ export default function RolesPage(props: PageProps) {
               title: <span className="table-action-heading">操作</span>,
               className: 'table-action-cell',
               key: 'actions',
-              width: 150,
+              width: 128,
               fixed: wide ? 'right' : false,
               render: (_, role) => (
                 <Space size={0}>

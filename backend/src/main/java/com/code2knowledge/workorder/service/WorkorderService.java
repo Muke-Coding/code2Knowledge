@@ -46,13 +46,25 @@ public class WorkorderService {
     private final ObjectMapper json;
 
     /**
+     * @param actor 已鉴权工单所有者 @return 是否允许按可见候选进一步细分阶段；仓库授权仍由 SQL 逐项校验。
+     */
+    private boolean canReadCandidates(AccountDO actor) {
+        List<String> permissions = identity.permissions(actor);
+        return permissions.contains("candidate.read") && permissions.contains("source.analyze");
+    }
+
+    /**
      * @param page 起始1页码
      * @param keyword 可选名称关键词，null等同空串
+     * @param systemId 所属系统UUID，空串不限
+     * @param state 当前可见阶段，空串不限
+     * @param creator 本人姓名或登录名关键词，空串不限
      * @return 本人固定20条分页
      * @throws ApiException 无动作403、非法页码400
      */
     @Transactional(readOnly = true)
-    public WorkorderPageVO list(int page, String keyword) {
+    public WorkorderPageVO list(
+            int page, String keyword, String systemId, String state, String creator) {
         AccountDO actor = identity.require("analysis.read");
         if (page < 1 || page > 100000) throw new ApiException(400, "INVALID_PAGE", "页码超出范围");
         keyword =
@@ -60,12 +72,30 @@ public class WorkorderService {
                         .replace("\\", "\\\\")
                         .replace("%", "\\%")
                         .replace("_", "\\_");
+        boolean candidates = canReadCandidates(actor);
+        creator = SearchKeywords.normalize(creator);
         List<WorkorderVO> result = new ArrayList<>();
         for (WorkorderDO row :
-                mapper.list(actor.getTenantId(), actor.getId(), keyword, (page - 1) * 20))
-            result.add(view(row));
+                mapper.list(
+                        actor.getTenantId(),
+                        actor.getId(),
+                        candidates,
+                        systemId,
+                        state,
+                        creator,
+                        keyword,
+                        (page - 1) * 20)) result.add(view(row));
         return new WorkorderPageVO(
-                result, page, mapper.count(actor.getTenantId(), actor.getId(), keyword));
+                result,
+                page,
+                mapper.count(
+                        actor.getTenantId(),
+                        actor.getId(),
+                        candidates,
+                        systemId,
+                        state,
+                        creator,
+                        keyword));
     }
 
     /**
@@ -100,7 +130,8 @@ public class WorkorderService {
         } catch (JsonProcessingException failure) {
             throw new ApiException(400, "INVALID_WORKORDER", "工单格式无效");
         }
-        WorkorderDO row = mapper.get(actor.getTenantId(), actor.getId(), id);
+        WorkorderDO row =
+                mapper.get(actor.getTenantId(), actor.getId(), canReadCandidates(actor), id);
         if (row == null) {
             if (input.getRevision() != 0)
                 throw new ApiException(409, "WORKORDER_CHANGED", "工单已变化，请重新加载");
@@ -176,7 +207,8 @@ public class WorkorderService {
      */
     private WorkorderDO readable(String id) {
         AccountDO actor = identity.require("analysis.read");
-        WorkorderDO row = mapper.get(actor.getTenantId(), actor.getId(), id);
+        WorkorderDO row =
+                mapper.get(actor.getTenantId(), actor.getId(), canReadCandidates(actor), id);
         if (row == null) throw new ApiException(404, "NOT_FOUND", "工单不存在或不可访问");
         return row;
     }
@@ -195,6 +227,7 @@ public class WorkorderService {
                     row.getCurrentTaskId() == null ? "" : row.getCurrentTaskId(),
                     mapper.executions(row.getId()),
                     row.getPublicationState(),
+                    row.getState(),
                     row.getCreatedAt(),
                     row.getUpdatedAt());
         } catch (JsonProcessingException failure) {

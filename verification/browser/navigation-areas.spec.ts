@@ -372,6 +372,10 @@ test('系统管理按父子层级浏览', async ({ page }) => {
   await expect(page.getByRole('button', { name: '登记仓库', exact: true })).toHaveCount(0);
   await page.reload();
   await expect(page.getByLabel('资源层级')).toContainText('商品中心');
+  const switcher = page.getByRole('navigation', { name: '切换系统' });
+  await switcher.getByRole('button', { name: '交易中心' }).click();
+  await expect(page.getByText('交易仓库', { exact: true })).toBeVisible();
+  await expect(page.getByText('商品仓库', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '系统列表', exact: true }).click();
   await expect(page).toHaveURL(/\/systems$/);
   await page.getByRole('button', { name: '交易中心', exact: true }).click();
@@ -385,4 +389,23 @@ test('系统管理按父子层级浏览', async ({ page }) => {
   await expect(page.getByText('交易仓库', { exact: true })).toHaveCount(0);
   await page.goBack();
   await expect(page.getByRole('cell', { name: '商品资料', exact: true })).toBeVisible();
+});
+/** 仅有知识阅读权时按知识授权选择系统，不能依赖目录读取或设备权限。 */
+test('只读成员在窄屏知识页独立选择系统', async ({ page }) => {
+  await fixture(page);
+  await page.setViewportSize({ width: 380, height: 740 });
+  const queries: string[] = [];
+  await page.route('**/api/v1/knowledge/systems', (route) =>
+    route.fulfill({ json: [{ id: 'trade', name: '交易中心', description: '' }] }),
+  );
+  await page.route('**/api/v1/knowledge?*', (route) => {
+    queries.push(new URL(route.request().url()).searchParams.get('systemId') ?? '');
+    return route.fulfill({ json: { items: [], page: 1, total: 0 } });
+  });
+  await page.goto('/knowledge');
+  await page.locator('.workspace-scope').click();
+  await page.locator('.ant-select-item-option').getByText('交易中心').click();
+  await expect.poll(() => queries.at(-1)).toBe('trade');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: '.local/knowledge-scope-380.png' });
 });

@@ -1,4 +1,5 @@
 /** 私有化平台检索模型设置；密钥只写，设备Agent模型继续由设备管理。 */
+import './settings-detail.css';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -36,6 +37,7 @@ export default function ModelsPage() {
   const [modelsError, setModelsError] = useState('');
   const selected = models.find((item) => item.id === builtinId);
   const externalAuthorized = Form.useWatch('externalAuthorized', form);
+  const [dirty, setDirty] = useState(false);
   const [tested, setTested] = useState(false);
   const [settings, setSettings] = useState<EmbeddingSettings | null>(null);
   const [busy, setBusy] = useState(false);
@@ -62,6 +64,7 @@ export default function ModelsPage() {
                 }
               : { ...row, secret: '' };
           setSettings(row);
+          setDirty(false);
           setTested(row.tested === true);
           form.setFieldsValue({ ...row, source: row.source ?? 'custom' });
         }
@@ -121,6 +124,7 @@ export default function ModelsPage() {
       );
       if (!test) {
         setSettings(row);
+        setDirty(false);
         form.setFieldValue('secret', '');
       }
       setTested(true);
@@ -151,13 +155,20 @@ export default function ModelsPage() {
             form={form}
             layout="vertical"
             disabled={busy}
-            onValuesChange={() => setTested(false)}
+            onValuesChange={() => {
+              setTested(false);
+              setDirty(true);
+            }}
           >
             <div className="model-connection-status">
-              <Space>
-                <Tag color={settings.enabled ? 'processing' : 'default'}>
-                  {settings.enabled ? '模型已配置' : '模型待配置'}
-                </Tag>
+              <Space wrap>
+                {dirty ? (
+                  <Tag color="warning">更改未保存</Tag>
+                ) : (
+                  <Tag color={settings.enabled ? 'processing' : 'default'}>
+                    {settings.enabled ? '模型已配置' : '模型待配置'}
+                  </Tag>
+                )}
                 <Tag color={tested ? 'success' : 'default'}>
                   {tested ? '连接已验证' : '连接待验证'}
                 </Tag>
@@ -269,7 +280,7 @@ export default function ModelsPage() {
                 )}
               </>
             )}
-            <Space wrap style={{ display: 'flex', marginTop: 24 }}>
+            <Space wrap className="settings-model-actions">
               <Button onClick={() => setReload((value) => value + 1)}>重新加载</Button>
               <Button
                 aria-label="测试连接"

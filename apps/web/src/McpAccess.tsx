@@ -1,4 +1,5 @@
 /** MCP接入治理；消费身份明确集合与工具范围，凭证只显示一次驻留内存，不使用浏览器账号或localStorage。 */
+import './settings-detail.css';
 import OperationNotice from './OperationNotice';
 import { useEffect, useState } from 'react';
 import {
@@ -190,12 +191,14 @@ export default function McpAccess(props: Props) {
         <OperationNotice role="alert" className="form-alert" type="error" message={error} />
       )}
       <Table<McpEndpoint>
+        className="settings-detail-table"
+        size="middle"
         rowKey="id"
         loading={loading}
         dataSource={rows}
         pagination={false}
         tableLayout="fixed"
-        scroll={{ x: 960 }}
+        scroll={{ x: 820 }}
         locale={{
           emptyText: (
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚未配置知识消费接入" />
@@ -206,7 +209,7 @@ export default function McpAccess(props: Props) {
           {
             title: '范围',
             key: 'scope',
-            width: 200,
+            width: 192,
             render: (_: unknown, row: McpEndpoint) =>
               `${row.collectionIds.length} 个知识集合 · ${row.tools.length} 个工具`,
           },
@@ -228,7 +231,7 @@ export default function McpAccess(props: Props) {
             title: <span className="table-action-heading">操作</span>,
             className: 'table-action-cell',
             key: 'actions',
-            width: 210,
+            width: 176,
             fixed: 'right',
             render: (_: unknown, row: McpEndpoint) => (
               <Space size={0}>
@@ -275,7 +278,7 @@ export default function McpAccess(props: Props) {
         ]}
       />
       {(page > 1 || rows.length === 20) && (
-        <Space>
+        <Space className="settings-endpoint-pager">
           <Button disabled={page === 1 || loading} onClick={() => setPage((old) => old - 1)}>
             上一页
           </Button>

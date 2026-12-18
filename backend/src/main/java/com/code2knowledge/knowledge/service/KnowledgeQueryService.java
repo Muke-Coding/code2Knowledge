@@ -171,22 +171,27 @@ public class KnowledgeQueryService {
      */
     public List<KnowledgeEntryVO> global(
             String tenant, String actor, int page, String query, String kind) {
+        return global(tenant, actor, page, query, kind, "");
+    }
+
+    /**
+     * @param tenant 当前企业 @param actor 当前成员 @param page 从1开始 @param query 关键词 @param kind
+     *     可选类别 @param systemId 可选系统，按唯一知识容器收窄召回，仍在排名前校验Web ACL @return 已授权知识分页
+     */
+    public List<KnowledgeEntryVO> global(
+            String tenant, String actor, int page, String query, String kind, String systemId) {
         if (page < 1 || page > 100000) throw new ApiException(400, "INVALID_PAGE", "页码超出范围");
         String text = SearchKeywords.normalize(query);
         String category = kind == null ? "" : kind;
+        List<String> collections = Collections.emptyList();
+        if (!systemId.isEmpty()) {
+            var visible = mapper.list(tenant, actor, false, "", 0, "KNOWLEDGE", systemId);
+            if (visible.isEmpty()) return Collections.emptyList();
+            collections = List.of(visible.get(0).getId());
+        }
         String model = embeddings.modelKey();
         String vector = queryVector(text, model);
-        return fused(
-                tenant,
-                "",
-                actor,
-                Collections.emptyList(),
-                page,
-                text,
-                category,
-                "",
-                vector,
-                model);
+        return fused(tenant, "", actor, collections, page, text, category, "", vector, model);
     }
 
     /**
