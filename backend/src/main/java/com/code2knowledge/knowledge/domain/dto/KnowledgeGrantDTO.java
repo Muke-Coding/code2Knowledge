@@ -5,7 +5,7 @@ import lombok.Data;
 /** 独立知识授权；按主体与能力精确授予或撤销，不影响来源权限。 */
 @Data
 public class KnowledgeGrantDTO {
-    /** MEMBER、ROLE或DEPARTMENT。 */
+    /** MEMBER 或 ROLE。 */
     private String subjectKind;
 
     /** 同企业主体UUID。 */
@@ -14,7 +14,7 @@ public class KnowledgeGrantDTO {
     /** KNOWLEDGE或EVIDENCE。 */
     private String capability;
 
-    /** 是否包含下级，仅部门有效。 */
+    /** 旧契约兼容标记，固定为否。 */
     private boolean includeChildren;
 
     /** true授予，false撤销。 */

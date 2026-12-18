@@ -7,8 +7,6 @@
             SELECT id,display_name AS name FROM c2k_account WHERE deleted_at IS NULL AND tenant_id = #{tenant} AND enabled AND #{kind} = 'MEMBER'
             UNION ALL
             SELECT id,name FROM c2k_role WHERE tenant_id = #{tenant} AND #{kind} = 'ROLE'
-            UNION ALL
-            SELECT id,name FROM c2k_department WHERE tenant_id = #{tenant} AND enabled AND #{kind} = 'DEPARTMENT'
         ) candidates
         WHERE #{keyword} = '' OR name ILIKE '%' || #{keyword} || '%' ESCAPE '\'
         ORDER BY name,id LIMIT 20 OFFSET #{offset}
@@ -16,16 +14,15 @@
 
     <!-- 资源授权列表不包含主体的其他权限或私有数据。 -->
     <select id="grants" resultType="com.code2knowledge.knowledge.domain.vo.KnowledgeGrantVO">
-        SELECT g.subject_kind,g.subject_id,COALESCE(a.display_name,r.name,d.name,'主体已失效') AS subject_name,g.capability,g.include_children
+        SELECT g.subject_kind,g.subject_id,COALESCE(a.display_name,r.name,'主体已失效') AS subject_name,g.capability,g.include_children
         FROM c2k_knowledge_grant g
         LEFT JOIN c2k_account a ON g.subject_kind = 'MEMBER' AND a.tenant_id = g.tenant_id AND a.id = g.subject_id
         LEFT JOIN c2k_role r ON g.subject_kind = 'ROLE' AND r.tenant_id = g.tenant_id AND r.id = g.subject_id
-        LEFT JOIN c2k_department d ON g.subject_kind = 'DEPARTMENT' AND d.tenant_id = g.tenant_id AND d.id = g.subject_id
-        WHERE g.tenant_id = #{tenant} AND g.collection_id = #{id}
+        WHERE g.tenant_id = #{tenant} AND g.collection_id = #{id} AND g.subject_kind IN ('MEMBER','ROLE')
         ORDER BY g.subject_kind,g.subject_id,g.capability LIMIT 20 OFFSET #{offset}
     </select>
 
-    <!-- 当前主体重查；部门祖先链完整启用才有效，移动撤权无需重建索引。 -->
+    <!-- 当前主体重查；仅采纳成员和角色授权，移动撤权无需重建索引。 -->
     <sql id="acl">
         (<include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.allResources">
             <property name="tenantExpression" value="#{tenant}"/>
@@ -40,23 +37,7 @@
                     JOIN c2k_role r ON r.id = mr.role_id AND r.tenant_id = mr.tenant_id
                     WHERE mr.tenant_id = #{tenant} AND mr.member_id = #{actor} AND mr.role_id = g.subject_id
                 ))
-                OR (g.subject_kind = 'DEPARTMENT' AND EXISTS (
-                    WITH RECURSIVE lineage(id,parent_id,depth,path,valid) AS (
-                        SELECT d.id,d.parent_id,1,ARRAY[d.id::text],d.enabled
-                        FROM c2k_member_department m
-                        JOIN c2k_department d ON d.tenant_id = m.tenant_id AND d.id = m.department_id
-                        WHERE m.tenant_id = #{tenant} AND m.member_id = #{actor}
-                        UNION ALL
-                        SELECT d.id,d.parent_id,l.depth+1,l.path || d.id::text,l.valid AND d.enabled
-                        FROM lineage l
-                        JOIN c2k_department d ON d.tenant_id = #{tenant} AND d.id = l.parent_id
-                        WHERE l.depth &lt; 16 AND NOT d.id = ANY(l.path)
-                    )
-                    SELECT 1 FROM lineage l
-                    WHERE l.id = g.subject_id AND l.valid AND (l.depth = 1 OR g.include_children)
-                      AND NOT EXISTS(SELECT 1 FROM lineage bad WHERE NOT bad.valid)
-                      AND EXISTS(SELECT 1 FROM lineage root WHERE root.parent_id IS NULL)
-                )))
+                )
         ))
     </sql>
 
@@ -99,7 +80,6 @@
         SELECT CASE
             WHEN #{input.subjectKind} = 'MEMBER' THEN (SELECT count(*) FROM c2k_account WHERE deleted_at IS NULL AND tenant_id = #{tenant} AND id = #{input.subjectId} AND enabled)
             WHEN #{input.subjectKind} = 'ROLE' THEN (SELECT count(*) FROM c2k_role WHERE tenant_id = #{tenant} AND id = #{input.subjectId})
-            WHEN #{input.subjectKind} = 'DEPARTMENT' THEN (SELECT count(*) FROM c2k_department WHERE tenant_id = #{tenant} AND id = #{input.subjectId} AND enabled)
             ELSE 0 END
     </select>
 

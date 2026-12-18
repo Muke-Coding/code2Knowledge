@@ -82,7 +82,7 @@ public class CatalogService {
     }
 
     /**
-     * 仅修改可见系统元数据，保留仓库关联和成员、部门授权。
+     * 仅修改可见系统元数据，保留仓库关联和成员授权。
      *
      * @param id 系统标识
      * @param input 名称和说明

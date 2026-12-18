@@ -678,7 +678,7 @@ class KnowledgeIT {
                                 .param("key", key)
                                 .session(reader))
                 .andExpect(status().isNotFound());
-        // 角色和部门只提供知识范围；没有来源分析动作的读者仍可读，角色移除和祖先停用立即生效。
+        // 角色可提供独立知识范围；角色移除后历史部门授权不能恢复访问。
         database.update(
                 "INSERT INTO c2k_knowledge_grant(tenant_id,collection_id,subject_kind,subject_id,capability) VALUES(?,?,'ROLE',?,'KNOWLEDGE')",
                 tenant,
@@ -726,7 +726,7 @@ class KnowledgeIT {
                 "UPDATE c2k_knowledge_grant SET include_children=true WHERE collection_id=? AND subject_kind='DEPARTMENT'",
                 collection);
         mvc.perform(get("/api/v1/knowledge/" + collection + "/search").session(reader))
-                .andExpect(status().isOk());
+                .andExpect(status().isNotFound());
         database.update("UPDATE c2k_department SET enabled=false WHERE id=?", parent);
         mvc.perform(get("/api/v1/knowledge/" + collection + "/search").session(reader))
                 .andExpect(status().isNotFound());

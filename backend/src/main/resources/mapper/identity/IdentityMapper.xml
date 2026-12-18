@@ -83,15 +83,9 @@
                 AND (r.submitter_id = #{id} OR r.reviewer_id = #{id}))
     </select>
 
-    <!-- 逻辑删除成员后清除当前分配，防止失效成员阻止角色或部门维护；历史审计保留。 -->
+    <!-- 逻辑删除成员后清除当前分配，防止失效成员阻止角色维护；历史审计保留。 -->
     <delete id="clearDeletedRoles">
         DELETE FROM c2k_member_role
-        WHERE tenant_id = #{tenant} AND member_id = #{id}
-    </delete>
-
-    <!-- 逻辑删除成员后清除当前分配，防止失效成员阻止角色或部门维护；历史审计保留。 -->
-    <delete id="clearDeletedDepartment">
-        DELETE FROM c2k_member_department
         WHERE tenant_id = #{tenant} AND member_id = #{id}
     </delete>
 

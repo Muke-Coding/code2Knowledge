@@ -4,7 +4,7 @@ package com.code2knowledge.authorization.constant;
 public final class PermissionCodes {
     /** 查看成员：读取本企业成员公开摘要，不含凭证；不允许创建、启停或分配角色。 */
     public static final String MEMBER_READ = "member.read";
-    /** 创建成员：创建本企业普通成员及初始口令；须同时持有部门分配和角色分配权限，显式选择主部门及至少一个角色，不允许创建引导管理员。 */
+    /** 创建成员：创建本企业普通成员及初始口令；须同时持有角色分配权限，显式选择至少一个角色，不允许创建引导管理员。 */
     public static final String MEMBER_CREATE = "member.create";
     /** 启停成员：启停本企业普通成员；停用立即失效旧会话和设备身份版本，不可操作引导管理员。 */
     public static final String MEMBER_STATUS = "member.status";
@@ -26,7 +26,7 @@ public final class PermissionCodes {
     public static final String CATALOG_CREATE = "catalog.create";
     /** 编辑系统：修改可见系统的名称和说明。 */
     public static final String CATALOG_UPDATE = "catalog.update";
-    /** 系统资源授权：按成员或部门授予系统及其关联来源范围；角色控制具体操作，已发布知识阅读另行授权。 */
+    /** 系统资源授权：按成员授予系统及其关联仓库范围；角色控制具体操作，已发布知识阅读另行授权。 */
     public static final String CATALOG_GRANT = "catalog.grant";
     /** 查看授权来源：读取系统授权范围内的来源元数据，不读取源码或资料正文。 */
     public static final String SOURCE_READ = "source.read";
@@ -76,16 +76,6 @@ public final class PermissionCodes {
     public static final String REVIEW_SUBMIT = "review.submit";
     /** 决定本人受派审核：仅审核显式提交给自己且全部来源所属系统授权有效的候选，自审无例外。 */
     public static final String REVIEW_DECIDE = "review.decide";
-    /** 查看部门：查看部门，仅限当前企业；不自动授予来源或知识读取权。 */
-    public static final String DEPARTMENT_READ = "department.read";
-    /** 新增部门：新增部门，仅限当前企业；不自动授予来源或知识读取权。 */
-    public static final String DEPARTMENT_CREATE = "department.create";
-    /** 编辑部门：编辑部门，仅限当前企业；不自动授予来源或知识读取权。 */
-    public static final String DEPARTMENT_UPDATE = "department.update";
-    /** 删除部门：删除部门，仅限当前企业；不自动授予来源或知识读取权。 */
-    public static final String DEPARTMENT_DELETE = "department.delete";
-    /** 分配成员部门：分配成员部门，仅限当前企业；不自动授予来源或知识读取权。 */
-    public static final String DEPARTMENT_ASSIGN = "department.assign";
     /** 查看菜单：查看菜单，仅限当前企业；不自动授予来源或知识读取权。 */
     public static final String MENU_READ = "menu.read";
     /** 配置菜单：配置菜单，仅限当前企业；不自动授予来源或知识读取权。 */
@@ -96,7 +86,7 @@ public final class PermissionCodes {
     public static final String KNOWLEDGE_READ = "knowledge.read";
     /** 管理知识发布：向所属系统知识库发布已确认成果、回滚或停止发布；不自动授予他人阅读权。 */
     public static final String KNOWLEDGE_PUBLISH = "knowledge.publish";
-    /** 授权知识阅读：显式授予本企业成员、角色或部门知识或证据读取；不授予源码分析权。 */
+    /** 授权知识阅读：显式授予本企业成员或角色知识或证据读取；不授予源码分析权。 */
     public static final String KNOWLEDGE_GRANT = "knowledge.grant";
     /** 阅读已发布证据：在知识集合另行证据授权范围内读取必要证据片段，不允许原始仓库或原包下载。 */
     public static final String KNOWLEDGE_EVIDENCE_READ = "knowledge.evidence.read";

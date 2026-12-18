@@ -1,7 +1,6 @@
 /** Web平台入口；浏览器会话控制受保护路由，客户端隐藏仅为体验，真正权限由每个Java接口实施。 */
 import OperationNotice from './OperationNotice';
 import {
-  ApartmentOutlined,
   HomeOutlined,
   AppstoreOutlined,
   AuditOutlined,
@@ -50,7 +49,6 @@ const ModelsPage = lazy(() => import('./ModelsPage'));
 const KnowledgePage = lazy(() => import('./KnowledgePage'));
 const WorkordersPage = lazy(() => import('./WorkordersPage'));
 const ProfilePage = lazy(() => import('./ProfilePage'));
-const DepartmentsPage = lazy(() => import('./DepartmentsPage'));
 const MenusPage = lazy(() => import('./MenusPage'));
 const SystemsPage = lazy(() => import('./SystemsPage'));
 const DevicesPage = lazy(() => import('./DevicesPage'));
@@ -77,7 +75,6 @@ const navigationIcons: Record<string, ReactNode> = {
   '/devices': <LaptopOutlined aria-hidden />,
   '/members': <UserOutlined aria-hidden />,
   '/roles': <TeamOutlined aria-hidden />,
-  '/departments': <ApartmentOutlined aria-hidden />,
   '/models': <ExperimentOutlined aria-hidden />,
   '/menus': <AppstoreOutlined aria-hidden />,
 };
@@ -430,10 +427,6 @@ function Workspace() {
           element={page('/workorders', <WorkordersPage session={session} />)}
         />
         <Route path="/profile" element={<ProfilePage onPasswordChanged={passwordChanged} />} />
-        <Route
-          path="/departments"
-          element={page('/departments', <DepartmentsPage session={session} />)}
-        />
         <Route path="/models" element={page('/models', <ModelsPage />)} />
         <Route path="/menus" element={page('/menus', <MenusPage session={session} />)} />
         <Route

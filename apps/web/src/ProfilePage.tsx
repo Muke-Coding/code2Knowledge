@@ -140,11 +140,6 @@ export default function ProfilePage(props: Props) {
                   { key: 'username', label: '登录名', children: profile.username },
                   { key: 'tenant', label: '企业', children: profile.tenantName },
                   {
-                    key: 'department',
-                    label: '部门',
-                    children: profile.departmentName || '未分配',
-                  },
-                  {
                     key: 'roles',
                     label: '角色',
                     children: profile.roles.map((role) => <Tag key={role}>{role}</Tag>),

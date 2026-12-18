@@ -1029,47 +1029,6 @@ class CandidateIT {
         String candidate =
                 upload(device(user), id(), binding(source), bytes, 201).get("id").asText();
 
-        // 原个人范围移除，改用显式部门授权，验证候选和自审查询共享同一当前来源门禁。
-        String department =
-                call(
-                                admin,
-                                post("/api/v1/departments"),
-                                Map.of(
-                                        "parentId",
-                                        "",
-                                        "name",
-                                        "候选部门" + id(),
-                                        "sortOrder",
-                                        0,
-                                        "enabled",
-                                        true,
-                                        "revision",
-                                        0),
-                                201)
-                        .get("id")
-                        .asText();
-        call(
-                admin,
-                put("/api/v1/members/" + owner + "/department"),
-                Map.of("departmentId", department, "revision", 0),
-                204);
-        call(
-                admin,
-                put(
-                        "/api/v1/department-grants/SYSTEM/"
-                                + sourceSystem(source.get("id").asText())
-                                + "/true"),
-                Map.of(
-                        "departmentId",
-                        department,
-                        "includeChildren",
-                        false,
-                        "sourceRevision",
-                        0,
-                        "revision",
-                        0),
-                204);
-        grant(admin, source.get("id").asText(), owner, 0, false);
         call(user, get("/api/v1/candidates/" + candidate), Map.of(), 200);
         call(
                 user,
@@ -1183,22 +1142,7 @@ class CandidateIT {
                         201);
         assertNotEquals(reviewId, again.get("id").asText());
         assertEquals(2, call(user, get("/api/v1/reviews"), Map.of(), 200).get("total").asInt());
-        call(
-                admin,
-                put(
-                        "/api/v1/department-grants/SYSTEM/"
-                                + sourceSystem(source.get("id").asText())
-                                + "/false"),
-                Map.of(
-                        "departmentId",
-                        department,
-                        "includeChildren",
-                        false,
-                        "sourceRevision",
-                        0,
-                        "revision",
-                        1),
-                204);
+        grant(admin, source.get("id").asText(), owner, 0, false);
         call(user, get("/api/v1/candidates/" + candidate), Map.of(), 404);
         assertEquals(0, call(user, get("/api/v1/reviews"), Map.of(), 200).get("total").asInt());
     }
@@ -1970,7 +1914,7 @@ class CandidateIT {
     }
 
     /**
-     * 查找夹具来源所属系统，部门范围以系统为唯一资源授权对象。
+     * 查找夹具来源所属系统，系统为仓库授权对象。
      *
      * @param sourceId 当前测试来源标识，不为空
      * @return 夹具唯一关联系统标识，不为空

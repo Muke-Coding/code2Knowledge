@@ -15,12 +15,8 @@ import type {
   GitLabInspection,
   GitLabDelivery,
   GitLabTransfer,
-  MemberDirectory,
   Profile,
   LockState,
-  Department,
-  MemberDepartment,
-  DepartmentGrant,
   MenuSetting,
   MenuGroupSetting,
   Readiness,
@@ -98,12 +94,8 @@ export type {
   GitLabInspection,
   GitLabDelivery,
   GitLabTransfer,
-  MemberDirectory,
   Profile,
   LockState,
-  Department,
-  MemberDepartment,
-  DepartmentGrant,
   MenuSetting,
   MenuGroupSetting,
   Readiness,
@@ -242,12 +234,6 @@ interface Payloads {
   Workorder: Workorder;
   /** 本人工单分页。 */
   WorkorderPage: WorkorderPage;
-  /** 企业部门。 */
-  Department: Department;
-  /** 成员部门分配。 */
-  MemberDepartment: MemberDepartment;
-  /** 部门资源范围。 */
-  DepartmentGrant: DepartmentGrant;
   /** 受控目录配置。 */
   MenuGroupSetting: MenuGroupSetting;
   /** 受控菜单配置。 */
@@ -322,8 +308,6 @@ interface Payloads {
   LockState: LockState;
   /** 公开会话。 */
   Session: Session;
-  /** 用户页最小部门关联。 */
-  MemberDirectory: MemberDirectory;
   /** 企业成员。 */
   Member: Member;
   /** 系统目录。 */

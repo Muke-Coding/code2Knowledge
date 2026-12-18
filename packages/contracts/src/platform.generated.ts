@@ -536,45 +536,6 @@ export interface Readiness {
   /** 本次选定执行CLI；草稿未选择为null，空领取为空字符串，历史未指定任务为legacy，仅沿用设备原配置 */
   agentId: "" | "claude" | "codex" | "opencode" | "legacy";
 }
-/** Department企业管理公开契约，不含凭证。 */
-export interface Department {
-  /** 当前对象UUID */
-  id: string;
-  /** 上级UUID，根为空 */
-  parentId: string;
-  /** 名称 */
-  name: string;
-  /** 升序排序 */
-  sortOrder: number;
-  /** 是否启用 */
-  enabled: boolean;
-  /** 当前乐观版本 */
-  revision: number;
-}
-/** MemberDepartment企业管理公开契约，不含凭证。 */
-export interface MemberDepartment {
-  /** 当前部门UUID，分配未设置时为空 */
-  departmentId: string;
-  /** 当前乐观版本 */
-  revision: number;
-}
-/** DepartmentGrant企业管理公开契约，不含凭证。 */
-export interface DepartmentGrant {
-  /** 当前部门UUID，分配未设置时为空 */
-  departmentId: string;
-  /** SYSTEM或SOURCE */
-  resourceKind: string;
-  /** 资源UUID */
-  resourceId: string;
-  /** 来源版本，目录为0 */
-  sourceRevision: number;
-  /** 明确是否包含下级 */
-  includeChildren: boolean;
-  /** 当前乐观版本 */
-  revision: number;
-  /** 是否有效；撤销保留版本墓碑，false不产生授权 */
-  active: boolean;
-}
 /** MenuSetting企业管理公开契约，不含凭证。 */
 export interface MenuSetting {
   /** 固定页面路径 */
@@ -601,7 +562,7 @@ export interface LockState {
   /** 当前账户显示名称 */
   displayName: string;
 }
-/** 本人账户资料，角色和部门只读，不携带密码。 */
+/** 本人账户资料，角色只读，不携带密码。 */
 export interface Profile {
   /** 不可自行修改的登录名 */
   username: string;
@@ -609,19 +570,10 @@ export interface Profile {
   displayName: string;
   /** 当前企业名称 */
   tenantName: string;
-  /** 主部门名称，未分配为空串 */
-  departmentName: string;
   /** 当前基础和显式角色名称 */
   roles: (string)[];
   /** 显示资料乐观版本 */
   revision: number;
-}
-/** 用户页只读主部门关联；需同时具备成员与部门读取，不授予任何资源权限。 */
-export interface MemberDirectory {
-  /** 当前企业成员UUID，不为空。 */
-  memberId: string;
-  /** 主部门UUID；未分配为空串。 */
-  departmentId: string;
 }
 /** 导入者私有的不可变候选版本，不代表审核或发布。 */
 export interface CandidateSummary {
@@ -801,7 +753,7 @@ export interface KnowledgeGrant {
   subjectName: string;
   /** 知识或证据能力。 */
   capability: string;
-  /** 部门是否包含下级。 */
+  /** 兼容旧契约，固定为 false。 */
   includeChildren: boolean;
 }
 /** 独立MCP接入元数据，不包含凭证摘要。 */

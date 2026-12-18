@@ -10,8 +10,6 @@
               SELECT 1 FROM c2k_system_grant g
               WHERE g.tenant_id = s.tenant_id AND g.system_id = s.id
                 AND g.member_id = #{userId} AND g.action = 'catalog.read'
-          ) OR EXISTS (
-              <include refid="com.code2knowledge.organization.mapper.OrganizationMapper.departmentScope"><property name="kind" value="'SYSTEM'"/><property name="version" value="0"/><property name="tenantParameter" value="tenantId"/><property name="memberExpression" value="#{userId}"/></include>
           ))
         ORDER BY s.name, s.id
     </select>
@@ -25,8 +23,6 @@
               SELECT 1 FROM c2k_system_grant g
               WHERE g.tenant_id = s.tenant_id AND g.system_id = s.id
                 AND g.member_id = #{userId} AND g.action = 'catalog.read'
-          ) OR EXISTS (
-              <include refid="com.code2knowledge.organization.mapper.OrganizationMapper.departmentScope"><property name="kind" value="'SYSTEM'"/><property name="version" value="0"/><property name="tenantParameter" value="tenantId"/><property name="memberExpression" value="#{userId}"/></include>
           ))
     </select>
 
@@ -72,7 +68,7 @@
         JOIN c2k_source s ON s.tenant_id = b.tenant_id AND s.id = b.source_id
         WHERE b.tenant_id = #{tenant} AND b.system_id = #{id} AND s.deleted_at IS NULL)
             + (SELECT count(*) FROM c2k_knowledge_collection c WHERE c.tenant_id=#{tenant} AND c.system_id=#{id} AND c.deleted_at IS NULL AND (c.active_release_id IS NOT NULL OR EXISTS(SELECT 1 FROM c2k_knowledge_release r WHERE r.collection_id=c.id)
-                OR EXISTS(SELECT 1 FROM c2k_knowledge_grant g WHERE g.collection_id=c.id)
+                OR EXISTS(SELECT 1 FROM c2k_knowledge_grant g WHERE g.collection_id=c.id AND g.subject_kind IN ('MEMBER','ROLE'))
                 OR EXISTS(SELECT 1 FROM c2k_gitlab_binding b WHERE b.collection_id=c.id)
                 OR EXISTS(SELECT 1 FROM c2k_knowledge_package p WHERE p.collection_id=c.id)
                 OR EXISTS(SELECT 1 FROM c2k_mcp_collection m WHERE m.collection_id=c.id)))

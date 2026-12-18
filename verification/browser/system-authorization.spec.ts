@@ -1,4 +1,4 @@
-/** 系统级成员、部门授权和五秒自动关闭通知的界面验收；业务隔离由Java集成测试补充。 */
+/** 系统级成员批量授权和五秒自动关闭通知的界面验收；业务隔离由Java集成测试补充。 */
 import { expect, test } from '@playwright/test';
 
 for (const width of [380, 900, 1440]) {
@@ -34,7 +34,6 @@ for (const width of [380, 900, 1440]) {
               'catalog.read',
               'catalog.grant',
               'source.read',
-              'department.read',
             ],
             navigation: [
               {
@@ -75,6 +74,7 @@ for (const width of [380, 900, 1440]) {
       if (path === '/api/v1/members')
         return route.fulfill({
           json: [
+            { id: 'two', username: 'second', displayName: '第二人', role: 'MEMBER', enabled: true },
             {
               id: 'member',
               username: 'operator',
@@ -82,12 +82,6 @@ for (const width of [380, 900, 1440]) {
               role: 'MEMBER',
               enabled: true,
             },
-          ],
-        });
-      if (path === '/api/v1/departments')
-        return route.fulfill({
-          json: [
-            { id: 'dept', parentId: '', name: '供应链', enabled: true, revision: 0, sortOrder: 0 },
           ],
         });
       return route.fulfill({ json: [] });
@@ -118,46 +112,39 @@ for (const width of [380, 900, 1440]) {
     await expect(notice).toBeVisible();
     await expect(notice).toHaveCount(0, { timeout: 6500 });
     expect(writes).toEqual(['/api/v1/systems/product/grants']);
-    await drawer.getByRole('tab', { name: '部门授权' }).click();
-    await expect(drawer.getByRole('combobox', { name: '选择授权部门' })).toBeVisible();
-    await expect(drawer.getByText('包含下级部门', { exact: true })).toBeVisible();
     await expect(page.locator('.ant-spin-spinning')).toHaveCount(0);
     // 关闭后的反馈在普通页面重绘与页签切换时不应重新出现。
     await expect(notice).toHaveCount(0);
     if (width === 1440) {
+      const grantedIds: string[] = [];
       let finishWrite: (() => void) | undefined;
-      await page.route('**/api/v1/department-grants/SYSTEM/product/true', async (route) => {
-        await new Promise<void>((resolve) => {
-          finishWrite = resolve;
-        });
+      await page.route('**/api/v1/systems/product/grants', async (route) => {
+        if (route.request().method() !== 'POST') return route.fallback();
+        grantedIds.push(route.request().postDataJSON().memberId);
+        if (grantedIds.length === 1)
+          await new Promise<void>((resolve) => {
+            finishWrite = resolve;
+          });
         await route.fulfill({ status: 204 });
       });
-      await drawer.getByRole('combobox', { name: '选择授权部门' }).click();
-      await page.getByText('供应链', { exact: true }).click();
-      await drawer.getByRole('button', { name: '保存部门授权', exact: true }).click();
-      await expect(drawer.getByRole('button', { name: /保存部门授权/ })).toHaveClass(
+      await drawer.getByRole('combobox', { name: '选择授权成员' }).click();
+      await page.getByTitle('操作员 (operator)', { exact: true }).click();
+      await page.getByTitle('第二人 (second)', { exact: true }).click();
+      await drawer.getByRole('button', { name: '授权', exact: true }).click();
+      await expect(drawer.locator('button[type=submit].ant-btn-loading')).toHaveClass(
         /ant-btn-loading/,
       );
       await page.keyboard.press('Escape');
       await expect(drawer).toBeVisible();
-      await expect(drawer.getByRole('tab', { name: '成员授权' })).toHaveAttribute(
-        'aria-disabled',
-        'true',
-      );
       await expect.poll(() => typeof finishWrite).toBe('function');
       finishWrite?.();
-      await expect(page.getByText('部门系统授权已保存', { exact: true })).toBeVisible();
-      await expect(drawer.getByRole('tab', { name: '成员授权' })).not.toHaveAttribute(
-        'aria-disabled',
-        'true',
-      );
+      await expect(page.getByText('成员系统授权已保存', { exact: true })).toBeVisible();
+      expect(grantedIds).toEqual(['member', 'two']);
       await drawer.getByRole('button', { name: '关闭', exact: true }).click();
       await expect(drawer).toBeHidden();
-      await expect(page.getByText('部门系统授权已保存', { exact: true })).toBeVisible();
+      await expect(page.getByText('成员系统授权已保存', { exact: true })).toBeVisible();
       await page.locator('.ant-notification-notice-success .ant-notification-notice-close').click();
       await page.getByRole('button', { name: '商品中心系统授权', exact: true }).click();
-      await drawer.getByRole('tab', { name: '部门授权' }).click();
-      await expect(drawer.getByRole('combobox', { name: '选择授权部门' })).toBeVisible();
       await expect(page.locator('.ant-spin-spinning')).toHaveCount(0);
       await drawer.getByRole('tab', { name: '知识与证据授权' }).click();
       await expect(drawer.getByRole('combobox', { name: '知识授权能力' })).toBeVisible();

@@ -148,7 +148,7 @@ class ProfileIT {
         MockHttpSession session = login(name, PASSWORD);
         JsonNode profile = call(session, get("/api/v1/profile"), Map.of(), 200);
         assertEquals(name, profile.get("username").asText());
-        assertEquals("", profile.get("departmentName").asText());
+        assertFalse(profile.has("departmentName"));
         assertFalse(profile.has("passwordHash"));
         assertFalse(profile.has("authVersion"));
         mvc.perform(

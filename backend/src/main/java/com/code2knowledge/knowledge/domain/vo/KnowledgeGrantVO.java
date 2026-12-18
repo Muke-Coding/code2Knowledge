@@ -5,7 +5,7 @@ import lombok.Value;
 /** 知识集合当前独立授权记录，仅授权管理员可读。 */
 @Value
 public class KnowledgeGrantVO {
-    /** MEMBER、ROLE或DEPARTMENT。 */
+    /** MEMBER 或 ROLE。 */
     String subjectKind;
 
     /** 同企业主体UUID。 */
@@ -17,6 +17,6 @@ public class KnowledgeGrantVO {
     /** KNOWLEDGE或EVIDENCE。 */
     String capability;
 
-    /** 部门是否包含下级。 */
+    /** 旧契约兼容标记，固定为否。 */
     boolean includeChildren;
 }

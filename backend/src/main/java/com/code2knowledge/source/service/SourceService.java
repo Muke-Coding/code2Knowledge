@@ -230,7 +230,7 @@ public class SourceService {
      */
     public List<SourceGrantVO> grants(String id) {
         identity.require(PermissionCodes.CATALOG_GRANT);
-        throw new ApiException(410, "SOURCE_GRANT_RETIRED", "来源授权已停用，请在所属系统按成员或部门授权");
+        throw new ApiException(410, "SOURCE_GRANT_RETIRED", "来源授权已停用，请在所属系统按成员授权");
     }
 
     /**
@@ -244,7 +244,7 @@ public class SourceService {
     @Transactional
     public void permission(String id, SourceGrantDTO input, boolean allow) {
         identity.require(PermissionCodes.CATALOG_GRANT);
-        throw new ApiException(410, "SOURCE_GRANT_RETIRED", "来源授权已停用，请在所属系统按成员或部门授权");
+        throw new ApiException(410, "SOURCE_GRANT_RETIRED", "来源授权已停用，请在所属系统按成员授权");
     }
 
     /**

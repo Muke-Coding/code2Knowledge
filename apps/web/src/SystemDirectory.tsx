@@ -4,7 +4,6 @@ import OperationNotice from './OperationNotice';
 import DeleteAction from './DeleteAction';
 import { useSearchParams } from 'react-router-dom';
 import SystemWorkspace from './SystemWorkspace';
-import DepartmentGrants from './DepartmentGrants';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -89,9 +88,8 @@ export default function SystemDirectory(props: Props) {
   const [detailError, setDetailError] = useState('');
   const [members, setMembers] = useState<Member[]>([]);
   const [grants, setGrants] = useState<Grant[]>([]);
-  const [memberId, setMemberId] = useState<string>();
+  const [memberIds, setMemberIds] = useState<string[]>([]);
   const [grantBusy, setGrantBusy] = useState(false);
-  const [departmentBusy, setDepartmentBusy] = useState(false);
   const [knowledgeBusy, setKnowledgeBusy] = useState(false);
   const [grantNotice, setGrantNotice] = useState('');
   const detailGeneration = useRef(0);
@@ -144,7 +142,7 @@ export default function SystemDirectory(props: Props) {
   // 选中对象或身份变化时清空详情；禁止前一系统授权响应污染后一系统。
   useEffect(() => {
     const pendingRequests = detailGeneration;
-    setMemberId(undefined);
+    setMemberIds([]);
     void loadDetail();
     return () => {
       pendingRequests.current++;
@@ -173,22 +171,32 @@ export default function SystemDirectory(props: Props) {
   }
   /**
    * 幂等授予或撤销当前系统的系统资源权，成功后重读服务端授权列表。
-   * @param target 同企业启用账号UUID，不为空。
+   * @param target 同企业启用账号UUID列表，不为空。
    * @param granted 是否授予，不代表知识或代码证据读取权。
    * @returns 操作完成，无业务返回。
    */
-  async function permission(target: string, granted: boolean): Promise<void> {
-    if (!selected || grantBusy || departmentBusy || knowledgeBusy) return;
+  async function permission(target: string[], granted: boolean): Promise<void> {
+    if (!selected || grantBusy || knowledgeBusy) return;
     setGrantBusy(true);
     setGrantNotice('');
     setDetailError('');
+    let completed = 0;
     try {
-      await setGrant(selected, target, granted);
+      for (const member of target) {
+        await setGrant(selected, member, granted);
+        completed++;
+      }
       setGrantNotice(granted ? '成员系统授权已保存' : '成员系统授权已撤销');
-      setMemberId(undefined);
+      setMemberIds([]);
       await loadDetail();
     } catch (reason) {
-      setDetailError(failureMessage(reason));
+      setMemberIds([]);
+      await loadDetail();
+      setDetailError(
+        completed
+          ? `已授权 ${completed}/${target.length} 位成员，后续授权已停止：${failureMessage(reason)}`
+          : failureMessage(reason),
+      );
     } finally {
       setGrantBusy(false);
       // 撤销会移除当前焦点所在列表项；渲染完成后回到授权选择器，保持抽屉键盘/Escape链路。
@@ -463,11 +471,11 @@ export default function SystemDirectory(props: Props) {
         aria-label={detail?.name ?? '系统详情'}
         open={selected !== null}
         width={720}
-        closable={!grantBusy && !departmentBusy && !knowledgeBusy}
-        maskClosable={!grantBusy && !departmentBusy && !knowledgeBusy}
-        keyboard={!grantBusy && !departmentBusy && !knowledgeBusy}
+        closable={!grantBusy && !knowledgeBusy}
+        maskClosable={!grantBusy && !knowledgeBusy}
+        keyboard={!grantBusy && !knowledgeBusy}
         onClose={() => {
-          if (!grantBusy && !departmentBusy && !knowledgeBusy) setSelected(null);
+          if (!grantBusy && !knowledgeBusy) setSelected(null);
         }}
         destroyOnHidden
       >
@@ -501,13 +509,15 @@ export default function SystemDirectory(props: Props) {
                       ? [
                           {
                             key: 'members',
-                            disabled: grantBusy || departmentBusy || knowledgeBusy,
+                            disabled: grantBusy || knowledgeBusy,
                             label: '成员授权',
                             children: (
                               <section className="permission-section">
                                 <Form
                                   layout="vertical"
-                                  onFinish={() => memberId && permission(memberId, true)}
+                                  onFinish={() =>
+                                    memberIds.length > 0 && permission(memberIds, true)
+                                  }
                                 >
                                   <Form.Item label="添加成员">
                                     <div className="grant-form">
@@ -517,8 +527,10 @@ export default function SystemDirectory(props: Props) {
                                         placeholder="选择成员"
                                         showSearch
                                         optionFilterProp="label"
-                                        value={memberId}
-                                        onChange={setMemberId}
+                                        mode="multiple"
+                                        maxTagCount="responsive"
+                                        value={memberIds}
+                                        onChange={setMemberIds}
                                         disabled={grantBusy}
                                         options={members
                                           .filter(
@@ -535,7 +547,7 @@ export default function SystemDirectory(props: Props) {
                                         htmlType="submit"
                                         type="primary"
                                         loading={grantBusy}
-                                        disabled={!memberId}
+                                        disabled={!memberIds.length}
                                       >
                                         授权
                                       </Button>
@@ -571,7 +583,7 @@ export default function SystemDirectory(props: Props) {
                                           description="该成员通过此项获得的系统及关联仓库权限将失效；其他独立授权仍有效。"
                                           okText="撤销"
                                           cancelText="取消"
-                                          onConfirm={() => permission(grant.memberId, false)}
+                                          onConfirm={() => permission([grant.memberId], false)}
                                         >
                                           <Button type="link" danger disabled={grantBusy}>
                                             撤销
@@ -586,28 +598,11 @@ export default function SystemDirectory(props: Props) {
                           },
                         ]
                       : []),
-                    ...(admin && props.session.permissions.includes('department.read')
-                      ? [
-                          {
-                            key: 'departments',
-                            disabled: grantBusy || departmentBusy || knowledgeBusy,
-                            label: '部门授权',
-                            children: (
-                              <DepartmentGrants
-                                onBusyChange={setDepartmentBusy}
-                                kind="SYSTEM"
-                                id={detail.id}
-                                sourceRevision={0}
-                              />
-                            ),
-                          },
-                        ]
-                      : []),
                     ...(canGrantKnowledge && knowledge
                       ? [
                           {
                             key: 'knowledge',
-                            disabled: grantBusy || departmentBusy || knowledgeBusy,
+                            disabled: grantBusy || knowledgeBusy,
                             label: '知识与证据授权',
                             children: (
                               <KnowledgeAccess

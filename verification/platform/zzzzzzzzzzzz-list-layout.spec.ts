@@ -54,7 +54,6 @@ test('企业列表：搜索位于数据区上方、按数据特征展示全部�
     ['devices', '搜索设备'],
     ['members', '搜索成员'],
     ['roles', '搜索角色'],
-    ['departments', '搜索部门'],
     ['menus', '搜索菜单'],
   ] as const) {
     await page.setViewportSize({ width: 1440, height: 900 });

@@ -19,7 +19,7 @@
         WHERE account_scope.tenant_id = ${tenantExpression} AND account_scope.id = ${memberExpression} AND account_scope.deleted_at IS NULL AND account_scope.enabled
         UNION
         SELECT recovery.code FROM c2k_permission recovery
-        WHERE recovery.code != 'member.delete' AND (recovery.code LIKE 'member.%' OR recovery.code LIKE 'role.%' OR recovery.code LIKE 'department.%' OR recovery.code LIKE 'menu.%')
+        WHERE recovery.code != 'member.delete' AND (recovery.code LIKE 'member.%' OR recovery.code LIKE 'role.%' OR recovery.code LIKE 'menu.%')
           AND EXISTS (SELECT 1 FROM c2k_account recovery_account
               WHERE recovery_account.tenant_id = ${tenantExpression} AND recovery_account.id = ${memberExpression}
                 AND recovery_account.deleted_at IS NULL AND recovery_account.enabled AND recovery_account.role = 'ADMIN')

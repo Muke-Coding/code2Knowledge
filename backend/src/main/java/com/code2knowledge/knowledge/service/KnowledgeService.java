@@ -89,7 +89,7 @@ public class KnowledgeService {
     }
 
     /**
-     * @param kind MEMBER、ROLE或DEPARTMENT
+     * @param kind MEMBER、ROLE
      * @param query 主体名称关键词
      * @param page 起始1页码
      * @return 当前企业可授予的20条主体摘要
@@ -99,7 +99,7 @@ public class KnowledgeService {
     public List<KnowledgeSubjectVO> subjects(String kind, String query, int page) {
         AccountDO actor = identity.require("knowledge.grant");
         page(page);
-        if (!Arrays.asList("MEMBER", "ROLE", "DEPARTMENT").contains(kind))
+        if (!Arrays.asList("MEMBER", "ROLE").contains(kind))
             throw new ApiException(400, "INVALID_GRANT", "授权主体类型无效");
         return mapper.subjects(actor.getTenantId(), kind, keyword(query), (page - 1) * 20);
     }
@@ -326,7 +326,7 @@ public class KnowledgeService {
 
     /**
      * @param id 同企业集合
-     * @param input 精确成员/角色/部门与独立能力
+     * @param input 精确成员/角色与独立能力
      * @throws ApiException 无授权动作403、主体404、版本409；撤销下一请求生效
      */
     @Transactional
@@ -335,9 +335,9 @@ public class KnowledgeService {
         collection(actor, id);
         if (input == null
                 || input.getRevision() == null
-                || !Arrays.asList("MEMBER", "ROLE", "DEPARTMENT").contains(input.getSubjectKind())
+                || !Arrays.asList("MEMBER", "ROLE").contains(input.getSubjectKind())
                 || !Arrays.asList("KNOWLEDGE", "EVIDENCE").contains(input.getCapability())
-                || (input.isIncludeChildren() && !"DEPARTMENT".equals(input.getSubjectKind())))
+                || input.isIncludeChildren())
             throw new ApiException(400, "INVALID_GRANT", "请明确授权主体、能力和集合版本");
         if (input.isAllow() && mapper.subject(actor.getTenantId(), input) != 1)
             throw new ApiException(404, "NOT_FOUND", "授权主体不存在或不可用");

@@ -8,6 +8,6 @@ public class KnowledgeSubjectVO {
     /** 同企业主体UUID。 */
     String id;
 
-    /** 成员、角色或部门显示名称。 */
+    /** 成员、角色显示名称。 */
     String name;
 }

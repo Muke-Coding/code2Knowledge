@@ -34,9 +34,6 @@ public class IdentityService {
     /** 当前RBAC事实读取与企业写事务互斥，不使用会话快照授权。 */
     private final AuthorizationMapper authorization;
 
-    /** 主部门写入入口，与账户和角色同事务，企业锁下校验当前部门树。 */
-    private final com.code2knowledge.organization.mapper.OrganizationMapper organization;
-
     /** 密码单向编码组件，不存储或返回明文。 */
     private final PasswordEncoder passwords;
 
@@ -107,7 +104,7 @@ public class IdentityService {
     }
 
     /**
-     * @return 同企业成员管理/角色与部门分配/目录与来源授权所需的成员摘要，不含密码，不为空
+     * @return 同企业成员管理/角色分配/目录与来源授权所需的成员摘要，不含密码，不为空
      * @throws ApiException 无任一对应管理动作时拒绝
      */
     public List<MemberVO> members() {
@@ -115,15 +112,14 @@ public class IdentityService {
                 require(
                                 PermissionCodes.MEMBER_READ,
                                 PermissionCodes.ROLE_ASSIGN,
-                                PermissionCodes.CATALOG_GRANT,
-                                PermissionCodes.DEPARTMENT_ASSIGN)
+                                PermissionCodes.CATALOG_GRANT)
                         .getTenantId());
     }
 
     /**
-     * 原子创建普通成员、主部门、角色和审计；数据库全局登录名唯一，不支持隐式提权或重复创建幂等键。
+     * 原子创建普通成员、角色和审计；数据库全局登录名唯一，不支持隐式提权或重复创建幂等键。
      *
-     * @param input 登录名、名称、初始密码、启用主部门及至少一个本企业角色，不为空
+     * @param input 登录名、名称、初始密码、至少一个本企业角色，不为空
      * @return 新普通成员公开视图，不为空
      * @throws ApiException 权限不足或参数不合法时拒绝
      */
@@ -131,7 +127,6 @@ public class IdentityService {
     public MemberVO create(CreateMemberDTO input) {
         AccountDO actor = require(PermissionCodes.MEMBER_CREATE);
         require(PermissionCodes.ROLE_ASSIGN);
-        require(PermissionCodes.DEPARTMENT_ASSIGN);
         if (input.getUsername() == null
                 || !input.getUsername().matches("[a-z0-9][a-z0-9._-]{2,63}"))
             throw new ApiException(400, "INVALID_USERNAME", "登录名须为3到64位小写字母、数字、点、下划线或横线");
@@ -147,11 +142,8 @@ public class IdentityService {
         target.setEnabled(true);
         target.setPasswordHash(passwords.encode(input.getPassword()));
         mapper.insertAccount(target);
-        organization.assign(actor.getTenantId(), target.getId(), input.getDepartmentId(), 0);
         for (String roleId : input.getRoleIds())
             authorization.addMemberRole(actor.getTenantId(), target.getId(), roleId);
-        mapper.audit(
-                actor.getTenantId(), actor.getId(), "member.department_changed", target.getId());
         mapper.audit(actor.getTenantId(), actor.getId(), "member.roles_changed", target.getId());
         mapper.audit(actor.getTenantId(), actor.getId(), "member.created", target.getId());
         return new MemberVO(
@@ -163,15 +155,13 @@ public class IdentityService {
     }
 
     /**
-     * 企业写锁内核验初始授权，避免创建半成品成员或绕过独立分配权限；无默认角色或默认部门。
+     * 企业写锁内核验初始授权，避免创建半成品成员或绕过独立分配权限；无默认角色。
      *
      * @param tenantId 当前企业UUID，不为空
-     * @param input 新成员明确的部门与角色，不为空
-     * @throws ApiException 缺失或重复400，外企业对象404，停用部门或上级409
+     * @param input 新成员明确的角色分配，不为空
+     * @throws ApiException 缺失或重复400，外企业对象404
      */
     private void validateInitialAssignments(String tenantId, CreateMemberDTO input) {
-        if (input.getDepartmentId() == null || input.getDepartmentId().trim().isEmpty())
-            throw new ApiException(400, "DEPARTMENT_REQUIRED", "请选择所属部门");
         List<String> roles = input.getRoleIds();
         if (roles == null
                 || roles.isEmpty()
@@ -182,24 +172,6 @@ public class IdentityService {
         for (String id : roles)
             if (authorization.role(tenantId, id) == null)
                 throw new ApiException(404, "NOT_FOUND", "角色不存在");
-        List<com.code2knowledge.organization.domain.vo.DepartmentVO> rows =
-                organization.departments(tenantId);
-        String current = input.getDepartmentId();
-        java.util.Set<String> seen = new java.util.HashSet<>();
-        while (!current.isEmpty()) {
-            if (!seen.add(current) || seen.size() > 16)
-                throw new ApiException(409, "DEPARTMENT_CONFLICT", "部门层级异常，请重新加载");
-            com.code2knowledge.organization.domain.vo.DepartmentVO selected = null;
-            for (com.code2knowledge.organization.domain.vo.DepartmentVO row : rows)
-                if (row.getId().equals(current)) {
-                    selected = row;
-                    break;
-                }
-            if (selected == null) throw new ApiException(404, "NOT_FOUND", "部门不存在");
-            if (!selected.isEnabled())
-                throw new ApiException(409, "DEPARTMENT_DISABLED", "部门或上级已停用");
-            current = selected.getParentId();
-        }
     }
 
     /**
@@ -284,7 +256,6 @@ public class IdentityService {
         if (mapper.markDeleted(actor.getTenantId(), id) != 1)
             throw new ApiException(409, "RESOURCE_CHANGED", "成员已变化，请刷新列表");
         mapper.clearDeletedRoles(actor.getTenantId(), id);
-        mapper.clearDeletedDepartment(actor.getTenantId(), id);
         mapper.audit(actor.getTenantId(), actor.getId(), "member.deleted", id);
     }
 }

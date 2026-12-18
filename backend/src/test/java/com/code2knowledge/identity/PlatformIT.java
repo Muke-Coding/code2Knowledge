@@ -346,7 +346,7 @@ class PlatformIT {
     }
 
     /**
-     * 验证部门及角色必填、归属与启用门禁；任何失败均不得留下账户或新增授权。
+     * 验证角色必填和企业归属；任何失败均不得留下账户或新增授权。
      *
      * @throws Exception HTTP或数据库断言失败
      */
@@ -364,9 +364,6 @@ class PlatformIT {
                         "password",
                         "Test-Only-Password-2026"));
         Map<String, Object> invalid = new java.util.HashMap<>(body);
-        invalid.remove("departmentId");
-        createExpected(admin, invalid, 400);
-        invalid = new java.util.HashMap<>(body);
         invalid.remove("roleIds");
         createExpected(admin, invalid, 400);
         invalid = new java.util.HashMap<>(body);
@@ -377,46 +374,16 @@ class PlatformIT {
         createExpected(admin, invalid, 400);
         invalid.put("roleIds", java.util.List.of(UUID.randomUUID().toString()));
         createExpected(admin, invalid, 404);
-        String department = body.get("departmentId").toString();
-        database.update("UPDATE c2k_department SET enabled=false WHERE id=?", department);
-        createExpected(admin, body, 409);
-        database.update("UPDATE c2k_department SET enabled=true WHERE id=?", department);
-        String tenant =
-                database.queryForObject(
-                        "SELECT tenant_id FROM c2k_department WHERE id=?",
-                        String.class,
-                        department);
-        String child = UUID.randomUUID().toString();
-        database.update(
-                "INSERT INTO c2k_department(id,tenant_id,name,parent_id,sort_order,enabled) VALUES(?,?,?,?,0,true)",
-                child,
-                tenant,
-                "启用子部门",
-                department);
-        database.update("UPDATE c2k_department SET enabled=false WHERE id=?", department);
-        invalid = new java.util.HashMap<>(body);
-        invalid.put("departmentId", child);
-        createExpected(admin, invalid, 409);
-        database.update("UPDATE c2k_department SET enabled=true WHERE id=?", department);
         String foreignTenant = UUID.randomUUID().toString(),
-                foreignRole = UUID.randomUUID().toString(),
-                foreignDepartment = UUID.randomUUID().toString();
+                foreignRole = UUID.randomUUID().toString();
         database.update("INSERT INTO c2k_tenant(id,name) VALUES(?,?)", foreignTenant, "外企业创建边界");
         database.update(
                 "INSERT INTO c2k_role(id,tenant_id,name,description,built_in) VALUES(?,?,?,'合成',false)",
                 foreignRole,
                 foreignTenant,
                 "外企业角色");
-        database.update(
-                "INSERT INTO c2k_department(id,tenant_id,name,sort_order,enabled) VALUES(?,?,?,0,true)",
-                foreignDepartment,
-                foreignTenant,
-                "外企业部门");
         invalid = new java.util.HashMap<>(body);
         invalid.put("roleIds", java.util.List.of(foreignRole));
-        createExpected(admin, invalid, 404);
-        invalid = new java.util.HashMap<>(body);
-        invalid.put("departmentId", foreignDepartment);
         createExpected(admin, invalid, 404);
         assertEquals(
                 0,
@@ -435,12 +402,6 @@ class PlatformIT {
                 database.queryForObject(
                         "SELECT id FROM c2k_account WHERE username=?", String.class, username);
         assertEquals(
-                department,
-                database.queryForObject(
-                        "SELECT department_id FROM c2k_member_department WHERE member_id=?",
-                        String.class,
-                        member));
-        assertEquals(
                 role,
                 database.queryForObject(
                         "SELECT role_id FROM c2k_member_role WHERE member_id=?",
@@ -456,7 +417,7 @@ class PlatformIT {
     }
 
     /**
-     * 仅有创建动作不能通过新入口委派角色或部门，任一分配权限缺失均原子拒绝。
+     * 仅有创建动作不能通过新入口委派角色，缺失分配权限均原子拒绝。
      *
      * @throws Exception HTTP或数据库断言失败
      */
@@ -486,17 +447,9 @@ class PlatformIT {
                 "INSERT INTO c2k_role_permission(role_id,permission_code) VALUES(?,?)",
                 role,
                 "role.assign");
-        createExpected(limited, body, 403);
-        database.update(
-                "DELETE FROM c2k_role_permission WHERE role_id=? AND permission_code='role.assign'",
-                role);
-        database.update(
-                "INSERT INTO c2k_role_permission(role_id,permission_code) VALUES(?,?)",
-                role,
-                "department.assign");
-        createExpected(limited, body, 403);
+        createExpected(limited, body, 201);
         assertEquals(
-                0,
+                1,
                 database.queryForObject(
                         "SELECT count(*) FROM c2k_account WHERE username=?",
                         Integer.class,
@@ -521,7 +474,7 @@ class PlatformIT {
     }
 
     /**
-     * 为旧授权场景提供显式部门与空动作角色，不能额外赋予业务资格。
+     * 为旧授权场景提供显式空动作角色，不能额外赋予业务资格。
      *
      * @return 新建同企业组织与角色ID，均非空
      */
@@ -529,18 +482,12 @@ class PlatformIT {
         String tenant =
                 database.queryForObject(
                         "SELECT tenant_id FROM c2k_account WHERE username='admin'", String.class);
-        String department = UUID.randomUUID().toString(), role = UUID.randomUUID().toString();
-        database.update(
-                "INSERT INTO c2k_department(id,tenant_id,name,parent_id,sort_order,enabled) VALUES(?,?,?,NULL,0,true)",
-                department,
-                tenant,
-                "合成部门" + department);
+        String role = UUID.randomUUID().toString();
         database.update(
                 "INSERT INTO c2k_role(id,tenant_id,name,description,built_in) VALUES(?,?,?,'合成空动作',false)",
                 role,
                 tenant,
                 "合成角色" + role);
-        return new java.util.HashMap<>(
-                Map.of("departmentId", department, "roleIds", java.util.List.of(role)));
+        return new java.util.HashMap<>(Map.of("roleIds", java.util.List.of(role)));
     }
 }

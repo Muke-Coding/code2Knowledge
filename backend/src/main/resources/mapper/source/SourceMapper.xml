@@ -8,7 +8,7 @@
         </if>
     </sql>
 
-    <!-- 来源继承任一当前关联系统的成员或部门授权；静态参数仅来自仓库XML，先限定企业再检查启用系统。 -->
+    <!-- 来源继承任一当前关联系统的成员授权；静态参数仅来自仓库XML，先限定企业再检查启用系统。 -->
     <sql id="systemAuthorization">
         SELECT 1 FROM c2k_source_system system_binding
         WHERE system_binding.tenant_id = #{${tenantParameter}}
@@ -21,8 +21,6 @@
                     SELECT 1 FROM c2k_system_grant system_grant
                     WHERE system_grant.tenant_id = s.tenant_id AND system_grant.system_id = s.id
                       AND system_grant.member_id = ${memberExpression} AND system_grant.action = 'catalog.read'
-                ) OR EXISTS (
-                    <include refid="com.code2knowledge.organization.mapper.OrganizationMapper.departmentScope"><property name="kind" value="'SYSTEM'"/><property name="version" value="0"/></include>
                 ))
           )
     </sql>

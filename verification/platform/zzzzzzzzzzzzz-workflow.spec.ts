@@ -1,7 +1,6 @@
 /** 两批工作流验收；真实Java接口构造隔离来源/产物，验证系统组织不复制来源、业务名称和审核分流，不调用模型。 */
 import { test, expect, type Page } from '../platform-test.js';
 import { parsePlatform } from '@c2k/contracts';
-import { memberAssignments } from '../member-fixture.js';
 import { submitLogin } from '../platform-login.js';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -242,7 +241,6 @@ test('二级导航：页面独立、用途提示与仅预检权限入口', async
   await page.getByRole('button', { name: '查看页面用途', exact: true }).focus();
   await expect(page.getByRole('tooltip')).toContainText('这里不上传源码或资料正文');
   await page.keyboard.press('Escape');
-  const assignments = await memberAssignments(page);
   const role = parsePlatform(
     'Role',
     await create(page, '/api/v1/roles', { name: '仅预检导航角色', permissions: ['task.read'] }),
@@ -251,7 +249,6 @@ test('二级导航：页面独立、用途提示与仅预检权限入口', async
     username: 'precheck-navigation',
     displayName: '仅预检导航成员',
     password: 'Test-Only-Password-2026',
-    departmentId: assignments.departmentId,
     roleIds: [role.id],
   });
   const context = await browser.newContext({ baseURL: 'http://127.0.0.1:15173' });

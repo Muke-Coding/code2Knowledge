@@ -666,7 +666,7 @@ class SourceIT {
     }
 
     /**
-     * 真实升级V42至V43，验证来源授权停用且不扩大，既有系统个人及部门授权保持原标识和下级选择。
+     * 真实升级V42至当前版本，验证来源授权停用、系统授权去重、知识与证据按下级开关分别迁移。
      *
      * @throws Exception 隔离schema创建、迁移或断言失败
      */
@@ -737,6 +737,42 @@ class SourceIT {
                             tenant,
                             department,
                             source);
+                    String child = id(), other = id(), collection = id();
+                    isolated.update(
+                            "INSERT INTO c2k_department(id,tenant_id,parent_id,name) VALUES(?,?,?,?)",
+                            child,
+                            tenant,
+                            department,
+                            child);
+                    isolated.update(
+                            "INSERT INTO c2k_account(id,tenant_id,username,display_name,password_hash,role) VALUES(?,?,?,?,?,'MEMBER')",
+                            other,
+                            tenant,
+                            "child",
+                            other,
+                            "synthetic");
+                    for (String m : java.util.List.of(member, other))
+                        isolated.update(
+                                "INSERT INTO c2k_member_department(tenant_id,member_id,department_id) VALUES(?,?,?)",
+                                tenant,
+                                m,
+                                child);
+                    isolated.update(
+                            "INSERT INTO c2k_knowledge_collection(id,tenant_id,name) VALUES(?,?,?)",
+                            collection,
+                            tenant,
+                            collection);
+                    isolated.update(
+                            "INSERT INTO c2k_knowledge_grant VALUES(?,?,'DEPARTMENT',?,'KNOWLEDGE',true),(?,?,'DEPARTMENT',?,'EVIDENCE',false),(?,?,'ROLE',?,'KNOWLEDGE',false)",
+                            tenant,
+                            collection,
+                            department,
+                            tenant,
+                            collection,
+                            department,
+                            tenant,
+                            collection,
+                            id());
                     org.flywaydb.core.Flyway.configure()
                             .dataSource(dataSource)
                             .schemas(schema)
@@ -748,7 +784,7 @@ class SourceIT {
                             isolated.queryForObject(
                                     "SELECT count(*) FROM c2k_source_grant", Integer.class));
                     assertEquals(
-                            1,
+                            2,
                             isolated.queryForObject(
                                     "SELECT count(*) FROM c2k_system_grant", Integer.class));
                     assertEquals(
@@ -765,6 +801,21 @@ class SourceIT {
                             0,
                             isolated.queryForObject(
                                     "SELECT count(*) FROM c2k_permission WHERE code='source.grant'",
+                                    Integer.class));
+                    assertEquals(
+                            2,
+                            isolated.queryForObject(
+                                    "SELECT count(*) FROM c2k_knowledge_grant WHERE subject_kind='MEMBER' AND capability='KNOWLEDGE'",
+                                    Integer.class));
+                    assertEquals(
+                            0,
+                            isolated.queryForObject(
+                                    "SELECT count(*) FROM c2k_knowledge_grant WHERE subject_kind='MEMBER' AND capability='EVIDENCE'",
+                                    Integer.class));
+                    assertEquals(
+                            1,
+                            isolated.queryForObject(
+                                    "SELECT count(*) FROM c2k_knowledge_grant WHERE subject_kind='ROLE'",
                                     Integer.class));
                 } finally {
                     connection.setSchema("public");

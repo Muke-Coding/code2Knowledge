@@ -1,4 +1,4 @@
-/** 企业用户管理；参考OpenDevFlow的部门树与列表布局，保留当前创建、启停和角色分配能力，管理动作不自动获得资源内容。 */
+/** 企业用户管理；保留当前创建、启停和角色分配能力，管理动作不自动获得资源内容。 */
 import OperationNotice from './OperationNotice';
 import DeleteAction from './DeleteAction';
 import { useEffect, useRef, useState } from 'react';
@@ -14,23 +14,19 @@ import {
   Space,
   Table,
   Tag,
-  TreeSelect,
   Tooltip,
 } from 'antd';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
-import type { Department, Member, MemberDirectory, Session, Role } from '@c2k/contracts';
+import type { Member, Session, Role } from '@c2k/contracts';
 import {
   deleteMember,
   listMembers,
   listRoles,
-  listDepartments,
-  listMemberDirectory,
   createMember,
   setMemberStatus,
   failureMessage,
 } from './api';
 import { useList } from './use-list';
-import { departmentTree } from './DepartmentsPage';
 import MemberRolesDrawer from './MemberRolesDrawer';
 import SettingsDialog from './SettingsDialog';
 import SettingsFilters from './SettingsFilters';
@@ -42,8 +38,6 @@ interface Props {
 }
 /** 新成员输入；初始密码只存在于本次表单及请求中。 */
 interface MemberInput {
-  /** 本次必选主部门UUID，不能空。 */
-  departmentId: string;
   /** 本次初始角色，至少一项。 */
   roleIds: string[];
   /** 3到64位小写登录名，不允许空。 */
@@ -53,16 +47,13 @@ interface MemberInput {
   /** 16到72个非空格ASCII字符。 */
   password: string;
 }
-/** @param props 当前公开身份 @returns 部门筛选、成员列表及受权限控制的操作，部门读取失败不冒充未分配 */
+/** @param props 当前公开身份 @returns 成员列表及受权限控制的操作 */
 export default function MembersPage(props: Props) {
   const { session } = props;
   const wide = Grid.useBreakpoint().md ?? false;
   const manage = session.permissions.includes('member.create');
+  const canCreate = manage && session.permissions.includes('role.assign');
   const assign = session.permissions.includes('role.assign');
-  const readDepartments = session.permissions.includes('department.read');
-  const canCreate =
-    manage && assign && readDepartments && session.permissions.includes('department.assign');
-  const [choiceDepartments, setChoiceDepartments] = useState<Department[]>([]);
   const [roles, setRoles] = useState<Role[]>([]),
     [choicesLoading, setChoicesLoading] = useState(false),
     [choicesError, setChoicesError] = useState(''),
@@ -70,12 +61,6 @@ export default function MembersPage(props: Props) {
   const [roleMember, setRoleMember] = useState<Member | null>(null);
   const roleTrigger = useRef<HTMLElement | null>(null);
   const { items, loading, error, reload } = useList(listMembers);
-  const [departments, setDepartments] = useState<Department[]>([]),
-    [directory, setDirectory] = useState<MemberDirectory[]>([]);
-  const [orgLoading, setOrgLoading] = useState(readDepartments),
-    [orgError, setOrgError] = useState(''),
-    [attempt, setAttempt] = useState(0);
-  const [department, setDepartment] = useState('all');
   const [nameQuery, setNameQuery] = useState('');
   const [query, setQuery] = useState(''),
     [status, setStatus] = useState<string>(),
@@ -88,48 +73,17 @@ export default function MembersPage(props: Props) {
     [rowBusy, setRowBusy] = useState('');
   const [form] = Form.useForm<MemberInput>();
   const saving = useRef(false);
-  // 批量读取避免每成员一个请求；失败清除旧关联，不将网络或撤权错误解释成“未分配”。
-  useEffect(() => {
-    let active = true;
-    setDepartments([]);
-    setDirectory([]);
-    setOrgError('');
-    setDepartment('all');
-    if (!readDepartments) {
-      setOrgLoading(false);
-      return;
-    }
-    setOrgLoading(true);
-    Promise.all([listDepartments(), listMemberDirectory()])
-      .then(([rows, links]) => {
-        if (active) {
-          setDepartments(rows);
-          setDirectory(links);
-        }
-      })
-      .catch((reason) => {
-        if (active) setOrgError(failureMessage(reason));
-      })
-      .finally(() => {
-        if (active) setOrgLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [readDepartments, attempt]);
   // 每次打开重新读取可选角色；失败不复用旧选项，后端在企业锁内最终核验归属与授权。
   useEffect(() => {
     let active = true;
     setRoles([]);
-    setChoiceDepartments([]);
     setChoicesError('');
     if (!open || !canCreate) return;
     setChoicesLoading(true);
-    Promise.all([listRoles(), listDepartments()])
-      .then(([rows, options]) => {
+    listRoles()
+      .then((rows) => {
         if (active) {
           setRoles(rows);
-          setChoiceDepartments(options);
         }
       })
       .catch((reason) => {
@@ -142,36 +96,26 @@ export default function MembersPage(props: Props) {
       active = false;
     };
   }, [open, canCreate, choiceAttempt]);
-  /** @returns 重新读取成员及部门关联，不保留可能失效的部门结果 */
+  /** @returns 重新读取成员 */
   function refresh(): void {
     void reload();
-    setAttempt((value) => value + 1);
   }
-  /** @returns 原子应用当前筛选草稿并回到第一页，部门选择保持独立 */
+  /** @returns 原子应用当前筛选草稿并回到第一页 */
   function search(): void {
     setFilter({ query: query.trim(), name: nameQuery.trim(), status: status ?? '' });
     setPage(1);
   }
-  /** @returns 清空名称、状态和部门选择，恢复全部成员 */
+  /** @returns 清空名称、状态，恢复全部成员 */
   function reset(): void {
     setQuery('');
     setNameQuery('');
     setStatus(undefined);
     setFilter({ query: '', name: '', status: '' });
-    setDepartment('all');
     setPage(1);
   }
   /** @param values 校验后的成员表单 @returns 创建成功后清空密码并刷新；失败清空密码且保留其他输入 */
   async function submit(values: MemberInput): Promise<void> {
-    if (
-      saving.current ||
-      !canCreate ||
-      choicesLoading ||
-      choicesError ||
-      !availableDepartments.length ||
-      !roles.length
-    )
-      return;
+    if (saving.current || !canCreate || choicesLoading || choicesError || !roles.length) return;
     saving.current = true;
     setBusy(true);
     setMutationError('');
@@ -205,23 +149,13 @@ export default function MembersPage(props: Props) {
     }
   }
   const visible = items.filter((member) => {
-    const departmentId = directory.find((link) => link.memberId === member.id)?.departmentId;
     return (
       member.username.toLowerCase().includes(filter.query.toLowerCase()) &&
       member.displayName.toLowerCase().includes(filter.name.toLowerCase()) &&
-      (!filter.status || String(member.enabled) === filter.status) &&
-      (department === 'all' || departmentId === department)
+      (!filter.status || String(member.enabled) === filter.status)
     );
   });
-  const availableDepartments = choiceDepartments.filter((row) => {
-    let current: Department | undefined = row;
-    while (current) {
-      if (!current.enabled) return false;
-      current = choiceDepartments.find((parent) => parent.id === current?.parentId);
-    }
-    return true;
-  });
-  const tableLoading = loading || orgLoading;
+  const tableLoading = loading;
   return (
     <section className="settings-page">
       <header className="page-heading">
@@ -260,27 +194,6 @@ export default function MembersPage(props: Props) {
             ]}
           />
         </Form.Item>
-        {readDepartments && (
-          <Form.Item label="所属部门">
-            <TreeSelect
-              aria-label="成员部门"
-              showSearch
-              treeDefaultExpandAll
-              treeNodeFilterProp="title"
-              value={department}
-              onChange={(value: string) => {
-                setDepartment(value);
-                setPage(1);
-              }}
-              disabled={orgLoading || !!orgError}
-              treeData={[
-                { value: 'all', title: '全部成员' },
-                { value: '', title: '未分配部门' },
-                ...departmentTree(departments),
-              ]}
-            />
-          </Form.Item>
-        )}
       </SettingsFilters>
 
       {!open && mutationError && (
@@ -301,15 +214,6 @@ export default function MembersPage(props: Props) {
           className="form-alert"
         />
       )}
-      {orgError && (
-        <Alert
-          type="error"
-          role="alert"
-          message={`部门信息加载失败：${orgError}`}
-          action={<Button onClick={refresh}>重新加载</Button>}
-          className="form-alert"
-        />
-      )}
       <div className="data-surface">
         <ListToolbar
           title="成员列表"
@@ -325,7 +229,7 @@ export default function MembersPage(props: Props) {
                 刷新
               </Button>
               {manage && (
-                <Tooltip title={canCreate ? undefined : '需要角色分配、部门读取与部门分配权限'}>
+                <Tooltip title={canCreate ? undefined : '需要角色分配权限'}>
                   <span>
                     <Button
                       disabled={!canCreate}
@@ -347,7 +251,7 @@ export default function MembersPage(props: Props) {
         />
         <Table<Member>
           rowKey="id"
-          dataSource={error || orgError || tableLoading ? [] : visible}
+          dataSource={error || tableLoading ? [] : visible}
           loading={tableLoading}
           pagination={{
             current: Math.min(page, Math.max(1, Math.ceil(visible.length / pageSize))),
@@ -360,34 +264,18 @@ export default function MembersPage(props: Props) {
               setPageSize(size);
             },
           }}
-          scroll={{ x: 910 }}
+          scroll={{ x: 780 }}
           locale={{
             emptyText: (
               <Empty
                 image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={error || orgError ? '列表加载失败' : '暂无匹配成员'}
+                description={error ? '列表加载失败' : '暂无匹配成员'}
               />
             ),
           }}
           columns={[
             { title: '登录名', dataIndex: 'username', width: 180, ellipsis: true },
             { title: '姓名', dataIndex: 'displayName', width: 160, ellipsis: true },
-            ...(readDepartments
-              ? [
-                  {
-                    title: '所属部门',
-                    key: 'department',
-                    width: 160,
-                    ellipsis: true,
-                    render: (_: unknown, member: Member) =>
-                      departments.find(
-                        (row) =>
-                          row.id ===
-                          directory.find((link) => link.memberId === member.id)?.departmentId,
-                      )?.name ?? '未分配',
-                  },
-                ]
-              : []),
             {
               title: '基础身份',
               dataIndex: 'role',
@@ -473,13 +361,7 @@ export default function MembersPage(props: Props) {
         title="添加成员"
         open={open}
         busy={busy}
-        saveDisabled={
-          !canCreate ||
-          choicesLoading ||
-          !!choicesError ||
-          !availableDepartments.length ||
-          !roles.length
-        }
+        saveDisabled={!canCreate || choicesLoading || !!choicesError || !roles.length}
         isDirty={() => form.isFieldsTouched()}
         onSave={() => form.submit()}
         saveText="创建成员"
@@ -506,9 +388,6 @@ export default function MembersPage(props: Props) {
               <Button onClick={() => setChoiceAttempt((value) => value + 1)}>重新加载选项</Button>
             }
           />
-        )}
-        {!choicesLoading && !choicesError && !availableDepartments.length && (
-          <Alert type="warning" showIcon message="暂无可用部门，请先在部门管理中创建或启用部门" />
         )}
         {!choicesLoading && !choicesError && !roles.length && (
           <Alert type="warning" showIcon message="暂无可用角色，请先在角色管理中创建角色" />
@@ -538,21 +417,6 @@ export default function MembersPage(props: Props) {
               <Input maxLength={80} />
             </Form.Item>
           </div>
-          <Form.Item
-            name="departmentId"
-            label="所属部门"
-            rules={[{ required: true, message: '请选择所属部门' }]}
-          >
-            <TreeSelect
-              aria-label="所属部门"
-              showSearch
-              treeDefaultExpandAll
-              treeNodeFilterProp="title"
-              placeholder="请选择部门"
-              loading={choicesLoading}
-              treeData={departmentTree(availableDepartments)}
-            />
-          </Form.Item>
           <Form.Item
             name="roleIds"
             label="角色"

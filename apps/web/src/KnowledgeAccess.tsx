@@ -1,7 +1,7 @@
-/** 已发布知识资源授权面板；成员/角色/部门与知识/证据能力分别配置，不增加角色动作或来源分析权。 */
+/** 已发布知识资源授权面板；成员/角色与知识/证据能力分别配置，不增加角色动作或来源分析权。 */
 import OperationNotice from './OperationNotice';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Button, Checkbox, Form, Modal, Popconfirm, Select, Space, Table, Tag } from 'antd';
+import { Button, Form, Modal, Popconfirm, Select, Space, Table, Tag } from 'antd';
 import type { KnowledgeCollection, KnowledgeGrant, KnowledgeSubject } from '@c2k/contracts';
 import {
   failureMessage,
@@ -21,13 +21,12 @@ interface Props {
   /** 管理窗口关闭，调用方重查控制版本。 */
   onClose: () => void;
 }
-/** @param props 已核可见的集合元数据 @returns 可分页搜索主体、精确授权及撤销，不自动选择下级 */
+/** @param props 已核可见的集合元数据 @returns 可分页搜索主体、精确授权及撤销 */
 export default function KnowledgeAccess(props: Props) {
   const [collection, setCollection] = useState(props.collection),
     [kind, setKind] = useState('MEMBER'),
     [subject, setSubject] = useState<string>(),
-    [capability, setCapability] = useState('KNOWLEDGE'),
-    [includeChildren, setIncludeChildren] = useState(false);
+    [capability, setCapability] = useState('KNOWLEDGE');
   const [keyword, setKeyword] = useState(''),
     [subjectPage, setSubjectPage] = useState(1),
     [grantPage, setGrantPage] = useState(1),
@@ -144,12 +143,10 @@ export default function KnowledgeAccess(props: Props) {
                 setSubjects([]);
                 setSubjectPage(1);
                 setKeyword('');
-                setIncludeChildren(false);
               }}
               options={[
                 { value: 'MEMBER', label: '成员' },
                 { value: 'ROLE', label: '角色' },
-                { value: 'DEPARTMENT', label: '部门' },
               ]}
             />
           </Form.Item>
@@ -187,17 +184,6 @@ export default function KnowledgeAccess(props: Props) {
             </Button>
           )}
         </Form.Item>
-        {kind === 'DEPARTMENT' && (
-          <Form.Item>
-            <Checkbox
-              checked={includeChildren}
-              disabled={busy}
-              onChange={(event) => setIncludeChildren(event.target.checked)}
-            >
-              包含下级部门
-            </Checkbox>
-          </Form.Item>
-        )}
         <Button
           type="primary"
           loading={busy}
@@ -205,7 +191,7 @@ export default function KnowledgeAccess(props: Props) {
           onClick={() =>
             subject &&
             void change(
-              { subjectKind: kind, subjectId: subject, capability, includeChildren },
+              { subjectKind: kind, subjectId: subject, capability, includeChildren: false },
               true,
             )
           }
@@ -227,8 +213,7 @@ export default function KnowledgeAccess(props: Props) {
             title: '类型',
             dataIndex: 'subjectKind',
             width: 80,
-            render: (value: string) =>
-              ({ MEMBER: '成员', ROLE: '角色', DEPARTMENT: '部门' })[value] ?? value,
+            render: (value: string) => ({ MEMBER: '成员', ROLE: '角色' })[value] ?? value,
           },
           {
             title: '能力',
@@ -239,12 +224,6 @@ export default function KnowledgeAccess(props: Props) {
                 {value === 'EVIDENCE' ? '必要证据' : '业务知识'}
               </Tag>
             ),
-          },
-          {
-            title: '下级',
-            dataIndex: 'includeChildren',
-            width: 90,
-            render: (value: boolean) => (value ? '包含' : '不包含'),
           },
           {
             title: <span className="table-action-heading">操作</span>,
