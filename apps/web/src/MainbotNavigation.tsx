@@ -1,7 +1,7 @@
 /** 首页会话侧栏；只读取本人会话，入口不改变业务权限，刷新与浏览器历史沿用会话URL。 */
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Alert, Button, Empty, Spin, theme } from 'antd';
+import { Alert, Button, Input, Empty, Spin, theme } from 'antd';
 import { MessageOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { MainbotSession } from '@c2k/contracts';
 import { failureMessage, listMainbotSessions } from './api';
@@ -15,6 +15,7 @@ export default function MainbotNavigation(props: {
   const [params] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
+  const [query, setQuery] = useState('');
   const [sessions, setSessions] = useState<MainbotSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -71,6 +72,15 @@ export default function MainbotNavigation(props: {
           onClick={() => setRevision((value) => value + 1)}
         />
       </div>
+      {sessions.length > 0 && (
+        <Input
+          allowClear
+          aria-label="搜索历史会话"
+          placeholder="搜索历史会话"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      )}
       {error && <Alert type="error" message={error} />}
       {loading ? (
         <Spin size="small" />
@@ -78,18 +88,20 @@ export default function MainbotNavigation(props: {
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无会话" />
       ) : null}
       <nav aria-label="会话导航">
-        {sessions.map((item) => (
-          <Link
-            key={item.id}
-            to={`/home?session=${encodeURIComponent(item.id)}`}
-            className={`mainbot-history-link${params.get('session') === item.id ? ' selected' : ''}`}
-            aria-current={params.get('session') === item.id ? 'page' : undefined}
-            onClick={props.onNavigate}
-          >
-            <MessageOutlined aria-hidden />
-            <span>{item.title}</span>
-          </Link>
-        ))}
+        {sessions
+          .filter((item) => item.title.toLowerCase().includes(query.trim().toLowerCase()))
+          .map((item) => (
+            <Link
+              key={item.id}
+              to={`/home?session=${encodeURIComponent(item.id)}`}
+              className={`mainbot-history-link${params.get('session') === item.id ? ' selected' : ''}`}
+              aria-current={params.get('session') === item.id ? 'page' : undefined}
+              onClick={props.onNavigate}
+            >
+              <MessageOutlined aria-hidden />
+              <span>{item.title}</span>
+            </Link>
+          ))}
       </nav>
     </div>
   );

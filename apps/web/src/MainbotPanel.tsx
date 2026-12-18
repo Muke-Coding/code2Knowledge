@@ -1,11 +1,11 @@
-/** Mainbot 动态业务面板；预览平台返回的实际对象和不可变确认参数，不根据模型文本自行执行。 */
-import { useState } from 'react';
+/** Mainbot 对话操作卡片；预览平台返回的实际对象和不可变确认参数，不根据模型文本自行执行。 */
+import { useEffect, useState } from 'react';
 import {
   Alert,
   Button,
   Collapse,
   Descriptions,
-  Drawer,
+  Checkbox,
   Empty,
   Form,
   Input,
@@ -13,36 +13,21 @@ import {
   Space,
   Table,
   Tag,
-  Tooltip,
 } from 'antd';
-import { CloseOutlined, ExpandOutlined, FileTextOutlined, ShrinkOutlined } from '@ant-design/icons';
-import { parsePlatform, type MainbotAction, type MainbotSession } from '@c2k/contracts';
+import { FileTextOutlined } from '@ant-design/icons';
+import { parsePlatform, type MainbotAction } from '@c2k/contracts';
 import { Link } from 'react-router-dom';
 import CandidateAssets from './CandidateAssets';
 import MainbotMarkdown from './MainbotMarkdown';
 import { ExecutionLogReader } from './execution-log-reader';
-import {
-  mainbotDisplayMessages,
-  mainbotFieldNames,
-  mainbotObject,
-  mainbotStateNames,
-  mainbotTime,
-  mainbotToolData,
-  mainbotToolNames,
-} from './mainbot-model';
+import { mainbotFieldNames, mainbotObject, mainbotStateNames, mainbotTime } from './mainbot-model';
 
-/** 当前面板由用户选择，工具结果与确认单都来自已鉴权会话。 */
+import { getAnalysis } from './api';
+/** 对话内操作卡片，只接受服务端确认单。 */
 interface Props {
-  /** 当前本人会话。 */
-  session: MainbotSession;
-  /** 当前选中的工具消息或确认单标识。 */
-  selected: string;
-  /** 关闭面板，保持会话。 */
-  onClose: () => void;
-  /** 抽屉是否铺满视口。 */
-  expanded: boolean;
-  /** 切换面板宽度，不改变当前操作。 */
-  onExpand: () => void;
+  /** 用户可用的后续动作。 */ permissions: string[];
+  /** 本条工具回执对应的操作。 */ action: MainbotAction;
+  /** 发送新的执行提议，不能直接写入。 */ onAsk: (intent: string) => void;
   /** 当前有写请求在途。 */
   busy: boolean;
   /** 会话有执行中的模型轮次，不能同时确认写入。 */
@@ -89,7 +74,6 @@ export function MainbotValue(props: {
   /** 字段名，用于语义标签。 */ name?: string;
   /** 工具阅读投影不打开原始对象详情。 */ compact?: boolean;
 }) {
-  const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
   const { value, name = '' } = props;
   if (Array.isArray(value)) {
     if (!value.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无记录" />;
@@ -148,37 +132,29 @@ export function MainbotValue(props: {
                 : {}),
               render: (item: unknown) => (
                 <span className="mainbot-cell">
-                  {typeof item === 'object' ? '查看详情' : scalar(item, key)}
+                  {item !== null && typeof item === 'object' ? '展开行查看' : scalar(item, key)}
                 </span>
               ),
             })),
-            ...(props.compact
-              ? []
-              : [
-                  {
-                    key: '_actions',
-                    title: '操作',
-                    width: 76,
-                    align: 'center' as const,
-                    render: (_: unknown, row: Record<string, unknown>) => (
-                      <Button
-                        type="link"
-                        size="small"
-                        onClick={() => {
-                          const { _row: _index, ...content } = row;
-                          setDetail(content);
-                        }}
-                      >
-                        查看
-                      </Button>
-                    ),
-                  },
-                ]),
           ]}
-        />
-        <Drawer title="记录详情" open={detail !== null} onClose={() => setDetail(null)} width={560}>
-          <MainbotValue value={detail} />
-        </Drawer>
+          expandable={
+            props.compact &&
+            fields.length <= 6 &&
+            fields.every((key) => columns.includes(key)) &&
+            !value.some((item) =>
+              Object.values(mainbotObject(item) ?? {}).some(
+                (v) => v !== null && typeof v === 'object',
+              ),
+            )
+              ? {}
+              : {
+                  expandedRowRender: (row) => {
+                    const { _row: _index, ...content } = row;
+                    return <MainbotValue value={content} />;
+                  },
+                }
+          }
+        />{' '}
       </>
     );
   }
@@ -270,7 +246,7 @@ function ReviseWorkorders(props: {
       });
       props.onClose();
     } catch {
-      setError('修改方案未提交，请重试；已拒绝的旧方案不会执行。');
+      setError('未能提交修改，请检查当前输入和操作状态。');
     } finally {
       setBusy(false);
     }
@@ -285,7 +261,7 @@ function ReviseWorkorders(props: {
       keyboard={!busy}
       cancelButtonProps={{ disabled: busy }}
       confirmLoading={busy}
-      okText="生成修改方案"
+      okText="拒绝原方案并重新提议"
       onOk={() => void save().catch(() => undefined)}
       width={640}
     >
@@ -426,12 +402,39 @@ function ToolLogs(props: ToolLogsProps) {
 }
 
 /** @param props 实际工具结果与当前系统固定配置 @returns 合法成果目录阅读或语义化结果，不把任意 JSON 渲染为可执行控件 */
-function ToolContent(props: {
+export function ToolContent(props: {
   /** 真实工具名。 */ name: string;
   /** 已持久化业务结果。 */ data: Record<string, unknown>;
   /** 可查看页面路由。 */ routes: string[];
 }) {
   const { data, name } = props;
+  if (name === 'get_knowledge') {
+    const content = mainbotObject(data.content);
+    const body = content?.content ?? content?.body ?? data.content;
+    if (typeof body === 'string') return <MainbotMarkdown content={body} />;
+  }
+  if (name === 'list_workorders' && Array.isArray(data.items) && data.items.length)
+    return (
+      <div>
+        {data.items.map((item, i) => {
+          const row = mainbotObject(item) ?? {};
+          const definition = mainbotObject(row.definition);
+          return (
+            <div className="mainbot-plan-row" key={i}>
+              <details>
+                <summary>{String(definition?.name ?? row.name ?? '逆向工单')}</summary>
+                <MainbotValue value={businessValue(row)} compact />
+              </details>
+              {scalar(row.state, 'state')}
+              {props.routes.includes('/workorders') && typeof row.id === 'string' && (
+                <Link to={'/workorders?workorder=' + encodeURIComponent(row.id)}>查看</Link>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+  if (name === 'get_execution_status') return <ExecutionStatus data={data} />;
   if (name === 'get_execution_logs' && Array.isArray(data.items))
     return <ToolLogs items={data.items} />;
   if (name === 'list_artifacts') {
@@ -462,80 +465,189 @@ function ToolContent(props: {
   return <MainbotValue value={businessValue(data)} compact />;
 }
 
-/** @param props 当前本人会话和明确操作回调 @returns 可关闭、可扩展的抽屉业务内容，确认始终针对服务端参数 */
+/** @param props 已鉴权的任务快照 @returns 仅在当前尝试活动期间追踪服务端状态 */
+function ExecutionStatus(props: {
+  /** 任务初始值。 */ data: Record<string, unknown>;
+  /** 后续操作由用户发送意图。 */ controls?: Props;
+}) {
+  const { id, attemptId } = props.data;
+  const [live, setLive] = useState<Record<string, unknown> | null>(null);
+  const [failed, setFailed] = useState(false);
+  const state = String((live ?? props.data).state);
+  useEffect(() => {
+    if (typeof id !== 'string' || !['RUNNING', 'QUEUED'].includes(state)) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    /** @returns 同一尝试的最新状态，失权时清空快照 */
+    async function refresh() {
+      try {
+        const task = await getAnalysis(String(id));
+        if (!active) return;
+        if (attemptId && task.attemptId !== attemptId) {
+          setFailed(true);
+          return;
+        }
+        setLive({ ...task });
+        if (task.state === state) timer = setTimeout(() => void refresh(), 4000);
+      } catch {
+        if (active) setFailed(true);
+      }
+    }
+    void refresh();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [id, attemptId, state]);
+  if (failed) return <Alert type="warning" message="无法更新本次执行，请在逆向工单中查看" />;
+  const task = live ?? props.data;
+  const controls = props.controls;
+  const workorder = controls?.action.arguments.workorderId;
+  const next = ['QUEUED', 'RUNNING'].includes(state)
+    ? ['analysis.cancel', '取消执行']
+    : ['FAILED', 'EXPIRED', 'CANCELLED'].includes(state)
+      ? ['analysis.retry', '重试执行']
+      : state === 'SUCCEEDED' && task.candidateId
+        ? ['review.submit', '提交审核']
+        : null;
+  return (
+    <div className="mainbot-execution">
+      <strong>{String(task.name ?? '逆向任务')}</strong>
+      {scalar(state, 'state')}
+      <div>
+        {scalar(task.deviceName)} · {scalar(task.agentId, 'agentId')} ·{' '}
+        {scalar(task.updatedAt, 'updatedAt')}
+      </div>
+      {task.message ? <p>{String(task.message)}</p> : null}
+      <Space wrap>
+        {controls && typeof workorder === 'string' && controls.routes.includes('/workorders') && (
+          <Link to={'/workorders?workorder=' + encodeURIComponent(workorder)}>查看工单</Link>
+        )}
+        {controls && next && controls.permissions.includes(next[0]!) && (
+          <Button
+            size="small"
+            disabled={controls.busy || controls.running}
+            onClick={() =>
+              controls.onAsk('请为任务 ' + String(id) + ' 提出' + next[1] + '的确认单')
+            }
+          >
+            提议{next[1]}
+          </Button>
+        )}
+      </Space>
+    </div>
+  );
+}
+/** @param props 已确认或待处理的操作 @returns 原位更新状态的对话卡片 */
 export default function MainbotPanel(props: Props) {
   const [confirming, setConfirming] = useState<MainbotAction | null>(null),
     [editing, setEditing] = useState<MainbotAction | null>(null);
-  const action = props.session.actions.find((item) => `action:${item.id}` === props.selected);
-  const message = mainbotDisplayMessages(props.session.messages).find(
-    (item) => `tool:${item.id}` === props.selected,
-  );
-  const data = message && mainbotToolData(message.content);
-  const title =
-    action?.title ??
-    (message ? (mainbotToolNames[message.toolName] ?? message.toolName) : '业务面板');
-  const canConfirm = action?.status === 'PENDING' && !props.running;
+  const { action } = props;
+  const orders =
+    action.toolName === 'create_workorders' && Array.isArray(action.arguments.workorders)
+      ? action.arguments.workorders
+      : [];
+  const [excluded, setExcluded] = useState<number[]>([]);
+  const selection = orders.filter((_, i) => !excluded.includes(i));
+  const canConfirm = action.status === 'PENDING' && !props.running;
+  const created =
+    action.status === 'SUCCEEDED' && orders.length > 0 && Array.isArray(action.result.items)
+      ? action.result.items
+      : [];
   return (
-    <section className="mainbot-business" aria-label="业务面板">
+    <section className="mainbot-business" aria-label="操作卡片">
       <header className="mainbot-panel-heading">
-        <strong>{title}</strong>
-        <Space size={2}>
-          <Tooltip title={props.expanded ? '恢复宽度' : '展开面板'}>
-            <Button
-              type="text"
-              icon={props.expanded ? <ShrinkOutlined /> : <ExpandOutlined />}
-              aria-label={props.expanded ? '恢复宽度' : '展开面板'}
-              onClick={props.onExpand}
-            />
-          </Tooltip>
-          <Button
-            type="text"
-            icon={<CloseOutlined />}
-            aria-label="关闭业务面板"
-            onClick={props.onClose}
-          />
-        </Space>
+        <strong>{action.title}</strong>{' '}
+        <div className="mainbot-action-state">
+          <Tag color={statusColor(action.status)}>
+            {action.status === 'SUCCEEDED' &&
+            ['start_workorder', 'retry_execution'].includes(action.toolName)
+              ? '已受理'
+              : (mainbotStateNames[action.status] ?? action.status)}
+          </Tag>
+          <time>{mainbotTime(action.createdAt)}</time>
+        </div>
       </header>
       <div className="mainbot-panel-content">
-        {action ? (
+        {' '}
+        {action.error && <Alert type="error" message={action.error} />}
+        {orders.length ? (
           <>
-            <div className="mainbot-action-state">
-              <Tag color={statusColor(action.status)}>
-                {mainbotStateNames[action.status] ?? action.status}
-              </Tag>
-              <time>{mainbotTime(action.createdAt)}</time>
-            </div>
-            {action.error && <Alert type="error" message={action.error} />}
-            <MainbotValue value={action.arguments} />
-            {action.status === 'SUCCEEDED' && (
-              <>
-                <div className="mainbot-section-label">执行结果</div>
-                <MainbotValue value={action.result} />
-                {props.routes.includes('/workorders') &&
-                  action.toolName === 'create_workorders' &&
-                  Array.isArray(action.result.items) && (
-                    <Space direction="vertical">
-                      {action.result.items.map((value) => {
-                        const item = mainbotObject(value);
-                        const definition = mainbotObject(item?.definition);
-                        return item && typeof item.id === 'string' ? (
-                          <Link
-                            key={item.id}
-                            to={`/workorders?workorder=${encodeURIComponent(item.id)}`}
-                          >
-                            查看{typeof definition?.name === 'string' ? definition.name : '工单'}
-                          </Link>
-                        ) : null;
-                      })}
-                    </Space>
+            {orders.map((raw, i) => {
+              const order = mainbotObject(raw) ?? {};
+              const result = mainbotObject(created[i]);
+              const name = String(order.name ?? '工单 ' + (i + 1));
+              return (
+                <div className="mainbot-plan-row" key={i}>
+                  {canConfirm && orders.length > 1 && (
+                    <Checkbox
+                      aria-label={'选择' + name}
+                      disabled={props.busy}
+                      checked={!excluded.includes(i)}
+                      onChange={(e) =>
+                        setExcluded((old) =>
+                          e.target.checked ? old.filter((v) => v !== i) : [...old, i],
+                        )
+                      }
+                    />
                   )}
-              </>
+                  <details>
+                    <summary>
+                      {name}
+                      {Array.isArray(order.sources) && <span>{order.sources.length} 项来源</span>}
+                    </summary>
+                    <MainbotValue value={order} />
+                  </details>
+                  {props.routes.includes('/workorders') && typeof result?.id === 'string' && (
+                    <Link
+                      aria-label={'查看' + name}
+                      to={'/workorders?workorder=' + encodeURIComponent(result.id)}
+                    >
+                      查看
+                    </Link>
+                  )}
+                </div>
+              );
+            })}
+            {Object.keys(action.arguments).length > 1 && (
+              <MainbotValue
+                value={Object.fromEntries(
+                  Object.entries(action.arguments).filter(([k]) => k !== 'workorders'),
+                )}
+              />
             )}
           </>
-        ) : data && message ? (
-          <ToolContent key={message.id} name={message.toolName} data={data} routes={props.routes} />
+        ) : action.status === 'SUCCEEDED' ? (
+          <details>
+            <summary>操作参数</summary>
+            <MainbotValue value={action.arguments} />
+          </details>
         ) : (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="选择一项业务内容" />
+          <MainbotValue value={action.arguments} />
+        )}
+        {action.status === 'SUCCEEDED' && (
+          <>
+            {created.length ? (
+              <div className="mainbot-created">已创建 {created.length} 个工单草稿</div>
+            ) : ['start_workorder', 'retry_execution'].includes(action.toolName) ? (
+              <ExecutionStatus data={action.result} controls={props} />
+            ) : (
+              <MainbotValue value={businessValue(action.result)} compact />
+            )}
+          </>
+        )}
+        {created.length > 0 && props.permissions.includes('analysis.create') && !props.running && (
+          <Button
+            disabled={props.busy}
+            onClick={() =>
+              props.onAsk(
+                '请为以下已创建的工单逐一提出开始逆向的确认单：' +
+                  created.map((item) => mainbotObject(item)?.id).join('、'),
+              )
+            }
+          >
+            提议开始逆向
+          </Button>
         )}
       </div>
       {action?.status === 'PENDING' && (
@@ -547,23 +659,35 @@ export default function MainbotPanel(props: Props) {
             >
               拒绝
             </Button>
-            {action.toolName === 'create_workorders' && (
-              <Button disabled={props.busy || props.running} onClick={() => setEditing(action)}>
-                调整方案
+            {orders.length > 0 && (
+              <Button
+                disabled={props.busy || props.running || !selection.length}
+                onClick={() =>
+                  setEditing({
+                    ...action,
+                    arguments: { ...action.arguments, workorders: selection },
+                  })
+                }
+              >
+                {excluded.length ? '调整所选 ' + selection.length + ' 项' : '调整方案'}
               </Button>
             )}
-            <Button
-              type="primary"
-              disabled={!canConfirm || props.busy}
-              loading={props.busy}
-              onClick={() => setConfirming(action)}
-            >
-              {props.running ? '等待本轮结束' : `确认${action.title}`}
-            </Button>
-          </Space>
+            {!excluded.length && (
+              <>
+                <Button
+                  type="primary"
+                  disabled={!canConfirm || props.busy}
+                  loading={props.busy}
+                  onClick={() => setConfirming(action)}
+                >
+                  {props.running ? '等待本轮结束' : `确认${action.title}`}
+                </Button>
+              </>
+            )}
+          </Space>{' '}
         </footer>
       )}
-      {confirming && (
+      {confirming && canConfirm && (
         <Modal
           title={`确认${confirming.title}`}
           open
@@ -598,11 +722,18 @@ export default function MainbotPanel(props: Props) {
             />
           )}
           <div className="mainbot-confirm-parameters">
-            <MainbotValue value={confirming.arguments} />
+            {Object.keys(confirming.arguments).length === 1 &&
+            Array.isArray(confirming.arguments.workorders) ? (
+              confirming.arguments.workorders.map((item, i) => (
+                <MainbotValue key={i} value={item} />
+              ))
+            ) : (
+              <MainbotValue value={confirming.arguments} />
+            )}
           </div>
         </Modal>
       )}
-      {editing && (
+      {editing && canConfirm && (
         <ReviseWorkorders
           action={editing}
           onClose={() => setEditing(null)}

@@ -11,7 +11,6 @@ import {
   Select,
   Space,
   Spin,
-  Table,
   Tag,
   Tooltip,
   theme,
@@ -22,11 +21,9 @@ import {
   FileSearchOutlined,
   LaptopOutlined,
   FolderOutlined,
-  HistoryOutlined,
   LoadingOutlined,
   MessageOutlined,
   PlusOutlined,
-  ReloadOutlined,
   RobotOutlined,
   StopOutlined,
   UnorderedListOutlined,
@@ -35,7 +32,7 @@ import type { CatalogSystem, Device, MainbotAction, MainbotSession, Session } fr
 import ExecutionAgentSelect from './ExecutionAgentSelect';
 import OperationNotice from './OperationNotice';
 import MainbotMarkdown from './MainbotMarkdown';
-import MainbotPanel from './MainbotPanel';
+import MainbotPanel, { ToolContent } from './MainbotPanel';
 import {
   ApiFailure,
   cancelMainbotTurn,
@@ -45,14 +42,12 @@ import {
   deviceRuntimes,
   getMainbotSession,
   listDevices,
-  listMainbotSessions,
   listMainbotSystems,
   sendMainbotMessage,
 } from './api';
 import {
   mainbotDisplayMessages,
   mainbotStateNames,
-  mainbotTime,
   mainbotToolData,
   mainbotToolNames,
 } from './mainbot-model';
@@ -106,10 +101,7 @@ export default function MainbotPage(props: {
   const [input, setInput] = useState(''),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState('');
-  const [historyOpen, setHistoryOpen] = useState(false),
-    [history, setHistory] = useState<MainbotSession[]>([]),
-    [historyLoading, setHistoryLoading] = useState(false),
-    [historyError, setHistoryError] = useState('');
+  const [previewWidth, setPreviewWidth] = useState(760);
   const [panel, setPanel] = useState(''),
     [panelExpanded, setPanelExpanded] = useState(false);
   const messagesEnd = useRef<HTMLDivElement>(null),
@@ -117,8 +109,7 @@ export default function MainbotPage(props: {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const busyRef = useRef(false),
     mutation = useRef(0),
-    pending = useRef<PendingMessage | null>(null),
-    lastPanel = useRef('');
+    pending = useRef<PendingMessage | null>(null);
   const currentDeviceId = Form.useWatch('deviceId', form) as string | undefined;
   const running = activeTurn(conversation);
   const routes = useMemo(
@@ -129,6 +120,10 @@ export default function MainbotPage(props: {
     () => mainbotDisplayMessages(conversation?.messages ?? []),
     [conversation?.messages],
   );
+  const activeSession = useRef(selectedId);
+  useEffect(() => {
+    activeSession.current = selectedId;
+  }, [selectedId]);
   const current = conversation?.id === selectedId ? conversation : null;
   const currentSystem = systems.find((item) => item.id === current?.systemId);
   const currentDevice = devices.find((item) => item.id === current?.deviceId);
@@ -199,7 +194,6 @@ export default function MainbotPage(props: {
     setPanel('');
     setPanelExpanded(false);
     setError('');
-    lastPanel.current = '';
     if (!selectedId) {
       setLoading(false);
       return;
@@ -246,41 +240,6 @@ export default function MainbotPage(props: {
     };
   }, [selectedId, retry]);
 
-  useEffect(() => {
-    if (!historyOpen) return;
-    let active = true;
-    setHistoryLoading(true);
-    setHistoryError('');
-    setHistory([]);
-    void listMainbotSessions()
-      .then((value) => {
-        if (active) setHistory(value);
-      })
-      .catch((reason: unknown) => {
-        if (active) setHistoryError(failureMessage(reason));
-      })
-      .finally(() => {
-        if (active) setHistoryLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [historyOpen]);
-
-  // 只读结果由用户主动打开，避免执行中抽屉不断遮挡对话；新确认单仅提示一次。
-  useEffect(() => {
-    if (!current) return;
-    const action = current.actions.filter((item) => item.status === 'PENDING').at(-1);
-    const tool = displayed
-      .filter((item) => item.role === 'tool' && mainbotToolData(item.content))
-      .at(-1);
-    const next = action ? `action:${action.id}` : tool ? `tool:${tool.id}` : '';
-    if (next && next !== lastPanel.current) {
-      lastPanel.current = next;
-      if (action) setPanel(next);
-    }
-  }, [current, displayed]);
-
   const latestContent = displayed.at(-1)?.content;
   useEffect(() => {
     const pane = messagesPane.current;
@@ -294,8 +253,8 @@ export default function MainbotPage(props: {
     setConversation(value);
   }
 
-  /** @param content 本次用户意图；为空时使用输入框 @returns 明确发送后才创建会话和消息，网络失败保留原幂等键与输入 */
-  async function send(content = input): Promise<void> {
+  /** @param content 本次用户意图；为空时使用输入框 @param revising 是否重新提议工单 @returns 明确发送后才创建会话和消息，网络失败保留原幂等键与输入 */
+  async function send(content = input, revising = false): Promise<void> {
     if (busyRef.current || running || !content.trim()) return;
     let configuration: Configuration;
     try {
@@ -337,11 +296,16 @@ export default function MainbotPage(props: {
         setParams(next);
       }
       const updated = await sendMainbotMessage(request.sessionId, request.id, request.content);
+      if (current && activeSession.current !== current.id) return;
       accept(updated);
       setInput('');
       pending.current = null;
     } catch (reason) {
-      setError(failureMessage(reason));
+      setError(
+        revising
+          ? '旧方案已拒绝，修改未发送，请在输入框重试：' + failureMessage(reason)
+          : failureMessage(reason),
+      );
       if (reason instanceof ApiFailure && [401, 403, 404].includes(reason.status)) {
         setConversation(null);
         setPanel('');
@@ -378,9 +342,15 @@ export default function MainbotPage(props: {
     setError('');
     mutation.current++;
     try {
-      accept(await decideMainbotAction(current.id, action.id, decision));
-      setNotice(decision === 'confirm' ? '操作已处理，请查看执行结果' : '已拒绝此操作');
+      const result = await decideMainbotAction(current.id, action.id, decision);
+      if (activeSession.current !== current.id) return;
+      accept(result);
     } catch (reason) {
+      if (activeSession.current !== current.id) throw reason;
+      if (reason instanceof ApiFailure && [401, 403, 404].includes(reason.status)) {
+        setConversation(null);
+        setPanel('');
+      }
       setError(failureMessage(reason));
       throw reason;
     } finally {
@@ -391,10 +361,15 @@ export default function MainbotPage(props: {
 
   /** @param action 原待确认单 @param value 用户编辑后的完整参数 @returns 拒绝旧单后提交修改意图，由设备重新提议并再次人工确认 */
   async function revise(action: MainbotAction, value: Record<string, unknown>): Promise<void> {
+    if (input.trim()) {
+      setError('请先发送或清空当前输入，再调整方案');
+      throw new Error('输入未清空');
+    }
     await decide(action, 'reject');
+    if (activeSession.current !== current?.id) return;
     const intent = `请按以下参数调整工单方案并重新提出创建草稿的确认单，不要沿用已拒绝的方案：\n${JSON.stringify(value)}`;
     setInput(intent);
-    await send(intent);
+    await send(intent, true);
   }
 
   /** @returns 回到新的输入上下文；不隐式取消其他会话，不自动创建空会话或保存工单 */
@@ -407,28 +382,64 @@ export default function MainbotPage(props: {
     setPanel('');
     setError('');
     setInput('');
-    lastPanel.current = '';
   }
 
-  const panelView =
-    current && panel ? (
+  const preview = displayed.find((m) => m.id === panel && m.kind === 'tool');
+  const previewData = preview && mainbotToolData(preview.content);
+  const receipts = new Set<string>();
+  const actions = new Map(current?.actions.map((action) => [action.id, action]));
+  const inline = new Map<string, MainbotAction>();
+  for (const message of displayed) {
+    if (message.role !== 'tool' || message.kind !== 'tool') continue;
+    const payload = mainbotToolData(message.content);
+    const id = payload?.actionId;
+    if (
+      payload &&
+      current?.actions.some(
+        (a) =>
+          a.toolName === message.toolName &&
+          ((a.id === id && payload.status === 'REJECTED') ||
+            (a.status === 'SUCCEEDED' && JSON.stringify(a.result) === JSON.stringify(payload))),
+      )
+    ) {
+      receipts.add(message.id);
+      continue;
+    }
+    if (typeof id !== 'string') continue;
+    const action = actions.get(id);
+    if (action && action.toolName === message.toolName) {
+      inline.set(message.id, action);
+      actions.delete(id);
+    }
+  }
+  /** @param action 持久化确认单 @returns 仅允许服务端已登记的操作 */
+  function card(action: MainbotAction) {
+    return (
       <MainbotPanel
-        session={current}
-        selected={panel}
-        onClose={() => {
-          setPanel('');
-          setPanelExpanded(false);
-        }}
-        expanded={panelExpanded}
-        onExpand={() => setPanelExpanded((value) => !value)}
+        key={action.id}
+        action={action}
         busy={busy}
         running={running}
         onDecision={decide}
         onRevise={revise}
         routes={routes}
+        permissions={props.session.permissions}
+        onAsk={(intent) => {
+          if (input.trim()) {
+            setError('请先发送或清空当前输入');
+            return;
+          }
+          setInput(intent);
+          inputRef.current?.focus();
+        }}
       />
+    );
+  }
+  const panelView =
+    current && previewData && preview ? (
+      <ToolContent name={preview.toolName} data={previewData} routes={routes} />
     ) : null;
-  const hasContent = Boolean(current?.messages.length);
+  const hasContent = Boolean(current?.messages.length || current?.actions.length);
   return (
     <section
       className={`mainbot-page${hasContent ? ' mainbot-active' : ''}`}
@@ -454,31 +465,6 @@ export default function MainbotPage(props: {
             )}
           </div>
           <Space size={4}>
-            {current &&
-              !panel &&
-              (current.actions.length > 0 ||
-                current.messages.some(
-                  (item) => item.role === 'tool' && mainbotToolData(item.content),
-                )) && (
-                <Tooltip title="打开业务面板">
-                  <Button
-                    type="text"
-                    aria-label="打开业务面板"
-                    icon={<UnorderedListOutlined />}
-                    onClick={() => setPanel(lastPanel.current)}
-                  />
-                </Tooltip>
-              )}
-            <Tooltip title="历史会话">
-              <Button
-                type="text"
-                icon={<HistoryOutlined />}
-                aria-label="历史会话"
-                className="mainbot-session-actions"
-                disabled={busy}
-                onClick={() => setHistoryOpen(true)}
-              />
-            </Tooltip>
             <Button
               className="mainbot-session-actions"
               icon={<PlusOutlined />}
@@ -529,71 +515,55 @@ export default function MainbotPage(props: {
                 tabIndex={0}
                 aria-label="对话记录"
               >
-                {displayed.map((message) =>
-                  message.kind === 'tool' || message.kind === 'thinking' ? (
-                    <div className="mainbot-event" key={message.id}>
-                      {message.kind === 'tool' ? (
-                        <button
-                          className="mainbot-tool-button"
-                          type="button"
-                          onClick={() => {
-                            if (mainbotToolData(message.content)) setPanel(`tool:${message.id}`);
-                          }}
-                          disabled={!mainbotToolData(message.content)}
-                        >
-                          {message.state === 'running' ? (
-                            <LoadingOutlined spin />
-                          ) : message.state === 'error' ? (
-                            <StopOutlined />
-                          ) : (
-                            <CheckCircleOutlined />
-                          )}
-                          <span>
-                            {mainbotToolNames[message.toolName] ?? message.toolName ?? '工具调用'}
-                          </span>
-                          <span className="mainbot-event-state">
-                            {message.state === 'error'
-                              ? '失败'
-                              : message.state === 'running'
-                                ? '执行中'
-                                : '已完成'}
-                          </span>
-                        </button>
-                      ) : (
-                        <Collapse
-                          ghost
-                          size="small"
-                          items={[
-                            {
-                              key: message.id,
-                              label: '思考过程',
-                              children: <MainbotMarkdown content={message.content} />,
-                            },
-                          ]}
-                        />
-                      )}
-                    </div>
-                  ) : (
-                    <article
-                      key={message.id}
-                      className={`mainbot-message mainbot-message-${message.role}${message.kind === 'error' ? ' mainbot-message-error' : ''}${message.continuation ? ' mainbot-message-continuation' : ''}`}
-                    >
-                      <div className="mainbot-message-avatar" aria-hidden>
-                        {message.role === 'user' ? (
-                          props.session.displayName.slice(0, 1)
+                {displayed
+                  .filter((m) => !receipts.has(m.id))
+                  .map((message) =>
+                    inline.has(message.id) ? (
+                      card(inline.get(message.id)!)
+                    ) : message.kind === 'tool' || message.kind === 'thinking' ? (
+                      <div className="mainbot-event" key={message.id}>
+                        {message.kind === 'tool' ? (
+                          <ToolEvent
+                            message={message}
+                            routes={routes}
+                            onPreview={() => setPanel(message.id)}
+                          />
                         ) : (
-                          <RobotOutlined />
+                          <Collapse
+                            ghost
+                            size="small"
+                            items={[
+                              {
+                                key: message.id,
+                                label: '思考过程',
+                                children: <MainbotMarkdown content={message.content} />,
+                              },
+                            ]}
+                          />
                         )}
                       </div>
-                      <div className="mainbot-message-content">
-                        <div className="mainbot-message-name">
-                          {message.role === 'user' ? '你' : 'Mainbot'}
+                    ) : (
+                      <article
+                        key={message.id}
+                        className={`mainbot-message mainbot-message-${message.role}${message.kind === 'error' ? ' mainbot-message-error' : ''}${message.continuation ? ' mainbot-message-continuation' : ''}`}
+                      >
+                        <div className="mainbot-message-avatar" aria-hidden>
+                          {message.role === 'user' ? (
+                            props.session.displayName.slice(0, 1)
+                          ) : (
+                            <RobotOutlined />
+                          )}
                         </div>
-                        <MainbotMarkdown content={message.content} />
-                      </div>
-                    </article>
-                  ),
-                )}
+                        <div className="mainbot-message-content">
+                          <div className="mainbot-message-name">
+                            {message.role === 'user' ? '你' : 'Mainbot'}
+                          </div>
+                          <MainbotMarkdown content={message.content} />
+                        </div>
+                      </article>
+                    ),
+                  )}
+                {Array.from(actions.values()).map(card)}
                 {running && (
                   <div className="mainbot-turn-state" role="status" aria-live="polite">
                     <LoadingOutlined spin />
@@ -783,83 +753,96 @@ export default function MainbotPage(props: {
         )}
       </div>
       <Drawer
-        title={null}
-        aria-label="业务详情"
-        width={panelExpanded ? '100vw' : 'min(760px, 100vw)'}
+        title={preview ? mainbotToolNames[preview.toolName] : '知识预览'}
+        extra={
+          <Button onClick={() => setPanelExpanded((v) => !v)}>
+            {panelExpanded ? '恢复宽度' : '全屏'}
+          </Button>
+        }
+        aria-label="知识预览"
+        width={panelExpanded ? '100vw' : 'min(' + previewWidth + 'px, 100vw)'}
         rootClassName="mainbot-business-drawer"
         open={Boolean(panelView)}
         onClose={() => {
           setPanel('');
           setPanelExpanded(false);
         }}
-        closable={false}
-        styles={{ body: { padding: 0 } }}
         destroyOnHidden
       >
-        {panelView}
-      </Drawer>
-      <Drawer
-        title="历史会话"
-        open={historyOpen}
-        onClose={() => setHistoryOpen(false)}
-        width={620}
-        extra={
-          <Button
-            icon={<ReloadOutlined />}
-            aria-label="刷新历史会话"
-            onClick={() => {
-              setHistoryOpen(false);
-              window.setTimeout(() => setHistoryOpen(true), 0);
+        {!panelExpanded && (
+          <div
+            role="separator"
+            aria-label="调整知识预览宽度"
+            aria-orientation="vertical"
+            aria-valuenow={previewWidth}
+            aria-valuemin={440}
+            aria-valuemax={1600}
+            tabIndex={0}
+            className="mainbot-preview-resize"
+            onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
+            onPointerMove={(event) => {
+              if (event.currentTarget.hasPointerCapture(event.pointerId))
+                setPreviewWidth(Math.max(440, Math.min(1600, window.innerWidth - event.clientX)));
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                event.preventDefault();
+                setPreviewWidth((v) =>
+                  Math.max(440, Math.min(1600, v + (event.key === 'ArrowLeft' ? 40 : -40))),
+                );
+              }
             }}
           />
-        }
-      >
-        {historyError && <Alert type="error" message={historyError} />}
-        <Table<MainbotSession>
-          rowKey="id"
-          loading={historyLoading}
-          dataSource={history}
-          scroll={{ x: 450 }}
-          pagination={history.length ? { pageSize: 10, showSizeChanger: false } : false}
-          columns={[
-            { title: '会话', dataIndex: 'title', ellipsis: true },
-            {
-              title: '状态',
-              dataIndex: 'state',
-              width: 100,
-              render: (value: string) => <Tag>{mainbotStateNames[value] ?? value}</Tag>,
-            },
-            {
-              title: '更新时间',
-              dataIndex: 'updatedAt',
-              width: 130,
-              render: (value: string) => mainbotTime(value),
-            },
-            {
-              title: '操作',
-              width: 72,
-              align: 'center',
-              render: (_: unknown, row: MainbotSession) => (
-                <Button
-                  type="link"
-                  disabled={busy}
-                  onClick={() => {
-                    setHistoryOpen(false);
-                    mutation.current++;
-                    pending.current = null;
-                    setInput('');
-                    const next = new URLSearchParams();
-                    next.set('session', row.id);
-                    setParams(next);
-                  }}
-                >
-                  打开
-                </Button>
-              ),
-            },
-          ]}
-        />
+        )}{' '}
+        {panelView}
       </Drawer>
+    </section>
+  );
+}
+/** @param props 设备事件或平台工具结果 @returns 内联进度、折叠结果或只读预览入口 */
+function ToolEvent(props: {
+  /** 按调用合并后的消息。 */ message: MainbotSession['messages'][number];
+  /** 允许跳转的页面。 */ routes: string[];
+  /** 用户主动查看产物。 */ onPreview: () => void;
+}) {
+  const { message } = props;
+  const data = mainbotToolData(message.content);
+  const preview = ['list_artifacts', 'read_artifact', 'get_knowledge'].includes(message.toolName);
+  const [expanded, setExpanded] = useState(message.toolName === 'get_execution_status');
+  const readable = message.state === 'done' && data && !data.actionId;
+  return (
+    <section aria-label="工具结果" className="mainbot-tool-result">
+      <button
+        className="mainbot-tool-button"
+        type="button"
+        disabled={!readable}
+        aria-expanded={readable && !preview ? expanded : undefined}
+        onClick={() => (preview ? props.onPreview() : setExpanded((v) => !v))}
+      >
+        {message.state === 'running' ? (
+          <LoadingOutlined spin />
+        ) : message.state === 'error' ? (
+          <StopOutlined />
+        ) : (
+          <CheckCircleOutlined />
+        )}
+        <span>{mainbotToolNames[message.toolName] ?? message.toolName ?? '工具调用'}</span>
+        <span className="mainbot-event-state">
+          {message.state === 'error'
+            ? '失败'
+            : message.state === 'running'
+              ? '执行中'
+              : message.toolName === 'get_execution_status'
+                ? '已查询'
+                : '已完成'}
+        </span>
+        {readable && <span>{preview ? '预览' : expanded ? '收起' : '展开'}</span>}
+      </button>
+      {readable && expanded && !preview && (
+        <div className="mainbot-tool-content">
+          <ToolContent name={message.toolName} data={data} routes={props.routes} />
+        </div>
+      )}
     </section>
   );
 }
