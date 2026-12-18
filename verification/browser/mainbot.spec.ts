@@ -808,6 +808,28 @@ test('首页系统选择跨工单刷新保留，清空后恢复全部且不发�
   await expect.poll(() => scopes.at(-1)).toBe('');
   expect(state.creates + state.sends).toBe(0);
 });
+test('历史会话删除按钮悬停时保持居中', async ({ page }) => {
+  const state = await fixture(page);
+  await page.goto('/home?session=' + state.value.id);
+  const button = page.getByRole('button', { name: /删除会话：/ });
+  await page.locator('.mainbot-history-link').first().hover();
+  const before = await button.boundingBox();
+  if (!before) throw new Error('未显示删除按钮');
+  await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+  const offsets = await button.evaluate(async (el) => {
+    const row = el.closest('.history-row')!.getBoundingClientRect();
+    const samples = [];
+    for (let i = 0; i < 12; i++) {
+      await new Promise(requestAnimationFrame);
+      const rect = el.getBoundingClientRect();
+      samples.push(Math.abs(rect.y + rect.height / 2 - row.y - row.height / 2));
+    }
+    return samples;
+  });
+  expect(Math.max(...offsets)).toBeLessThan(1);
+  await page.mouse.move(0, 0);
+  expect(await button.boundingBox()).toEqual(before);
+});
 /** 删除本人会话需二次确认，删除其他会话不能清空未发送消息。 */
 for (const current of [true, false])
   test(`删除历史会话与当前输入隔离 ${current}`, async ({ page }) => {

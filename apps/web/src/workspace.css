@@ -3112,8 +3112,8 @@ textarea {
 .history-row .history-delete {
   position: absolute;
   inset-inline-end: 6px;
-  top: 50%;
-  transform: translateY(-50%);
+  inset-block: 0;
+  margin-block: auto;
 }
 @media (hover: hover) {
   .history-row:not(:hover, :focus-within) .history-delete:not(.ant-popover-open, .ant-btn-loading) {
