@@ -18,6 +18,8 @@ export interface Session {
 }
 /** 企业成员管理视图，禁止返回密码摘要。 */
 export interface Member {
+  /** 已绑定的企业工号；本地成员为空。 */
+  ldapUid?: string | null;
   /** 成员UUID，不为空。 */
   id: string;
   /** 登录名，不为空。 */
@@ -564,6 +566,8 @@ export interface LockState {
 }
 /** 本人账户资料，角色只读，不携带密码。 */
 export interface Profile {
+  /** 已绑定的企业工号；本地成员为空。 */
+  ldapUid?: string | null;
   /** 不可自行修改的登录名 */
   username: string;
   /** 本人显示名称 */

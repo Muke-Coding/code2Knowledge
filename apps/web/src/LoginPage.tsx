@@ -1,8 +1,14 @@
-/** 本地身份登录页；仅支持已引导管理员和管理员创建的成员，不提供公开注册或伪OIDC入口。 */
+/** 登录方式切换时清空凭证，身份由服务端校验。 */
 import OperationNotice from './OperationNotice';
 import { useState } from 'react';
-import { Button, Form, Input } from 'antd';
-import { DeploymentUnitOutlined, ArrowRightOutlined } from '@ant-design/icons';
+import { Button, Form, Input, Segmented } from 'antd';
+import {
+  DeploymentUnitOutlined,
+  ArrowRightOutlined,
+  UserOutlined,
+  LockOutlined,
+  ApartmentOutlined,
+} from '@ant-design/icons';
 import type { Session } from '@c2k/contracts';
 import { login, failureMessage } from './api';
 import type { LoginValues } from './api';
@@ -17,6 +23,8 @@ interface Props {
  * @returns 登录表单，不为空。
  */
 export default function LoginPage(props: Props) {
+  const [method, setMethod] = useState<'local' | 'ldap'>('local');
+  const ldap = method === 'ldap';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [form] = Form.useForm<LoginValues>();
@@ -29,7 +37,7 @@ export default function LoginPage(props: Props) {
     setBusy(true);
     setError('');
     try {
-      props.onLogin(await login(values.username, values.password));
+      props.onLogin(await login(values.username, values.password, method));
     } catch (reason) {
       setError(failureMessage(reason));
     } finally {
@@ -54,6 +62,22 @@ export default function LoginPage(props: Props) {
       <main className="login-main">
         <div className="login-form">
           <h1>登录</h1>
+          <Segmented<'local' | 'ldap'>
+            block
+            size="large"
+            aria-label="登录方式"
+            disabled={busy}
+            value={method}
+            options={[
+              { value: 'local', label: '本地账号', icon: <UserOutlined aria-hidden /> },
+              { value: 'ldap', label: 'LDAP 登录', icon: <ApartmentOutlined aria-hidden /> },
+            ]}
+            onChange={(next) => {
+              form.resetFields();
+              setError('');
+              setMethod(next);
+            }}
+          />
           {error && (
             <OperationNotice
               role="alert"
@@ -72,17 +96,36 @@ export default function LoginPage(props: Props) {
           >
             <Form.Item
               name="username"
-              label="登录名"
-              rules={[{ required: true, message: '请输入登录名' }]}
+              label={ldap ? '企业工号' : '登录名'}
+              rules={
+                ldap
+                  ? [
+                      { required: true, message: '请输入企业工号' },
+                      { pattern: /^[0-9]{3,32}$/, message: '请输入 3 至 32 位数字工号' },
+                    ]
+                  : [{ required: true, whitespace: true, message: '请输入登录名' }]
+              }
             >
-              <Input autoComplete="username" autoFocus maxLength={64} />
+              <Input
+                placeholder={ldap ? '请输入企业工号' : '请输入登录名'}
+                inputMode={ldap ? 'numeric' : 'text'}
+                prefix={<UserOutlined aria-hidden />}
+                autoComplete="username"
+                autoFocus
+                maxLength={ldap ? 32 : 64}
+              />
             </Form.Item>
             <Form.Item
               name="password"
               label="密码"
               rules={[{ required: true, message: '请输入密码' }]}
             >
-              <Input.Password autoComplete="current-password" maxLength={72} />
+              <Input.Password
+                key={method}
+                prefix={<LockOutlined aria-hidden />}
+                placeholder={ldap ? '请输入企业密码' : '请输入密码'}
+                autoComplete="current-password"
+              />
             </Form.Item>
             <Button
               type="primary"
@@ -96,7 +139,6 @@ export default function LoginPage(props: Props) {
             </Button>
           </Form>
         </div>
-        <footer className="login-footer">私有化部署</footer>
       </main>
     </div>
   );

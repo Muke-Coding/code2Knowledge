@@ -137,7 +137,11 @@ export default function ProfilePage(props: Props) {
                 column={1}
                 size="small"
                 items={[
-                  { key: 'username', label: '登录名', children: profile.username },
+                  {
+                    key: 'username',
+                    label: '登录名',
+                    children: profile.ldapUid || profile.username,
+                  },
                   { key: 'tenant', label: '企业', children: profile.tenantName },
                   {
                     key: 'roles',
@@ -190,6 +194,7 @@ export default function ProfilePage(props: Props) {
                   },
                   {
                     key: 'password',
+                    disabled: !!profile.ldapUid,
                     label: '修改密码',
                     children: (
                       <>

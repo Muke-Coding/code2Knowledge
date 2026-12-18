@@ -20,4 +20,7 @@ public class ProfileVO {
 
     /** 显示资料乐观版本，角色变化不由此版本控制。 */
     int revision;
+
+    /** 企业工号，保留前导零；未绑定为null。 */
+    String ldapUid;
 }

@@ -304,3 +304,9 @@ python3 deploy/platform/release.py pack --version <版本> --services backend we
 首次拆分必须包含 web。默认复用旧 Web 镜像内已有的安装包，以镜像摘要固定为运行时分发服务；不会重复传输安装包，不改变设备可见的运行时版本。旧镜像缺少下载文件时会在备份和改配置前阻断，请使用同时包含 web/runtime 的包。迁移后旧镜像由分发容器引用，请勿强制删除。首次接管后，可单独升级 runtime；设备将按现有空闲升级规则获取新版本。
 
 `--full` 包含 runtime、应用、数据库与向量服务镜像，但不包含模型权重。包是组件级完整镜像，不是二进制差分；平台包不再重复携带设备分发文件，但后端依赖仍是完整镜像。
+
+### 可选 LDAP 登录
+
+在部署 `state/.env` 设置 `C2K_LDAP_URL=ldaps://directory.example.org:636` 和 `C2K_LDAP_BASE_DN=ou=employees,dc=example,dc=org`，替换为实际地址与目录后缀，确保 Java 信任目录服务证书。执行 `release.py up --state <state>` 应用配置。默认禁止明文绑定。
+
+主分支由初始管理员在成员管理创建 LDAP 成员或绑定现有成员。绑定会使原密码和会话失效，保留已有授权。登录时选择 LDAP，输入 3 至 32 位数字工号和企业密码，按 `uid=工号,目录后缀` 验证。未绑定工号不会自动开户。本地管理员仍选择本地账号登录。

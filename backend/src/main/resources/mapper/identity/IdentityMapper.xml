@@ -3,14 +3,14 @@
 <mapper namespace="com.code2knowledge.identity.mapper.IdentityMapper">
     <!-- 登录名在部署内唯一；响应层不得使用该DO。 -->
     <select id="findByUsername" resultType="com.code2knowledge.identity.domain.entity.AccountDO">
-        SELECT id, tenant_id, username, display_name, password_hash, role, enabled, auth_version
+        SELECT id, tenant_id, username, display_name, password_hash, role, enabled, auth_version, ldap_uid
         FROM c2k_account
         WHERE username = #{username} AND deleted_at IS NULL
     </select>
 
     <!-- 每次请求重读，禁用成员对已有会话立即生效。 -->
     <select id="findById" resultType="com.code2knowledge.identity.domain.entity.AccountDO">
-        SELECT id, tenant_id, username, display_name, password_hash, role, enabled, auth_version
+        SELECT id, tenant_id, username, display_name, password_hash, role, enabled, auth_version, ldap_uid
         FROM c2k_account
         WHERE id = #{id} AND deleted_at IS NULL
     </select>
@@ -32,13 +32,13 @@
 
     <!-- 账户摘要已在服务层使用自适应哈希，不保存明文。 -->
     <insert id="insertAccount">
-        INSERT INTO c2k_account (id, tenant_id, username, display_name, password_hash, role, enabled)
-        VALUES (#{account.id}, #{account.tenantId}, #{account.username}, #{account.displayName}, #{account.passwordHash}, #{account.role}, #{account.enabled})
+        INSERT INTO c2k_account (id, tenant_id, username, display_name, password_hash, role, enabled, ldap_uid)
+        VALUES (#{account.id}, #{account.tenantId}, #{account.username}, #{account.displayName}, #{account.passwordHash}, #{account.role}, #{account.enabled}, #{account.ldapUid})
     </insert>
 
     <!-- 成员管理不返回密码摘要。 -->
     <select id="listMembers" resultType="com.code2knowledge.identity.domain.vo.MemberVO">
-        SELECT id, username, display_name, role, enabled
+        SELECT id, username, display_name, role, enabled, ldap_uid
         FROM c2k_account
         WHERE tenant_id = #{tenantId} AND deleted_at IS NULL
         ORDER BY username
@@ -64,7 +64,7 @@
 
     <!-- 设备事务先锁所有者，保证与成员启停串行并维持统一账户→设备锁顺序。 -->
     <select id="lockById" resultType="com.code2knowledge.identity.domain.entity.AccountDO">
-        SELECT id, tenant_id, username, display_name, password_hash, role, enabled, auth_version
+        SELECT id, tenant_id, username, display_name, password_hash, role, enabled, auth_version, ldap_uid
         FROM c2k_account WHERE id = #{id} AND deleted_at IS NULL FOR UPDATE
     </select>
 
@@ -89,4 +89,27 @@
         WHERE tenant_id = #{tenant} AND member_id = #{id}
     </delete>
 
+    <!-- 登录与会话重读分离；绑定后不再接受旧用户名。 -->
+    <select id="login" resultType="com.code2knowledge.identity.domain.entity.AccountDO">
+        SELECT id, tenant_id, username, display_name, password_hash, role, enabled, auth_version, ldap_uid
+        FROM c2k_account WHERE deleted_at IS NULL
+          AND (ldap_uid = #{login} OR (ldap_uid IS NULL AND username = #{login}))
+    </select>
+
+    <!-- 企业写锁内排除跨登录方式冲突，包含已删除成员。 -->
+    <select id="occupied" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM c2k_account WHERE id &lt;&gt; #{id}
+            AND (ldap_uid = #{login} OR username = #{login}))
+    </select>
+
+    <!-- 不改变设备版本；浏览器通过认证快照比对工号失效。 -->
+    <update id="bind">
+        UPDATE c2k_account SET ldap_uid = #{uid}, password_hash = '!'
+        WHERE id = #{id} AND ldap_uid IS NULL AND enabled AND role = 'MEMBER' AND deleted_at IS NULL
+    </update>
+
+    <!-- 不按可编辑的角色名称匹配，也不使用全局模板。 -->
+    <select id="operatorRole" resultType="string">
+        SELECT id FROM c2k_role WHERE tenant_id = #{tenantId} AND built_in AND builtin_key = 'OPERATOR'
+    </select>
 </mapper>

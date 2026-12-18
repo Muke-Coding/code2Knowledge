@@ -6,6 +6,9 @@ import org.springframework.security.core.userdetails.User;
 
 /** 本地会话认证快照；记录账户版本，停用再启用也不能复活旧会话，不作为当前权限事实源。 */
 public class LocalPrincipal extends User {
+    /** 绑定前会话不能继续访问，设备所有权版本独立保留。 */
+    @lombok.Getter private final String ldapUid;
+
     /** 账户认证版本，任何启停操作递增。 */
     private final int authVersion;
 
@@ -23,6 +26,7 @@ public class LocalPrincipal extends User {
                 true,
                 true,
                 AuthorityUtils.createAuthorityList("ROLE_" + account.getRole()));
+        this.ldapUid = account.getLdapUid();
         this.authVersion = account.getAuthVersion();
     }
 

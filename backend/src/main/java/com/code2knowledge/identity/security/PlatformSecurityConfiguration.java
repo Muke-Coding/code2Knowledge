@@ -107,6 +107,7 @@ public class PlatformSecurityConfiguration {
                                                 "/api/v1/members",
                                                 "/api/v1/members/*",
                                                 "/api/v1/members/*/status",
+                                                "/api/v1/members/*/ldap",
                                                 "/api/v1/systems",
                                                 "/api/v1/systems/*",
                                                 "/api/v1/systems/*/grants",
@@ -117,6 +118,21 @@ public class PlatformSecurityConfiguration {
                 .formLogin(
                         form ->
                                 form.loginProcessingUrl("/api/v1/auth/login")
+                                        .authenticationDetailsSource(
+                                                request -> {
+                                                    String[] methods =
+                                                            request.getParameterValues("method");
+                                                    // 旧版表单不传方式时，只允许本地认证。
+                                                    if (methods == null) return "local";
+                                                    return methods.length == 1
+                                                                    && ("local".equals(methods[0])
+                                                                            || "ldap"
+                                                                                    .equals(
+                                                                                            methods[
+                                                                                                    0]))
+                                                            ? methods[0]
+                                                            : "invalid";
+                                                })
                                         .successHandler(
                                                 (request, response, authentication) -> {
                                                     response.setContentType(
@@ -124,13 +140,29 @@ public class PlatformSecurityConfiguration {
                                                     response.getWriter().write("{}");
                                                 })
                                         .failureHandler(
-                                                (request, response, error) ->
+                                                (request, response, error) -> {
+                                                    if (error.getCause()
+                                                            instanceof
+                                                            com.code2knowledge.common.exception
+                                                                    .ApiException) {
+                                                        var failure =
+                                                                (com.code2knowledge.common.exception
+                                                                                .ApiException)
+                                                                        error.getCause();
+                                                        writeError(
+                                                                json,
+                                                                response,
+                                                                failure.getStatus(),
+                                                                failure.getCode(),
+                                                                failure.getMessage());
+                                                    } else
                                                         writeError(
                                                                 json,
                                                                 response,
                                                                 401,
                                                                 "LOGIN_FAILED",
-                                                                "登录名或密码错误，或账户已停用")))
+                                                                "登录名或密码错误，请核对登录方式或账号状态");
+                                                }))
                 .logout(
                         logout ->
                                 logout.logoutUrl("/api/v1/auth/logout")
