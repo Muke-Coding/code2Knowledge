@@ -8,7 +8,7 @@ Java 21、Spring Boot 3、MyBatis XML；Web 为 React/TypeScript/Ant Design；�
 
 ## 中文说明门禁
 
-所有手写类、接口、枚举、record、类型和模块入口有中文职责、归属和使用边界说明。全部显式方法、构造器、函数（含私有、测试、脚本）有 Java Javadoc 或 JS/TS JSDoc/TSDoc；参数说明业务含义、单位、空值，返回说明结果/空值，异常说明触发条件。DTO/record/公共契约逐字段说明。简单回调不机械注释，复杂回调解释目的和约束。
+生产 Java 类型及公开、受保护和接口方法，TS/JS 模块和导出接口保留中文职责说明。公开函数说明参数、返回值和异常边界。私有实现、测试和脚本内部按复杂度注释，不按字段或行数填充模板。安全、并发与数据契约必须说明关键约束。
 
 HTTP 注释说明用途、身份、权限、CSRF 前提、请求响应、关键错误和副作用；服务/Mapper 说明真实事务、锁、幂等、软删除恢复、事件投递约束，未实现不写已支持。公共常量说明协议/业务含义；复杂 SQL/并发/加密/安全解释原因；测试说明场景和预期。
 
@@ -28,7 +28,7 @@ JDK21/Boot3 构建运行，正式业务优先 Java8 常规语法，避免无必�
 
 ## 自动化质量门禁
 
-`pnpm quality` 运行 ESLint（含类型感知异步检查与 Hooks 依赖）、Prettier、契约一致性、中文说明及 Secretlint；`pnpm verify` 追加构建、类型与测试。使用 `pnpm format` 和 `mvn -f backend/pom.xml spotless:apply` 修正格式，Java 的 Spotless 检查绑定 verify。生成物排除格式化，但必须通过源契约生成一致性检查。
+`pnpm quality` 运行 ESLint（含类型感知异步检查与 Hooks 依赖）、Prettier、契约一致性、中文说明及 Secretlint；`pnpm verify` 追加构建、类型与测试。使用 `pnpm format` 和 `./mvnw -f backend/pom.xml spotless:apply` 修正格式，Java 的 Spotless 检查绑定 verify。生成物排除格式化，但必须通过源契约生成一致性检查。
 
 Secretlint 仅检查 Git 候选文件；忽略的本机状态不读，已跟踪的忽略文件仍检查，目录链接穿透拒绝。仅输出脱敏位置；不得输出扫描器原始报告。新增测试须验证正常命中、失败阻断和隐私边界，不能通过宽泛豁免跳过扫描。
 
@@ -40,7 +40,7 @@ Secretlint 仅检查 Git 候选文件；忽略的本机状态不读，已跟踪�
 
 较大代码改动交付前，使用当前可用最强模型独立子代理 review，主代理修复有效问题后验证，通常一轮一次。文档整理不冒充代码 review。
 
-有实质进展追加 progress.txt：YYYY-MM-DD HH:mm（北京时间）| 简短概要。每个工作包交付只向用户报告验收结论、阻塞和未验证边界；详细过程放外部文档。
+有实质进展追加 .local/progress.txt：YYYY-MM-DD HH:mm（北京时间）| 简短概要。每个工作包交付只向用户报告验收结论、阻塞和未验证边界；详细过程放外部文档。
 
 ## 前端
 

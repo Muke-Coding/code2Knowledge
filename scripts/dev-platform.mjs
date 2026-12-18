@@ -20,7 +20,17 @@ async function available(port) {
 await available(18080);
 await available(15173);
 const env = environment();
-execFileSync('mvn', ['-B', '-f', 'backend/pom.xml', 'verify'], { env, stdio: 'inherit' });
+execFileSync(
+  process.platform === 'win32' ? 'cmd.exe' : './mvnw',
+  [
+    ...(process.platform === 'win32' ? ['/d', '/s', '/c', 'mvnw.cmd'] : []),
+    '-B',
+    '-f',
+    'backend/pom.xml',
+    'verify',
+  ],
+  { env, stdio: 'inherit' },
+);
 execFileSync('pnpm', ['build'], { env, stdio: 'inherit' });
 await database();
 const children = [

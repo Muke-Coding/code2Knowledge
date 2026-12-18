@@ -21,7 +21,7 @@ test('箭头变量与类属性函数都要求真实参数和返回文档', () =>
   );
   assert.match(
     inspect(
-      '/** 计算模块 */\n/** 服务职责 */\nclass Service { calculate=(amount:number):number=>amount+1; }',
+      '/** 计算模块 */\n/** 服务职责 */\nexport class Service { calculate=(amount:number):number=>amount+1; }',
     ).join(),
     /缺少中文文档说明/,
   );
@@ -35,4 +35,35 @@ test('箭头变量与类属性函数都要求真实参数和返回文档', () =>
 test('模块中文必须位于首个文档注释中，不能借用字符串中文', () => {
   assert.match(inspect('/** English only. */ console.log("中文文本");').join(), /缺少模块中文职责/);
   assert.deepEqual(inspect('/** 中文模块职责 */ console.log("ready");'), []);
+});
+
+test('私有实现和测试只需模块说明，公开方法保留约束', () => {
+  assert.deepEqual(
+    inspect(
+      '/** 中文模块 */\nfunction helper(){}\n/** 内部计算 */\nexport class Example { private work(){} }',
+    ),
+    [],
+  );
+  assert.deepEqual(
+    check(
+      ts.createSourceFile(
+        'fixture.test.ts',
+        '/** 真实测试 */\nexport function fixture(){}',
+        ts.ScriptTarget.Latest,
+        true,
+      ),
+    ),
+    [],
+  );
+  assert.match(
+    inspect('/** 中文模块 */\nexport function run(value:number){}').join(),
+    /缺少参数文档/,
+  );
+});
+test('具名转出和默认箭头函数同样检查参数说明', () => {
+  for (const code of [
+    'function run(value:number){};export {run};',
+    'export default (value:number)=>value;',
+  ])
+    assert.match(inspect('/** 中文模块 */\n' + code).join(), /缺少参数文档/);
 });

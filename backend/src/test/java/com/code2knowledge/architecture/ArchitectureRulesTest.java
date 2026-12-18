@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.github.javaparser.StaticJavaParser;
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.body.CallableDeclaration;
-import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.body.TypeDeclaration;
 import com.github.javaparser.ast.expr.AnnotationExpr;
@@ -248,39 +247,51 @@ class ArchitectureRulesTest {
         if (production && !PACKAGE_RULE.matcher(pkg).matches()) {
             errors.add(pkg + "：类型必须归属职责包");
         }
-        for (TypeDeclaration<?> type : unit.findAll(TypeDeclaration.class)) {
-            requireChineseDoc(
-                    type.getJavadocComment().map(Object::toString).orElse(""),
-                    type.getNameAsString(),
-                    errors);
-        }
-        for (CallableDeclaration<?> method : unit.findAll(CallableDeclaration.class)) {
-            String doc = method.getJavadocComment().map(Object::toString).orElse("");
-            requireChineseDoc(doc, method.getNameAsString(), errors);
-            method.getParameters()
-                    .forEach(
-                            parameter -> {
-                                if (!doc.contains("@param " + parameter.getNameAsString())) {
-                                    errors.add(
-                                            method.getNameAsString()
-                                                    + "：缺参数文档 "
-                                                    + parameter.getNameAsString());
-                                }
-                            });
-            if (method.isMethodDeclaration()
-                    && !method.asMethodDeclaration().getType().isVoidType()
-                    && !doc.contains("@return")) {
-                errors.add(method.getNameAsString() + "：缺返回文档");
+        if (production) {
+            for (TypeDeclaration<?> type : unit.findAll(TypeDeclaration.class)) {
+                requireChineseDoc(
+                        type.getJavadocComment().map(Object::toString).orElse(""),
+                        type.getNameAsString(),
+                        errors);
             }
-            if (!method.getThrownExceptions().isEmpty() && !doc.contains("@throws")) {
-                errors.add(method.getNameAsString() + "：缺异常文档");
+            for (CallableDeclaration<?> method : unit.findAll(CallableDeclaration.class)) {
+                if (!(method.isPublic()
+                        || method.isProtected()
+                        || (!method.isPrivate()
+                                && method.getParentNode()
+                                        .filter(
+                                                parent ->
+                                                        parent
+                                                                        instanceof
+                                                                        com.github.javaparser.ast
+                                                                                .body
+                                                                                .ClassOrInterfaceDeclaration
+                                                                && ((com.github.javaparser.ast.body
+                                                                                        .ClassOrInterfaceDeclaration)
+                                                                                parent)
+                                                                        .isInterface())
+                                        .isPresent()))) continue;
+                String doc = method.getJavadocComment().map(Object::toString).orElse("");
+                requireChineseDoc(doc, method.getNameAsString(), errors);
+                method.getParameters()
+                        .forEach(
+                                parameter -> {
+                                    if (!doc.contains("@param " + parameter.getNameAsString())) {
+                                        errors.add(
+                                                method.getNameAsString()
+                                                        + "：缺参数文档 "
+                                                        + parameter.getNameAsString());
+                                    }
+                                });
+                if (method.isMethodDeclaration()
+                        && !method.asMethodDeclaration().getType().isVoidType()
+                        && !doc.contains("@return")) {
+                    errors.add(method.getNameAsString() + "：缺返回文档");
+                }
+                if (!method.getThrownExceptions().isEmpty() && !doc.contains("@throws")) {
+                    errors.add(method.getNameAsString() + "：缺异常文档");
+                }
             }
-        }
-        for (FieldDeclaration field : unit.findAll(FieldDeclaration.class)) {
-            requireChineseDoc(
-                    field.getJavadocComment().map(Object::toString).orElse(""),
-                    field.toString(),
-                    errors);
         }
         for (AnnotationExpr annotation : unit.findAll(AnnotationExpr.class)) {
             String name = annotation.getName().getIdentifier();

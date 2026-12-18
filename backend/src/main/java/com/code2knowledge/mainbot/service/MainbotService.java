@@ -12,10 +12,7 @@ import com.code2knowledge.mainbot.domain.entity.*;
 import com.code2knowledge.mainbot.domain.vo.*;
 import com.code2knowledge.mainbot.mapper.MainbotMapper;
 import com.code2knowledge.runtime.domain.entity.DeviceDO;
-import com.code2knowledge.runtime.mapper.RuntimeMapper;
 import com.code2knowledge.runtime.service.RuntimeService;
-import com.code2knowledge.source.domain.vo.SourceVO;
-import com.code2knowledge.source.service.SourceService;
 import com.code2knowledge.task.domain.vo.AnalysisSourceVO;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -37,6 +34,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Profile("platform")
 @RequiredArgsConstructor
 public class MainbotService {
+    /** 校验会话资源范围并生成已授权仓库快照。 */
+    private final MainbotContextService sessionContext;
+
     /** 当前浏览器身份及动作。 */
     private final IdentityService identity;
 
@@ -55,14 +55,8 @@ public class MainbotService {
     /** 独立已发布知识阅读授权。 */
     private final com.code2knowledge.knowledge.mapper.KnowledgeMapper knowledgeAccess;
 
-    /** 仓库元数据快照。 */
-    private final SourceService sources;
-
     /** 设备认证，锁定企业并核对所有者版本。 */
     private final RuntimeService runtime;
-
-    /** 本人设备有效性。 */
-    private final RuntimeMapper devices;
 
     /** 账户事实和审计。 */
     private final IdentityMapper accounts;
@@ -126,7 +120,7 @@ public class MainbotService {
         List<MainbotSessionVO> result = new ArrayList<>();
         for (MainbotSessionDO row : mapper.list(actor.getTenantId(), actor.getId())) {
             try {
-                authorize(actor, row, false);
+                sessionContext.authorize(actor, row, false);
                 result.add(view(row, false));
             } catch (ApiException ignored) {
                 /* 当前失权会话不泄漏标题。 */
@@ -155,7 +149,7 @@ public class MainbotService {
                     || !Objects.equals(old.getSystemId(), systemId)
                     || !old.getDeviceId().equals(input.getDeviceId())
                     || !old.getAgentId().equals(input.getAgentId())) conflict();
-            authorize(actor, old, true);
+            sessionContext.authorize(actor, old, true);
             return view(old, true);
         }
         MainbotSessionDO row = new MainbotSessionDO();
@@ -167,8 +161,8 @@ public class MainbotService {
         row.setDeviceId(input.getDeviceId());
         row.setAgentId(input.getAgentId());
         row.setTitle(title);
-        authorize(actor, row, true);
-        List<AnalysisSourceVO> selected = snapshot(row);
+        sessionContext.authorize(actor, row, true);
+        List<AnalysisSourceVO> selected = sessionContext.snapshot(row);
         if (mapper.insert(row, encode(selected)) != 1) conflict();
         accounts.audit(actor.getTenantId(), actor.getId(), "mainbot.created", row.getId());
         return view(mapper.find(actor.getTenantId(), actor.getId(), row.getId()), true);
@@ -182,7 +176,7 @@ public class MainbotService {
         AccountDO actor = actor();
         mapper.expire(actor.getTenantId(), actor.getId());
         MainbotSessionDO row = owned(actor, id);
-        authorize(actor, row, false);
+        sessionContext.authorize(actor, row, false);
         return view(row, true);
     }
 
@@ -194,7 +188,7 @@ public class MainbotService {
         AccountDO actor = actor();
         mapper.expire(actor.getTenantId(), actor.getId());
         MainbotSessionDO row = owned(actor, id);
-        authorize(actor, row, true);
+        sessionContext.authorize(actor, row, true);
         if (input == null) invalid();
         uuid(input.getId());
         String content = IdentityService.text(input.getContent(), 100000, "消息");
@@ -233,7 +227,7 @@ public class MainbotService {
     public void delete(String id) {
         AccountDO actor = actor();
         mapper.expire(actor.getTenantId(), actor.getId());
-        authorize(actor, owned(actor, id), false);
+        sessionContext.authorize(actor, owned(actor, id), false);
         if (mapper.removeHistory(actor.getTenantId(), actor.getId(), id) != 1)
             throw new ApiException(409, "MAINBOT_BUSY", "请先停止当前回复，再删除会话");
         for (MainbotActionDO action : mapper.actions(id)) {
@@ -250,7 +244,7 @@ public class MainbotService {
     public MainbotSessionVO cancel(String id) {
         AccountDO actor = actor();
         MainbotSessionDO row = owned(actor, id);
-        authorize(actor, row, false);
+        sessionContext.authorize(actor, row, false);
         MainbotTurnDO turn = mapper.activeTurn(id);
         if (turn != null) {
             mapper.finish(turn.getId(), "CANCELLED");
@@ -267,9 +261,9 @@ public class MainbotService {
     public MainbotSessionVO action(String id, String action, boolean confirm) {
         AccountDO actor = actor();
         MainbotSessionDO row = owned(actor, id);
-        authorize(actor, row, false);
+        sessionContext.authorize(actor, row, false);
         MainbotActionDO request = mapper.action(id, action);
-        if (request == null) missing();
+        if (request == null) sessionContext.missing();
         if (!"PENDING".equals(request.getStatus())) return view(row, true);
         if (mapper.activeTurn(id) != null)
             throw new ApiException(409, "MAINBOT_BUSY", "请等待当前回复完成后确认操作");
@@ -333,7 +327,7 @@ public class MainbotService {
                     try {
                         AccountDO actor = actor();
                         MainbotSessionDO row = owned(actor, turn.getSessionId());
-                        authorize(actor, row, true);
+                        sessionContext.authorize(actor, row, true);
                         byte[] bytes = new byte[32];
                         new SecureRandom().nextBytes(bytes);
                         String token =
@@ -349,7 +343,7 @@ public class MainbotService {
                                 row.getDeviceId(),
                                 row.getAgentId(),
                                 mapper.messages(row.getId()),
-                                selected(row));
+                                sessionContext.selected(row));
                     } catch (ApiException failure) {
                         if (failure.getStatus() == 401) throw failure;
                         mapper.finish(turn.getId(), "FAILED");
@@ -454,7 +448,7 @@ public class MainbotService {
                             return json.readValue(
                                     (String) receipt.get("result"), MainbotToolResultVO.class);
                         } catch (Exception error) {
-                            throw unavailable();
+                            throw sessionContext.unavailable();
                         }
                     }
                     MainbotToolResultVO result;
@@ -538,115 +532,8 @@ public class MainbotService {
      */
     private MainbotSessionDO owned(AccountDO actor, String id) {
         MainbotSessionDO row = mapper.find(actor.getTenantId(), actor.getId(), id);
-        if (row == null) missing();
+        if (row == null) sessionContext.missing();
         return row;
-    }
-
-    /**
-     * @param actor 当前成员 @param row 会话 @param online 是否要求在线设备 @throws ApiException 当前资源、版本或所有权无效。
-     */
-    private void authorize(AccountDO actor, MainbotSessionDO row, boolean online) {
-        if (actor.getAuthVersion() != row.getOwnerVersion()) missing();
-        if (row.getSystemId() != null
-                && catalogAccess.find(actor.getTenantId(), row.getSystemId(), actor.getId(), false)
-                        == null) {
-            com.code2knowledge.knowledge.domain.vo.KnowledgeCollectionVO collection =
-                    knowledgeSystems.bySystem(actor.getTenantId(), row.getSystemId());
-            if (collection == null
-                    || !identity.permissions(actor).contains("knowledge.read")
-                    || knowledgeAccess.allowed(
-                                    actor.getTenantId(),
-                                    actor.getId(),
-                                    collection.getId(),
-                                    "KNOWLEDGE")
-                            != 1) missing();
-        }
-        DeviceDO device = devices.lockOwned(actor.getTenantId(), actor.getId(), row.getDeviceId());
-        if (device == null
-                || device.isRevoked()
-                || device.getOwnerVersion() != actor.getAuthVersion()) missing();
-        if (online
-                && devices.list(actor.getTenantId(), actor.getId()).stream()
-                        .noneMatch(
-                                d ->
-                                        d.getId().equals(row.getDeviceId())
-                                                && "ONLINE".equals(d.getStatus())))
-            throw new ApiException(409, "DEVICE_OFFLINE", "设备离线，请启动设备运行时");
-        if (online) {
-            try {
-                com.code2knowledge.runtime.domain.vo.AgentInventoryVO inventory =
-                        devices.agentInventory(
-                                actor.getTenantId(), actor.getId(), row.getDeviceId());
-                boolean found = false;
-                if (inventory != null) {
-                    for (com.fasterxml.jackson.databind.JsonNode agent :
-                            json.readTree(inventory.getAgents())) {
-                        if (row.getAgentId().equals(agent.path("id").asText())
-                                && "FOUND".equals(agent.path("state").asText())) found = true;
-                    }
-                }
-                if (!found)
-                    throw new ApiException(409, "CLI_UNAVAILABLE", "设备尚未发现所选CLI，请检查安装并等待设备扫描");
-            } catch (com.fasterxml.jackson.core.JsonProcessingException error) {
-                throw unavailable();
-            }
-        }
-        if (row.getId() != null
-                && mapper.find(actor.getTenantId(), actor.getId(), row.getId()) != null)
-            for (AnalysisSourceVO source : selected(row)) {
-                identity.require("source.analyze");
-                systems.requireSource(actor, row.getSystemId(), source.getSourceId());
-                SourceVO current = sources.get(source.getSourceId());
-                if (!current.isCanAnalyze()
-                        || current.getRevision() != source.getRevision()
-                        || !current.isEnabled())
-                    throw new ApiException(409, "SOURCE_CHANGED", "仓库或授权已变化，请新建会话");
-            }
-    }
-
-    /**
-     * @param row 新会话 @return 当前系统所有获授权代码仓库，不访问Git。
-     */
-    private List<AnalysisSourceVO> snapshot(MainbotSessionDO row) {
-        if (row.getSystemId() == null
-                || !identity.permissions(identity.current())
-                        .containsAll(List.of("source.analyze", "source.read"))
-                || catalogAccess.find(row.getTenantId(), row.getSystemId(), row.getOwnerId(), false)
-                        == null) return Collections.emptyList();
-        List<AnalysisSourceVO> result = new ArrayList<>();
-        int page = 1;
-        while (true) {
-            com.code2knowledge.source.domain.vo.SourcePageVO values =
-                    sources.list(page++, "", row.getSystemId());
-            for (SourceVO source : values.getItems())
-                if (source.isEnabled()
-                        && source.isCanAnalyze()
-                        && "REPOSITORY".equals(source.getKind()))
-                    result.add(
-                            new AnalysisSourceVO(
-                                    source.getId(),
-                                    source.getRevision(),
-                                    "repo-" + source.getId(),
-                                    source.getKind(),
-                                    source.getBranch(),
-                                    source.getLocator(),
-                                    Collections.emptyList(),
-                                    ""));
-            if ((page - 1) * 20 >= values.getTotal()) break;
-        }
-        return result;
-    }
-
-    /**
-     * @param row 会话 @return 固定来源快照。
-     */
-    private List<AnalysisSourceVO> selected(MainbotSessionDO row) {
-        try {
-            return json.readValue(
-                    mapper.sources(row.getId()), new TypeReference<List<AnalysisSourceVO>>() {});
-        } catch (Exception error) {
-            throw unavailable();
-        }
     }
 
     /**
@@ -699,12 +586,12 @@ public class MainbotService {
                 || !MessageDigest.isEqual(
                         hash(input.getClaimToken()).getBytes(StandardCharsets.US_ASCII),
                         (turn.getClaimHash() == null ? "" : turn.getClaimHash())
-                                .getBytes(StandardCharsets.US_ASCII))) missing();
+                                .getBytes(StandardCharsets.US_ASCII))) sessionContext.missing();
         if ((!terminal && !"RUNNING".equals(turn.getState()))
                 || ("RUNNING".equals(turn.getState()) && turn.isExpired()))
             throw new ApiException(409, "MAINBOT_LEASE_LOST", "会话执行已停止或设备租约失效");
         MainbotSessionDO row = owned(actor(), turn.getSessionId());
-        authorize(identity.current(), row, false);
+        sessionContext.authorize(identity.current(), row, false);
         return row;
     }
 
@@ -716,7 +603,7 @@ public class MainbotService {
         if (account == null
                 || !account.isEnabled()
                 || account.getAuthVersion() != device.getOwnerVersion()
-                || !account.getTenantId().equals(device.getTenantId())) missing();
+                || !account.getTenantId().equals(device.getTenantId())) sessionContext.missing();
         SecurityContext old = SecurityContextHolder.getContext();
         SecurityContext delegated = SecurityContextHolder.createEmptyContext();
         LocalPrincipal principal = new LocalPrincipal(account);
@@ -772,7 +659,7 @@ public class MainbotService {
                             MessageDigest.getInstance("SHA-256")
                                     .digest(value.getBytes(StandardCharsets.UTF_8)));
         } catch (Exception error) {
-            throw unavailable();
+            throw sessionContext.unavailable();
         }
     }
 
@@ -783,7 +670,7 @@ public class MainbotService {
         try {
             return json.writeValueAsString(value);
         } catch (Exception error) {
-            throw unavailable();
+            throw sessionContext.unavailable();
         }
     }
 
@@ -794,7 +681,7 @@ public class MainbotService {
         try {
             return json.readValue(value, new TypeReference<Map<String, Object>>() {});
         } catch (Exception error) {
-            throw unavailable();
+            throw sessionContext.unavailable();
         }
     }
 
@@ -805,7 +692,7 @@ public class MainbotService {
         try {
             return json.readTree(left).equals(json.readTree(right));
         } catch (Exception error) {
-            throw unavailable();
+            throw sessionContext.unavailable();
         }
     }
 
@@ -857,19 +744,5 @@ public class MainbotService {
      */
     private void conflict() {
         throw new ApiException(409, "MAINBOT_CHANGED", "请求已变化或幂等标识已使用，请刷新后重试");
-    }
-
-    /**
-     * @throws ApiException 隐藏无权对象。
-     */
-    private void missing() {
-        throw new ApiException(404, "NOT_FOUND", "会话、设备或资源不存在或无权限");
-    }
-
-    /**
-     * @return 安全服务异常。
-     */
-    private ApiException unavailable() {
-        return new ApiException(503, "MAINBOT_UNAVAILABLE", "助手暂不可用，请稍后重试");
     }
 }

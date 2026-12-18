@@ -36,19 +36,37 @@ function sourceFiles(directory) {
  */
 export function check(file) {
   const failures = [];
+  const localExports = new Set();
+  for (const statement of file.statements) {
+    if (
+      ts.isExportDeclaration(statement) &&
+      !statement.moduleSpecifier &&
+      statement.exportClause &&
+      ts.isNamedExports(statement.exportClause)
+    ) {
+      for (const item of statement.exportClause.elements)
+        localExports.add((item.propertyName ?? item.name).text);
+    }
+    if (ts.isExportAssignment(statement) && ts.isIdentifier(statement.expression))
+      localExports.add(statement.expression.text);
+  }
   /**
    * 遍历显式声明；匿名简单回调不机械要求文档。
    * @param {import('typescript').Node} node 当前语法节点，不可为空。
    * @returns {void} 结果写入当前文件的违规列表。
    */
   function visit(node) {
-    const functionNode =
-      ts.isFunctionDeclaration(node) ||
-      ts.isMethodDeclaration(node) ||
-      ts.isConstructorDeclaration(node) ||
-      ts.isGetAccessorDeclaration(node) ||
-      ts.isSetAccessorDeclaration(node) ||
-      ts.isMethodSignature(node)
+    const defaultFunction =
+      ts.isExportAssignment(node) &&
+      (ts.isArrowFunction(node.expression) || ts.isFunctionExpression(node.expression));
+    const functionNode = defaultFunction
+      ? node.expression
+      : ts.isFunctionDeclaration(node) ||
+          ts.isMethodDeclaration(node) ||
+          ts.isConstructorDeclaration(node) ||
+          ts.isGetAccessorDeclaration(node) ||
+          ts.isSetAccessorDeclaration(node) ||
+          ts.isMethodSignature(node)
         ? node
         : (ts.isVariableDeclaration(node) || ts.isPropertyDeclaration(node)) &&
             node.initializer &&
@@ -63,7 +81,21 @@ export function check(file) {
       ts.isClassDeclaration(node) ||
       ts.isEnumDeclaration(node) ||
       ts.isPropertySignature(node);
-    if (declaration) {
+    const exported = (target) =>
+      (target.parent === file && localExports.has(target.name?.text)) ||
+      target.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
+    const member = ts.isClassDeclaration(owner.parent) || ts.isInterfaceDeclaration(owner.parent);
+    const hidden =
+      (owner.name && ts.isPrivateIdentifier(owner.name)) ||
+      owner.modifiers?.some((m) => m.kind === ts.SyntaxKind.PrivateKeyword);
+    if (
+      declaration &&
+      !hidden &&
+      (defaultFunction ||
+        exported(owner) ||
+        (owner.parent === file && localExports.has(node.name?.text)) ||
+        (member && exported(owner.parent)))
+    ) {
       const comments = ts.getLeadingCommentRanges(file.text, owner.getFullStart()) ?? [];
       const doc =
         comments
@@ -90,7 +122,8 @@ export function check(file) {
   }
   const firstDoc = /^\s*(?:#![^\n]*\n)?\s*(\/\*\*[\s\S]*?\*\/)/.exec(file.text)?.[1] ?? '';
   if (!/[\u4e00-\u9fff]/.test(firstDoc)) failures.push(`${file.fileName}:1 缺少模块中文职责`);
-  visit(file);
+  if (!/(?:^|[/\\])scripts[/\\]|\.(?:spec|test)\./.test(file.fileName))
+    ts.forEachChild(file, visit);
   return failures;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

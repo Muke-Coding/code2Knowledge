@@ -6,15 +6,17 @@ async function mount(page: Page, path: string, content: string): Promise<void> {
   await page.goto('/diagnostics');
   await page.evaluate(
     async ({ path, content }) => {
-      const source = await (await fetch('/src/KnowledgeAssetPreview.tsx')).text();
+      const source = await (
+        await fetch('/src/features/knowledge/KnowledgeAssetPreview.tsx')
+      ).text();
       const reactPath = source.match(/"([^"]*\/react\.js\?[^"]*)"/)?.[1];
       if (!reactPath) throw new Error('缺少React入口');
       const React = (await import(reactPath)).default;
       const domPath = `/node_modules/.vite/deps/react-dom_client.js${new URL(reactPath, location.origin).search}`;
       const ReactDOM = (await import(domPath)).default;
-      const previewPath = '/src/KnowledgeAssetPreview.tsx';
+      const previewPath = '/src/features/knowledge/KnowledgeAssetPreview.tsx';
       const Preview = (await import(previewPath)).default;
-      const themePath = '/src/AppearanceProvider.tsx';
+      const themePath = '/src/app/AppearanceProvider.tsx';
       const Theme = (await import(themePath)).default;
       const old = document.getElementById('root');
       if (old) old.hidden = true;
@@ -112,19 +114,19 @@ test('URL恢复所选文件，权限撤销清空已读正文', async ({ page }) 
   });
   await page.goto('/diagnostics?assetOwner=reader-fixture&asset=domains/details.md');
   await page.evaluate(async () => {
-    const path = '/src/CandidateAssets.tsx';
+    const path = '/src/features/reviews/CandidateAssets.tsx';
     const source = await (await fetch(path)).text();
     const reactPath = source.match(/"([^"]*\/react\.js\?[^"]*)"/)?.[1];
     if (!reactPath) throw new Error('缺少React入口');
     const React = (await import(reactPath)).default;
     const domPath = `/node_modules/.vite/deps/react-dom_client.js${new URL(reactPath, location.origin).search}`;
     const ReactDOM = (await import(domPath)).default;
-    const routerSource = await (await fetch('/src/WorkordersPage.tsx')).text();
+    const routerSource = await (await fetch('/src/features/workorders/WorkordersPage.tsx')).text();
     const routerPath = routerSource.match(/"([^"]*\/react-router-dom\.js\?[^"]*)"/)?.[1];
     if (!routerPath) throw new Error('缺少路由入口');
     const { BrowserRouter } = await import(routerPath);
     const Assets = (await import(path)).default;
-    const themePath = '/src/AppearanceProvider.tsx';
+    const themePath = '/src/app/AppearanceProvider.tsx';
     const Theme = (await import(themePath)).default;
     const old = document.getElementById('root');
     if (old) old.hidden = true;
