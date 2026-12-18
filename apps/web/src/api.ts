@@ -16,13 +16,11 @@ export interface LoginValues {
   /** 本次密码，不为空，不记录。 */
   password: string;
 }
-/** 成员创建输入；必选部门与角色，企业取自服务端会话。 */
+/** 成员创建输入；必选角色，企业取自服务端会话。 */
 export interface NewMemberValues {
   /** 本地登录名或工号。 */ username: string;
   /** 仅本地成员提交。 */ password?: string;
   /** 企业成员工号。 */ ldapUid?: string;
-  /** 启用主部门UUID，必填。 */
-  departmentId: string;
   /** 至少一个本企业角色UUID，不能重复。 */
   roleIds: string[];
   /** 显示名称，1到80字符，不为空。 */
@@ -742,58 +740,6 @@ export async function getReadiness(id: string) {
   return parsePlatform('Readiness', await request(`/api/v1/readiness/${encodeURIComponent(id)}`));
 }
 
-/** @returns 当前企业部门平铺树，不含跨企业信息 @throws {ApiFailure} 缺少部门读取动作 */
-export async function listDepartments() {
-  const value = await request('/api/v1/departments');
-  if (!Array.isArray(value)) throw new ApiFailure(0, '部门响应格式错误');
-  return value.map((row) => parsePlatform('Department', row));
-}
-/** 部门保存输入，不含可信企业或权限字段。 */
-export interface DepartmentInput {
-  /** 明确父部门，根为空串。 */
-  parentId: string;
-  /** 同级部门名。 */
-  name: string;
-  /** 非负显示排序。 */
-  sortOrder: number;
-  /** 是否启用。 */
-  enabled: boolean;
-  /** 最新版本，新建为0。 */
-  revision: number;
-}
-/** @param id 编辑UUID，新建为空 @param input 明确配置 @returns 最新部门 @throws {ApiFailure} 权限、循环或版本冲突 */
-export async function saveDepartment(id: string, input: DepartmentInput) {
-  return parsePlatform(
-    'Department',
-    await write(
-      '/api/v1/departments' + (id ? '/' + encodeURIComponent(id) : ''),
-      id ? 'PUT' : 'POST',
-      input,
-    ),
-  );
-}
-/** @param id 目标部门 @param revision 最新版本 @returns 删除完成 @throws {ApiFailure} 引用、权限或版本冲突 */
-export async function deleteDepartment(id: string, revision: number): Promise<void> {
-  await write(`/api/v1/departments/${encodeURIComponent(id)}?revision=${revision}`, 'DELETE');
-}
-/** @param id 同企业成员 @returns 主部门与版本 @throws {ApiFailure} 分配权限不足 */
-export async function memberDepartment(id: string) {
-  return parsePlatform(
-    'MemberDepartment',
-    await request(`/api/v1/members/${encodeURIComponent(id)}/department`),
-  );
-}
-/** @param id 同企业成员 @param departmentId 主部门，空串移除 @param revision 最新分配版本 @returns 分配完成 @throws {ApiFailure} 权限、停用部门或冲突 */
-export async function assignDepartment(
-  id: string,
-  departmentId: string,
-  revision: number,
-): Promise<void> {
-  await write(`/api/v1/members/${encodeURIComponent(id)}/department`, 'PUT', {
-    departmentId,
-    revision,
-  });
-}
 /** @returns 固定页面受控配置 @throws {ApiFailure} 缺少menu.read */
 export async function listMenus() {
   const value = await request('/api/v1/menus');
@@ -831,28 +777,6 @@ export async function saveMenuGroup(row: import('@c2k/contracts').MenuGroupSetti
     }),
   );
 }
-/** @param kind 系统SYSTEM；旧SOURCE接口已停用 @param id 资源UUID @returns 当前部门授权 @throws {ApiFailure} 对应资源授权动作不足 */
-export async function listDepartmentGrants(kind: 'SYSTEM' | 'SOURCE', id: string) {
-  const value = await request(`/api/v1/department-grants/${kind}/${encodeURIComponent(id)}`);
-  if (!Array.isArray(value)) throw new ApiFailure(0, '授权响应格式错误');
-  return value.map((row) => parsePlatform('DepartmentGrant', row));
-}
-/** @param row 明确部门、包含下级和版本 @param allow true授予false撤销 @returns 完成授权更新 @throws {ApiFailure} 权限、配置变化或停用 */
-export async function changeDepartmentGrant(
-  row: import('@c2k/contracts').DepartmentGrant,
-  allow: boolean,
-): Promise<void> {
-  await write(
-    `/api/v1/department-grants/${row.resourceKind}/${encodeURIComponent(row.resourceId)}/${allow}`,
-    'PUT',
-    {
-      departmentId: row.departmentId,
-      includeChildren: row.includeChildren,
-      sourceRevision: row.sourceRevision,
-      revision: row.revision,
-    },
-  );
-}
 
 /** @returns 当前本人资料 @throws {ApiFailure} 身份过期或会话锁定 */
 export async function getProfile() {
@@ -877,13 +801,6 @@ export async function lockSession() {
 /** @param password 当前主体密码，只用于本次请求 @returns 解锁后的状态 @throws {ApiFailure} 密码错误、身份过期或限速 */
 export async function unlockSession(password: string) {
   return parsePlatform('LockState', await write('/api/v1/auth/unlock', 'POST', { password }));
-}
-
-/** @returns 当前企业用户与主部门关联；需member.read和department.read，失败拒绝显示部门筛选结果而非当作无部门 */
-export async function listMemberDirectory() {
-  const value = await request('/api/v1/departments/member-directory');
-  if (!Array.isArray(value)) throw new ApiFailure(0, '成员部门响应格式错误');
-  return value.map((row) => parsePlatform('MemberDirectory', row));
 }
 
 /** @param id 成果UUID @returns 当前可读业务摘要，不读取原包正文 @throws {ApiFailure} 无权404或动作403 */
@@ -1036,7 +953,7 @@ export async function knowledgeGrants(id: string, page: number) {
   if (!Array.isArray(rows) || rows.length > 20) throw new ApiFailure(0, '授权记录响应无效');
   return rows.map((row) => parsePlatform('KnowledgeGrant', row));
 }
-/** @param id 集合UUID @param subjectKind 同企业主体类别 @param subjectId 主体UUID @param capability KNOWLEDGE或EVIDENCE @param includeChildren 部门是否含下级 @param allow 授予或撤销 @param revision 当前集合版本 @returns 管理写入完成 @throws {ApiFailure} 参数400、对象404、版本409 */
+/** @param id 集合UUID @param subjectKind 同企业主体类别 @param subjectId 主体UUID @param capability KNOWLEDGE或EVIDENCE @param includeChildren 保留字段，固定为false @param allow 授予或撤销 @param revision 当前集合版本 @returns 管理写入完成 @throws {ApiFailure} 参数400、对象404、版本409 */
 export async function grantKnowledge(
   id: string,
   subjectKind: string,

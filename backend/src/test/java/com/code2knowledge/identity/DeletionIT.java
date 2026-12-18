@@ -510,12 +510,12 @@ class DeletionIT {
     }
 
     /**
-     * 已删除系统的历史部门授权不永久阻塞部门清理，权限引用与资源墓碑一致。
+     * 旧部门授权不再阻塞系统删除。
      *
      * @throws Exception 接口或数据库断言失败
      */
     @Test
-    void deletedResourceDoesNotStrandDepartment() throws Exception {
+    void historicalDepartmentGrantsDoNotBlockDeletion() throws Exception {
         MockHttpSession session = login("admin");
         String system = UUID.randomUUID().toString(), department = UUID.randomUUID().toString();
         db.update(
@@ -533,19 +533,19 @@ class DeletionIT {
                 tenant(),
                 department,
                 system);
-        mvc.perform(
-                        delete("/api/v1/departments/" + department)
-                                .param("revision", "0")
-                                .session(session)
-                                .with(csrf()))
-                .andExpect(status().isConflict());
+        String collection = UUID.randomUUID().toString();
+        db.update(
+                "INSERT INTO c2k_knowledge_collection(id,tenant_id,name,system_id) VALUES(?,?,?,?)",
+                collection,
+                tenant(),
+                collection,
+                system);
+        db.update(
+                "INSERT INTO c2k_knowledge_grant VALUES(?,?,'DEPARTMENT',?,'KNOWLEDGE',false)",
+                tenant(),
+                collection,
+                department);
         mvc.perform(delete("/api/v1/systems/" + system).session(session).with(csrf()))
-                .andExpect(status().isNoContent());
-        mvc.perform(
-                        delete("/api/v1/departments/" + department)
-                                .param("revision", "0")
-                                .session(session)
-                                .with(csrf()))
                 .andExpect(status().isNoContent());
     }
 }

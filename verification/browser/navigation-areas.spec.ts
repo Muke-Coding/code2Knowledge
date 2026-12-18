@@ -53,10 +53,7 @@ async function fixture(page: Page, limited = false, allSettings = false): Promis
   ];
   if (allSettings) {
     navigation.find((item) => item.path === '/members')!.visible = true;
-    for (const [path, title, permission] of [
-      ['/departments', '部门配置', 'department.read'],
-      ['/menus', '导航配置', 'menu.read'],
-    ] as const)
+    for (const [path, title, permission] of [['/menus', '导航配置', 'menu.read']] as const)
       navigation.push({
         path,
         title,
@@ -210,24 +207,18 @@ test('系统设置平铺菜单保留路由和配置排序', async ({ page }) => 
   await fixture(page, false, true);
   await page.goto('/roles');
   const nav = page.getByLabel('主导航');
-  await expect(nav.getByRole('link')).toHaveText([
-    '团队设备',
-    '角色管理',
-    '隐藏成员',
-    '部门配置',
-    '导航配置',
-  ]);
+  await expect(nav.getByRole('link')).toHaveText(['团队设备', '角色管理', '隐藏成员', '导航配置']);
   await expect(page.getByRole('tab')).toHaveCount(0);
-  await nav.getByRole('link', { name: '部门配置', exact: true }).click();
-  await expect(page).toHaveURL(/departments$/);
+  await nav.getByRole('link', { name: '导航配置', exact: true }).click();
+  await expect(page).toHaveURL(/menus$/);
   await page.reload();
-  await expect(nav.getByRole('link', { name: '部门配置', exact: true })).toHaveAttribute(
+  await expect(nav.getByRole('link', { name: '导航配置', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
   );
   await nav.getByRole('link', { name: '角色管理', exact: true }).click();
   await page.goBack();
-  await expect(nav.getByRole('link', { name: '部门配置', exact: true })).toHaveAttribute(
+  await expect(nav.getByRole('link', { name: '导航配置', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
   );

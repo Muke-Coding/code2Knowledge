@@ -14,7 +14,7 @@
     {
       "code": "member.create",
       "name": "创建成员",
-      "description": "创建本企业普通成员及初始口令；须同时持有部门分配和角色分配权限，显式选择主部门及至少一个角色，不允许创建引导管理员。",
+      "description": "创建本企业普通成员及初始口令；须同时持有角色分配权限，显式选择至少一个角色，不允许创建引导管理员。",
       "module": "member",
       "moduleName": "成员",
       "group": "enterprise",
@@ -124,7 +124,7 @@
     {
       "code": "catalog.grant",
       "name": "系统资源授权",
-      "description": "按成员或部门授予系统及其关联来源范围；角色控制具体操作，已发布知识阅读另行授权。",
+      "description": "按成员授予系统及其关联仓库范围；角色控制具体操作，已发布知识阅读另行授权。",
       "module": "catalog",
       "moduleName": "系统目录",
       "group": "knowledge",
@@ -372,56 +372,6 @@
       "order": 82
     },
     {
-      "code": "department.read",
-      "name": "查看部门",
-      "description": "查看部门，仅限当前企业；不自动授予来源或知识读取权。",
-      "module": "department",
-      "moduleName": "部门管理",
-      "group": "enterprise",
-      "groupName": "系统设置",
-      "order": 100
-    },
-    {
-      "code": "department.create",
-      "name": "新增部门",
-      "description": "新增部门，仅限当前企业；不自动授予来源或知识读取权。",
-      "module": "department",
-      "moduleName": "部门管理",
-      "group": "enterprise",
-      "groupName": "系统设置",
-      "order": 101
-    },
-    {
-      "code": "department.update",
-      "name": "编辑部门",
-      "description": "编辑部门，仅限当前企业；不自动授予来源或知识读取权。",
-      "module": "department",
-      "moduleName": "部门管理",
-      "group": "enterprise",
-      "groupName": "系统设置",
-      "order": 102
-    },
-    {
-      "code": "department.delete",
-      "name": "删除部门",
-      "description": "删除部门，仅限当前企业；不自动授予来源或知识读取权。",
-      "module": "department",
-      "moduleName": "部门管理",
-      "group": "enterprise",
-      "groupName": "系统设置",
-      "order": 103
-    },
-    {
-      "code": "department.assign",
-      "name": "分配成员部门",
-      "description": "分配成员部门，仅限当前企业；不自动授予来源或知识读取权。",
-      "module": "department",
-      "moduleName": "部门管理",
-      "group": "enterprise",
-      "groupName": "系统设置",
-      "order": 104
-    },
-    {
       "code": "menu.read",
       "name": "查看菜单",
       "description": "查看菜单，仅限当前企业；不自动授予来源或知识读取权。",
@@ -474,7 +424,7 @@
     {
       "code": "knowledge.grant",
       "name": "授权知识阅读",
-      "description": "显式授予本企业成员、角色或部门知识或证据读取；不授予源码分析权。",
+      "description": "显式授予本企业成员或角色知识或证据读取；不授予源码分析权。",
       "module": "knowledge",
       "moduleName": "已发布知识",
       "group": "knowledge",
@@ -706,13 +656,6 @@
       "order": 8
     },
     {
-      "path": "/departments",
-      "title": "部门管理",
-      "group": "enterprise",
-      "groupTitle": "系统设置",
-      "permission": "department.read"
-    },
-    {
       "path": "/menus",
       "title": "菜单管理",
       "group": "enterprise",
@@ -805,10 +748,6 @@
     "review.read": ["source.analyze"],
     "review.submit": ["review.read", "source.analyze", "candidate.read"],
     "review.decide": ["review.read", "source.analyze"],
-    "department.create": ["department.read"],
-    "department.update": ["department.read"],
-    "department.delete": ["department.read"],
-    "department.assign": ["department.read"],
     "menu.update": ["menu.read"],
     "resource.read.all": [
       "source.read",

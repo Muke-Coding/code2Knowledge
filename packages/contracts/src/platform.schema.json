@@ -1443,98 +1443,6 @@
         }
       }
     },
-    "Department": {
-      "type": "object",
-      "description": "Department企业管理公开契约，不含凭证。",
-      "additionalProperties": false,
-      "required": ["id", "parentId", "name", "sortOrder", "enabled", "revision"],
-      "properties": {
-        "id": {
-          "type": "string",
-          "description": "当前对象UUID"
-        },
-        "parentId": {
-          "type": "string",
-          "description": "上级UUID，根为空"
-        },
-        "name": {
-          "type": "string",
-          "description": "名称"
-        },
-        "sortOrder": {
-          "type": "integer",
-          "description": "升序排序"
-        },
-        "enabled": {
-          "type": "boolean",
-          "description": "是否启用"
-        },
-        "revision": {
-          "type": "integer",
-          "description": "当前乐观版本"
-        }
-      }
-    },
-    "MemberDepartment": {
-      "type": "object",
-      "description": "MemberDepartment企业管理公开契约，不含凭证。",
-      "additionalProperties": false,
-      "required": ["departmentId", "revision"],
-      "properties": {
-        "departmentId": {
-          "type": "string",
-          "description": "当前部门UUID，分配未设置时为空"
-        },
-        "revision": {
-          "type": "integer",
-          "description": "当前乐观版本"
-        }
-      }
-    },
-    "DepartmentGrant": {
-      "type": "object",
-      "description": "DepartmentGrant企业管理公开契约，不含凭证。",
-      "additionalProperties": false,
-      "required": [
-        "departmentId",
-        "resourceKind",
-        "resourceId",
-        "sourceRevision",
-        "includeChildren",
-        "revision",
-        "active"
-      ],
-      "properties": {
-        "departmentId": {
-          "type": "string",
-          "description": "当前部门UUID，分配未设置时为空"
-        },
-        "resourceKind": {
-          "type": "string",
-          "description": "SYSTEM或SOURCE"
-        },
-        "resourceId": {
-          "type": "string",
-          "description": "资源UUID"
-        },
-        "sourceRevision": {
-          "type": "integer",
-          "description": "来源版本，目录为0"
-        },
-        "includeChildren": {
-          "type": "boolean",
-          "description": "明确是否包含下级"
-        },
-        "revision": {
-          "type": "integer",
-          "description": "当前乐观版本"
-        },
-        "active": {
-          "type": "boolean",
-          "description": "是否有效；撤销保留版本墓碑，false不产生授权"
-        }
-      }
-    },
     "MenuSetting": {
       "type": "object",
       "description": "MenuSetting企业管理公开契约，不含凭证。",
@@ -1602,9 +1510,9 @@
     },
     "Profile": {
       "type": "object",
-      "description": "本人账户资料，角色和部门只读，不携带密码。",
+      "description": "本人账户资料，角色只读，不携带密码。",
       "additionalProperties": false,
-      "required": ["username", "displayName", "tenantName", "departmentName", "roles", "revision"],
+      "required": ["username", "displayName", "tenantName", "roles", "revision"],
       "properties": {
         "ldapUid": {
           "type": ["string", "null"],
@@ -1622,10 +1530,6 @@
           "type": "string",
           "description": "当前企业名称"
         },
-        "departmentName": {
-          "type": "string",
-          "description": "主部门名称，未分配为空串"
-        },
         "roles": {
           "type": "array",
           "description": "当前基础和显式角色名称",
@@ -1636,22 +1540,6 @@
         "revision": {
           "type": "integer",
           "description": "显示资料乐观版本"
-        }
-      }
-    },
-    "MemberDirectory": {
-      "type": "object",
-      "description": "用户页只读主部门关联；需同时具备成员与部门读取，不授予任何资源权限。",
-      "additionalProperties": false,
-      "required": ["memberId", "departmentId"],
-      "properties": {
-        "memberId": {
-          "type": "string",
-          "description": "当前企业成员UUID，不为空。"
-        },
-        "departmentId": {
-          "type": "string",
-          "description": "主部门UUID；未分配为空串。"
         }
       }
     },
@@ -2098,7 +1986,7 @@
         },
         "includeChildren": {
           "type": "boolean",
-          "description": "部门是否包含下级。"
+          "description": "兼容旧契约，固定为 false。"
         }
       }
     },

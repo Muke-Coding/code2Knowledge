@@ -324,8 +324,7 @@ textarea {
   box-shadow: var(--focus-ring);
 }
 .ant-card,
-.detail-page,
-.settings-department-filter {
+.detail-page {
   border-color: var(--line);
   border-radius: 14px;
   box-shadow: var(--panel-shadow);
@@ -964,30 +963,6 @@ textarea {
   font-size: 13px;
   flex-shrink: 0;
 }
-.settings-user-layout {
-  display: grid;
-  grid-template-columns: 250px minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-.settings-department-filter {
-  min-width: 0;
-  min-height: 520px;
-  padding: 16px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  box-shadow: var(--panel-shadow);
-}
-.settings-department-filter .ant-tree {
-  margin-top: 12px;
-  max-width: 100%;
-  overflow: auto;
-}
-.settings-department-filter .ant-tree-node-content-wrapper {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
 .settings-page .data-surface {
   min-width: 0;
 }
@@ -1045,22 +1020,8 @@ textarea {
   overflow: auto;
 }
 @media (max-width: 1100px) {
-  .settings-user-layout {
-    grid-template-columns: 210px minmax(0, 1fr);
-  }
 }
-@media (max-width: 900px) {
-  .settings-user-layout {
-    grid-template-columns: 1fr;
-  }
-  .settings-department-filter {
-    min-height: auto;
-  }
-  .settings-department-filter .ant-tree {
-    flex: 1;
-    max-height: none;
-  }
-}
+
 @media (max-width: 600px) {
   .settings-filters.ant-form {
     padding: 16px;

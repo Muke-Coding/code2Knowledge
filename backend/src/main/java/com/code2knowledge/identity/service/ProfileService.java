@@ -37,7 +37,7 @@ public class ProfileService {
     private final PasswordEncoder passwords;
 
     /**
-     * @return 本人资料与角色；未分配部门为空串
+     * @return 本人资料与角色
      * @throws ApiException 401身份过期
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -106,7 +106,6 @@ public class ProfileService {
                 row.getUsername(),
                 row.getDisplayName(),
                 row.getTenantName(),
-                row.getDepartmentName(),
                 mapper.roles(actor.getTenantId(), actor.getId()),
                 row.getRevision(),
                 actor.getLdapUid());

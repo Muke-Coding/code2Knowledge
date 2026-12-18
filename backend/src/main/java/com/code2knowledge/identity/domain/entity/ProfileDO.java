@@ -14,9 +14,6 @@ public class ProfileDO {
     /** 当前企业名称。 */
     String tenantName;
 
-    /** 主部门名称，无归属为空串。 */
-    String departmentName;
-
     /** 资料写入版本。 */
     int revision;
 }

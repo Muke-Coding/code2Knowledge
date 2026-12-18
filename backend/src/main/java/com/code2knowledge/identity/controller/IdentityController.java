@@ -47,9 +47,9 @@ public class IdentityController {
     }
 
     /**
-     * 持有member.create、role.assign和department.assign的会话创建普通成员并原子分配必填部门及角色，需CSRF；成功201，400参数/401身份/403资格/404部门或角色/409重名或停用部门；部门资源授权及所选角色立即生效。
+     * 持有member.create和role.assign的会话创建普通成员并原子分配角色，需CSRF；成功201，400参数/401身份/403资格/404角色/409重名；所选角色立即生效。
      *
-     * @param input 成员登录名、名称、部门ID和非空角色ID数组；企业工号替代本地初始密码，仅初始管理员可开通企业身份
+     * @param input 成员登录名、名称、非空角色ID数组；企业工号替代本地初始密码，仅初始管理员可开通企业身份
      * @return 新成员公开视图，不含密码
      */
     @PostMapping("/members")

@@ -211,7 +211,7 @@ class EnterpriseLoginIT {
                 assertEquals(
                         0,
                         db.queryForObject(
-                                "SELECT count(*) FROM c2k_member_department WHERE member_id=?",
+                                "SELECT count(*) FROM c2k_system_grant WHERE member_id=?",
                                 Integer.class,
                                 key));
                 db.update("DELETE FROM c2k_member_role WHERE member_id=?", key);

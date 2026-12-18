@@ -36,7 +36,7 @@
 
     <select id="bindingBlockers" resultType="int">
         SELECT (SELECT count(*) FROM c2k_knowledge_release r WHERE r.collection_id=c.id)
-             + (SELECT count(*) FROM c2k_knowledge_grant g WHERE g.collection_id=c.id)
+             + (SELECT count(*) FROM c2k_knowledge_grant g WHERE g.collection_id=c.id AND g.subject_kind IN ('MEMBER','ROLE'))
              + (SELECT count(*) FROM c2k_gitlab_binding b WHERE b.collection_id=c.id)
              + (SELECT count(*) FROM c2k_knowledge_package p WHERE p.collection_id=c.id)
              + (SELECT count(*) FROM c2k_mcp_collection m WHERE m.collection_id=c.id)

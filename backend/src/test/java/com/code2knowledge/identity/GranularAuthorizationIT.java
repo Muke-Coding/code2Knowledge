@@ -470,7 +470,7 @@ class GranularAuthorizationIT {
     }
 
     /**
-     * 为旧授权场景提供显式部门与空动作角色，不能额外赋予业务资格。
+     * 为旧授权场景提供显式空动作角色，不能额外赋予业务资格。
      *
      * @return 新建同企业组织与角色ID，均非空
      */
@@ -478,18 +478,12 @@ class GranularAuthorizationIT {
         String tenant =
                 database.queryForObject(
                         "SELECT tenant_id FROM c2k_account WHERE username='admin'", String.class);
-        String department = UUID.randomUUID().toString(), role = UUID.randomUUID().toString();
-        database.update(
-                "INSERT INTO c2k_department(id,tenant_id,name,parent_id,sort_order,enabled) VALUES(?,?,?,NULL,0,true)",
-                department,
-                tenant,
-                "合成部门" + department);
+        String role = UUID.randomUUID().toString();
         database.update(
                 "INSERT INTO c2k_role(id,tenant_id,name,description,built_in) VALUES(?,?,?,'合成空动作',false)",
                 role,
                 tenant,
                 "合成角色" + role);
-        return new java.util.HashMap<>(
-                Map.of("departmentId", department, "roleIds", java.util.List.of(role)));
+        return new java.util.HashMap<>(Map.of("roleIds", java.util.List.of(role)));
     }
 }

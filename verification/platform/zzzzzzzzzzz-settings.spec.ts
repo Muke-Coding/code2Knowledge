@@ -1,4 +1,4 @@
-/** 系统设置参考布局验收；隔离合成用户与部门，验证筛选、树展开、分页、失败恢复、弹窗及三种窗口，不调用模型。 */
+/** 系统设置参考布局验收；隔离合成用户，验证筛选、树展开、分页、失败恢复、弹窗及三种窗口，不调用模型。 */
 import { test, expect, type Page } from '../platform-test.js';
 import { memberAssignments, selectMemberAssignments } from '../member-fixture.js';
 import { submitLogin } from '../platform-login.js';
@@ -9,14 +9,8 @@ async function login(page: Page): Promise<void> {
   await page.getByLabel('登录名', { exact: true }).fill('admin');
   await page.getByLabel('密码', { exact: true }).fill('Test-Only-Password-2026');
   await submitLogin(page);
-  await expect(page.getByRole('navigation', { name: '主导航' })).toBeVisible();
-  const expand = page.getByRole('button', { name: '展开导航', exact: true });
-  if (await expand.count()) await expand.click();
-  const menu = page.getByRole('navigation', { name: '主导航' });
-  const settings = menu.locator('.ant-menu-submenu-title').filter({ hasText: '系统设置' });
-  if ((await settings.getAttribute('aria-expanded')) === 'false') await settings.click();
-  await menu.getByRole('link', { name: '成员', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '成员', exact: true })).toBeVisible();
+  await page.goto('/members');
+  await expect(page.getByRole('button', { name: '添加成员' })).toBeVisible();
 }
 /** @param page 已登录页面 @param path 同源合成资源接口 @param data 明确的合成输入 @param method POST创建或PUT修改 @param expected 预期状态码 @returns 非204响应JSON；204返回null，不输出安全字段 */
 async function write(
@@ -48,22 +42,12 @@ async function capture(page: Page, name: string): Promise<void> {
     animations: 'disabled',
   });
 }
-test('设置用户页：部门树与未分配筛选、关键字状态、分页及错误恢复', async ({ page }) => {
+test('设置用户页：关键字状态、分页及错误恢复', async ({ page }) => {
   test.setTimeout(120000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await login(page);
-  const department = parsePlatform(
-    'Department',
-    await write(page, '/api/v1/departments', {
-      name: '设置体验研发部',
-      parentId: '',
-      sortOrder: 30,
-      enabled: true,
-      revision: 0,
-    }),
-  );
   for (let i = 0; i < 12; i++) {
-    const member = parsePlatform(
+    parsePlatform(
       'Member',
       await write(page, '/api/v1/members', {
         username: `settings-user-${String(i).padStart(2, '0')}`,
@@ -71,43 +55,14 @@ test('设置用户页：部门树与未分配筛选、关键字状态、分页�
         password: 'Test-Only-Password-2026',
       }),
     );
-    await write(
-      page,
-      `/api/v1/members/${member.id}/department`,
-      { departmentId: i < 2 ? department.id : '', revision: 1 },
-      'PUT',
-      204,
-    );
   }
   await page.getByRole('button', { name: '刷新成员', exact: true }).click();
-  await expect(page.getByRole('combobox', { name: '成员部门', exact: true })).toBeVisible();
   await page.getByLabel('搜索成员', { exact: true }).fill('settings-user-');
   await page.getByRole('button', { name: '搜索', exact: true }).click();
   await expect(page.locator('[data-row-key]')).toHaveCount(10);
   await expect(page.getByText('共 12 位成员', { exact: true })).toBeVisible();
   await page.locator('.ant-pagination-next').click();
   await expect(page.locator('[data-row-key]')).toHaveCount(2);
-  await page
-    .locator('.ant-form-item')
-    .filter({ hasText: '所属部门' })
-    .locator('.ant-select-selector')
-    .click();
-  await page
-    .locator('.ant-select-dropdown:visible')
-    .getByText(department.name, { exact: true })
-    .click();
-  await expect(page.getByText('共 2 位成员', { exact: true })).toBeVisible();
-  await expect(page.getByRole('row').filter({ hasText: 'settings-user-00' })).toBeVisible();
-  await page
-    .locator('.ant-form-item')
-    .filter({ hasText: '所属部门' })
-    .locator('.ant-select-selector')
-    .click();
-  await page
-    .locator('.ant-select-dropdown:visible')
-    .getByText('未分配部门', { exact: true })
-    .click();
-  await expect(page.getByText('共 10 位成员', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '重置', exact: true }).click();
   await page.getByLabel('搜索成员', { exact: true }).fill('不存在的设置用户');
   await page.getByLabel('搜索成员', { exact: true }).press('Enter');
@@ -129,37 +84,6 @@ test('设置用户页：部门树与未分配筛选、关键字状态、分页�
     await capture(page, `member-dialog-${width}`);
     await page.getByRole('button', { name: '取消', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
-  }
-  await page.route('**/api/v1/departments/member-directory', (route) => route.abort());
-  await page.getByRole('button', { name: '刷新成员', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('部门信息加载失败');
-  await expect(page.locator('[data-row-key]')).toHaveCount(0);
-  await page.unroute('**/api/v1/departments/member-directory');
-  await page.getByRole('button', { name: '重新加载', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveCount(0);
-  await expect(page.locator('[data-row-key]').first()).toBeVisible();
-});
-test('设置部门页：子级新增预选、搜索保留祖先、树展开和折叠', async ({ page }) => {
-  await login(page);
-  await page.getByRole('link', { name: '部门管理', exact: true }).click();
-  const parent = page.getByRole('row').filter({ hasText: '设置体验研发部' });
-  await parent.getByRole('button', { name: '新增', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '新增部门', exact: true })).toBeVisible();
-  await expect(page.getByRole('dialog').getByText('设置体验研发部', { exact: true })).toBeVisible();
-  await page.getByLabel('部门名称', { exact: true }).fill('设置体验研发部子部门');
-  await page.getByRole('button', { name: '保存部门', exact: true }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await page.getByLabel('搜索部门', { exact: true }).fill('设置体验研发部子部门');
-  await page.getByRole('button', { name: '搜索', exact: true }).click();
-  await expect(page.getByRole('row').filter({ hasText: '设置体验研发部子部门' })).toBeVisible();
-  await expect(page.getByRole('cell').getByText('设置体验研发部', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '折叠', exact: true }).click();
-  await expect(page.getByRole('row').filter({ hasText: '设置体验研发部子部门' })).not.toBeVisible();
-  await page.getByRole('button', { name: '展开', exact: true }).click();
-  await expect(page.getByRole('row').filter({ hasText: '设置体验研发部子部门' })).toBeVisible();
-  for (const width of [380, 900, 1440]) {
-    await page.setViewportSize({ width, height: width === 380 ? 620 : 900 });
-    await capture(page, `departments-${width}`);
   }
 });
 test('设置菜单页：目录层级、筛选、折叠以及只读路由与权限', async ({ page }) => {
@@ -244,21 +168,11 @@ test('设置角色页：全选清空、折叠、脏草稿关闭保护及键盘�
   await expect(page.getByRole('button', { name: '创建角色', exact: true })).toBeFocused();
 });
 
-/** 成员创建必须显式选部门及角色，加载错误不能提交；成功后立即验证服务端两项关联。 */
-test('新增成员必填部门与角色，失败可恢复且一次提交完成分配', async ({ page }) => {
+/** 成员创建必须显式选角色，加载错误不能提交；成功后立即验证服务端角色关联。 */
+test('新增成员必填角色，失败可恢复且一次提交完成分配', async ({ page }) => {
   await login(page);
   const assignment = await memberAssignments(page);
-  await page.getByRole('link', { name: '成员', exact: true }).click();
-  await page.route('**/api/v1/departments', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
-  );
-  await page.getByRole('button', { name: '添加成员', exact: true }).click();
-  await expect(
-    page.getByText('暂无可用部门，请先在部门管理中创建或启用部门', { exact: true }),
-  ).toBeVisible();
-  await expect(page.getByRole('button', { name: '创建成员', exact: true })).toBeDisabled();
-  await page.getByRole('button', { name: '取消', exact: true }).click();
-  await page.unroute('**/api/v1/departments');
+  await page.getByRole('link', { name: '成员管理', exact: true }).click();
   await page.route('**/api/v1/roles', (route) => route.abort());
   await page.getByRole('button', { name: '添加成员', exact: true }).click();
   await expect(page.getByRole('button', { name: '重新加载选项', exact: true })).toBeVisible();
@@ -270,7 +184,6 @@ test('新增成员必填部门与角色，失败可恢复且一次提交完成�
   await page.getByLabel('显示名称', { exact: true }).fill('完整创建验收成员');
   await page.getByLabel('初始密码', { exact: true }).fill('Test-Only-Password-2026');
   await page.getByRole('button', { name: '创建成员', exact: true }).click();
-  await expect(page.getByText('请选择所属部门', { exact: true })).toBeVisible();
   await expect(page.getByText('请选择至少一个角色', { exact: true })).toBeVisible();
   await selectMemberAssignments(page);
   for (const width of [380, 900, 1440]) {
@@ -297,11 +210,6 @@ test('新增成员必填部门与角色，失败可恢复且一次提交完成�
     await (await page.request.get(`/api/v1/members/${member.id}/roles`)).json(),
   );
   expect(roles.roleIds).toEqual(assignment.roleIds);
-  const department = parsePlatform(
-    'MemberDepartment',
-    await (await page.request.get(`/api/v1/members/${member.id}/department`)).json(),
-  );
-  expect(department.departmentId).toBe(assignment.departmentId);
 });
 
 /** 页面面包屑提供可见定位；标题只供读屏，操作与提示仍可用；菜单首次进入和重置均折叠。 */
@@ -318,7 +226,6 @@ test('业务页移除可见大标题，菜单默认折叠且搜索重置可恢�
     '/devices',
     '/members',
     '/roles',
-    '/departments',
     '/menus',
     '/profile',
   ]) {

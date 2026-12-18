@@ -76,13 +76,7 @@ class RuntimeIT {
         String tenant =
                 database.queryForObject(
                         "SELECT tenant_id FROM c2k_account WHERE username='admin'", String.class);
-        String department = UUID.randomUUID().toString(),
-                initialRole = UUID.randomUUID().toString();
-        database.update(
-                "INSERT INTO c2k_department(id,tenant_id,name,sort_order,enabled) VALUES(?,?,?,0,true)",
-                department,
-                tenant,
-                "设备合成部门" + department);
+        String initialRole = UUID.randomUUID().toString();
         database.update(
                 "INSERT INTO c2k_role(id,tenant_id,name,description,built_in) VALUES(?,?,?,'合成空动作',false)",
                 initialRole,
@@ -104,8 +98,6 @@ class RuntimeIT {
                                                                                 "设备测试成员",
                                                                                 "password",
                                                                                 "Test-Only-Password-2026",
-                                                                                "departmentId",
-                                                                                department,
                                                                                 "roleIds",
                                                                                 List.of(
                                                                                         initialRole)))))

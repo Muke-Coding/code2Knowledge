@@ -142,19 +142,20 @@ const expected = text.slice(0, boundary) + marker + generated;
 if (process.argv.includes('--write')) writeFileSync(migration, expected);
 else assert.equal(text, expected, 'V13权限增量与源契约不一致');
 
-// 创建入口的部门与角色由新契约显式提交；动作说明通过新增迁移升级，不改写历史迁移。
-const memberCreation = catalog.permissions.find((item) => item.code === 'member.create');
-const memberMigration = readFileSync(
-  new URL('backend/src/main/resources/db/migration/V17__member_creation_assignments.sql', root),
+// 部门下线后只校验新的动作说明，不重写已发布的历史迁移。
+const retirement = readFileSync(
+  new URL('backend/src/main/resources/db/migration/V60__retire_departments.sql', root),
   'utf8',
 );
-assert(
-  memberMigration.includes(
-    `SET description=${literal(memberCreation.description)}\nWHERE code='member.create';`,
-  ),
-  'V17成员创建说明与源契约不一致',
-);
-
+for (const code of ['member.create', 'catalog.grant', 'knowledge.grant']) {
+  const item = catalog.permissions.find((p) => p.code === code);
+  assert(
+    retirement.includes(
+      `UPDATE c2k_permission SET description=${literal(item.description)} WHERE code=${literal(code)};`,
+    ),
+    'V60授权说明与源契约不一致',
+  );
+}
 // 设备删除是独立授权增量；保留撤销的既有语义，不改写历史迁移。
 const deviceDeletion = catalog.permissions.find((item) => item.code === 'device.delete');
 assert(deviceDeletion, '设备删除动作不能从当前契约遗漏');
@@ -180,7 +181,9 @@ const knowledgeMigration = readFileSync(
   'utf8',
 );
 for (const currentItem of catalog.permissions.filter(
-  (permission) => permission.module === 'knowledge' && permission.code !== 'knowledge.delete',
+  (permission) =>
+    permission.module === 'knowledge' &&
+    !['knowledge.delete', 'knowledge.grant'].includes(permission.code),
 )) {
   const item =
     currentItem.code === 'knowledge.publish'

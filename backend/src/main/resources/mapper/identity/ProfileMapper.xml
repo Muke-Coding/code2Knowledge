@@ -3,11 +3,9 @@
 <mapper namespace="com.code2knowledge.identity.mapper.ProfileMapper">
     <!-- 目标只取当前会话本人，不提供客户端账户或企业选择。 -->
     <select id="find" resultType="com.code2knowledge.identity.domain.entity.ProfileDO">
-        SELECT a.username,a.display_name,t.name AS tenant_name,COALESCE(d.name,'') AS department_name,a.profile_revision AS revision
+        SELECT a.username,a.display_name,t.name AS tenant_name,a.profile_revision AS revision
         FROM c2k_account a
         JOIN c2k_tenant t ON t.id=a.tenant_id
-        LEFT JOIN c2k_member_department m ON m.tenant_id=a.tenant_id AND m.member_id=a.id
-        LEFT JOIN c2k_department d ON d.tenant_id=m.tenant_id AND d.id=m.department_id
         WHERE a.tenant_id=#{tenant} AND a.id=#{member}
     </select>
 
@@ -23,7 +21,7 @@
         ORDER BY r.name,r.id
     </select>
 
-    <!-- 企业锁和资料版本共同防止旧页面覆盖；不改登录名、角色、部门或认证版本。 -->
+    <!-- 企业锁和资料版本共同防止旧页面覆盖；不改登录名、角色或认证版本。 -->
     <update id="update">
         UPDATE c2k_account
         SET display_name=#{name},profile_revision=profile_revision+1

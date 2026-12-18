@@ -3,12 +3,10 @@ package com.code2knowledge.identity.domain.dto;
 import lombok.Getter;
 import lombok.Setter;
 
-/** 管理员创建普通成员的请求；部门与至少一个企业角色必填，基础身份始终为普通成员。 */
+/** 管理员创建普通成员的请求；至少一个企业角色必填，基础身份始终为普通成员。 */
 @Getter
 @Setter
 public class CreateMemberDTO {
-    /** 主部门UUID，不为空，部门及全部上级须启用。 */
-    private String departmentId;
 
     /** 初始角色UUID列表，至少一项、最多100项且不重复，仅允许本企业角色。 */
     private java.util.List<String> roleIds;
