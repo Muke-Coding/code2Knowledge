@@ -23,6 +23,8 @@ public interface ReviewMapper {
      * @param tenant 可信企业
      * @param actor 当前成员
      * @param offset 记录偏移
+     * @param systemId 可选系统
+     * @param field 已校验搜索字段
      * @param scope 已校验的工作范围，不扩大外层授权
      * @param candidateId 可选成果UUID，空串不筛选
      * @param keyword 已规范化的大小写不敏感字面包含词；空串匹配全部，非null
@@ -34,11 +36,15 @@ public interface ReviewMapper {
             @Param("offset") int offset,
             @Param("keyword") String keyword,
             @Param("scope") String scope,
-            @Param("candidateId") String candidateId);
+            @Param("candidateId") String candidateId,
+            @Param("systemId") String systemId,
+            @Param("field") String field);
 
     /**
      * @param tenant 可信企业
      * @param actor 当前成员
+     * @param systemId 可选系统
+     * @param field 已校验搜索字段
      * @param scope 已校验的工作范围，不扩大外层授权
      * @param candidateId 可选成果UUID，空串不筛选
      * @param keyword 已规范化的大小写不敏感字面包含词；空串匹配全部，非null
@@ -49,7 +55,9 @@ public interface ReviewMapper {
             @Param("actor") String actor,
             @Param("keyword") String keyword,
             @Param("scope") String scope,
-            @Param("candidateId") String candidateId);
+            @Param("candidateId") String candidateId,
+            @Param("systemId") String systemId,
+            @Param("field") String field);
 
     /**
      * @param tenant 可信企业

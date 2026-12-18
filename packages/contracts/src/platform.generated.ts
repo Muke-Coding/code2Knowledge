@@ -656,6 +656,8 @@ export interface Workorder {
   currentTaskId: string;
   /** 历史任务UUID列表。 */
   executionIds: (string)[];
+  /** 本人当前执行和可读成果归并后的工单阶段，未取得候选权限时只显示执行结果。 */
+  state?: string;
   /** 当前任务发布状态；READY表示工单已完成，集合停止发布或回滚不重新打开工单。 */
   publicationState: "NONE" | "QUEUED" | "BUILDING" | "READY" | "FAILED";
   /** 创建UTC时间。 */

@@ -12,8 +12,10 @@ const labels: Record<string, string> = {
 interface Props {
   /** 当前本人设备UUID；空或未提供时不请求。 */
   deviceId?: string | undefined;
-  /** 首页允许在清单加载后默认选择首个可执行CLI，其他页面保持显式选择。 */
+  /** 首页和新建工单可在加载清单后默认选择首个可执行CLI。 */
   autoSelect?: boolean;
+  /** 无交互预填表单，不将其标记为用户修改。 */
+  onDefault?: (value: string) => void;
   /** 紧凑工具栏使用无边框选择器。 */
   compact?: boolean;
   /** 已保存的CLI标识；未选时为空。 */
@@ -29,7 +31,7 @@ export default function ExecutionAgentSelect(props: Props) {
   const [agents, setAgents] = useState<AgentProbe[]>([]),
     [loading, setLoading] = useState(false),
     [failed, setFailed] = useState(false);
-  const { deviceId, autoSelect, value, onChange } = props;
+  const { deviceId, autoSelect, onDefault, value, onChange } = props;
   useEffect(() => {
     let active = true;
     setAgents([]);
@@ -61,8 +63,8 @@ export default function ExecutionAgentSelect(props: Props) {
   }, [deviceId]);
   useEffect(() => {
     if (autoSelect && loadedDevice === deviceId && !value && !loading && agents[0])
-      onChange?.(agents[0].id);
-  }, [autoSelect, deviceId, value, onChange, agents, loading, loadedDevice]);
+      (onDefault ?? onChange)?.(agents[0].id);
+  }, [autoSelect, onDefault, deviceId, value, onChange, agents, loading, loadedDevice]);
   return (
     <Space.Compact block>
       <Select

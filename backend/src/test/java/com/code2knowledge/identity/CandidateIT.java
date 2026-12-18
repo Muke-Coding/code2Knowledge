@@ -1629,6 +1629,35 @@ class CandidateIT {
                                 id()),
                         201);
         assertEquals("fixture / refund", review.get("name").asText());
+        database.update("UPDATE c2k_candidate SET target_system_id=? WHERE id=?", a, candidate);
+        for (String system : List.of(a, b)) {
+            assertEquals(
+                    system.equals(a) ? 1 : 0,
+                    call(
+                                    admin,
+                                    get("/api/v1/reviews")
+                                            .param("candidateId", candidate)
+                                            .param("field", "NAME")
+                                            .param("keyword", "refund")
+                                            .param("systemId", system),
+                                    Map.of(),
+                                    200)
+                            .get("total")
+                            .asInt());
+        }
+        assertEquals(
+                0,
+                call(
+                                admin,
+                                get("/api/v1/reviews")
+                                        .param("candidateId", candidate)
+                                        .param("field", "DIGEST")
+                                        .param("keyword", "refund"),
+                                Map.of(),
+                                200)
+                        .get("total")
+                        .asInt());
+        call(admin, get("/api/v1/reviews").param("field", "UNKNOWN"), Map.of(), 400);
         for (String scope : List.of("PENDING", "SUBMITTED", "ALL"))
             assertEquals(
                     1,

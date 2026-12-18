@@ -1,4 +1,5 @@
 /** 工单是业务逆向的连续入口；草稿服务端保存，执行复用可靠任务，不将接收成果视为已发布。 */
+import { useSystemScope } from './SystemScope';
 import OperationNotice from './OperationNotice';
 import { FileTextOutlined, PlusOutlined, ReloadOutlined, SaveOutlined } from '@ant-design/icons';
 import type {
@@ -27,6 +28,7 @@ import {
   Grid,
   Input,
   Popconfirm,
+  Popover,
   Radio,
   Select,
   Space,
@@ -69,6 +71,7 @@ import PublishKnowledge from './PublishKnowledge';
 import SettingsFilters from './SettingsFilters';
 import SubmitReview from './SubmitReview';
 
+import { orderLabels, orderState, lifecycle } from './workorderState';
 /** 仅执行记录加载事件视图；工单列表与草稿不下载日志解析依赖。 */
 const ExecutionOutput = lazy(() => import('./ExecutionOutput'));
 
@@ -115,6 +118,12 @@ const states: Record<string, string> = {
 /** @param props 当前会话 @returns 工单分页、可恢复草稿及连续执行/阅读上下文 */
 export default function WorkordersPage(props: Props) {
   const { session } = props;
+  const canReadCatalog = session.permissions.includes('catalog.read');
+  const { systemId: scopeId } = useSystemScope();
+  const [status, setStatus] = useState(''),
+    [creator, setCreator] = useState(''),
+    [filters, setFilters] = useState({ status: '', creator: '' });
+  useEffect(() => setPage(1), [scopeId]);
   const screens = Grid.useBreakpoint();
   const [attempts, setAttempts] = useState<Task[]>([]);
   const [executionDetailsOpen, setExecutionDetailsOpen] = useState(false);
@@ -181,7 +190,7 @@ export default function WorkordersPage(props: Props) {
     setLoading(true);
     setError('');
     setData(null);
-    listWorkorders(page, keyword)
+    listWorkorders(page, keyword, scopeId, filters.status, filters.creator)
       .then((value) => {
         if (current) {
           if (page > Math.max(1, Math.ceil(value.total / 20)))
@@ -198,7 +207,21 @@ export default function WorkordersPage(props: Props) {
     return () => {
       current = false;
     };
-  }, [selected, createOpen, page, keyword, refresh]);
+  }, [selected, createOpen, page, keyword, refresh, scopeId, filters]);
+  useEffect(() => {
+    if (selected || createOpen || !canReadCatalog) return;
+    let current = true;
+    listSystems()
+      .then((rows) => {
+        if (current) setSystems(rows);
+      })
+      .catch(() => {
+        if (current) setSystems([]);
+      });
+    return () => {
+      current = false;
+    };
+  }, [selected, createOpen, refresh, canReadCatalog]);
   useEffect(() => {
     if (!selected) {
       setDetail(null);
@@ -261,7 +284,12 @@ export default function WorkordersPage(props: Props) {
   const explicitView =
     params.get('viewAttempt') === displayedTask?.attemptId ? params.get('executionView') : null;
   const hasAssets = !historicalAttempt && !!summary && !!report;
-  const activeView = explicitView === 'logs' ? 'logs' : hasAssets ? 'assets' : 'logs';
+  const activeView =
+    explicitView === 'logs' || explicitView === 'configuration' || explicitView === 'history'
+      ? explicitView
+      : hasAssets
+        ? 'assets'
+        : 'logs';
   useEffect(() => {
     if (!currentTaskId) return;
     let current = true;
@@ -354,6 +382,8 @@ export default function WorkordersPage(props: Props) {
         if (current) {
           setSystems(catalog);
           setOptions(rows);
+          if (createOpen && !form.getFieldValue('deviceId'))
+            form.setFieldValue('deviceId', hardware.find((item) => item.status === 'ONLINE')?.id);
           setDevices(hardware.filter((value) => value.status !== 'REVOKED'));
         }
       })
@@ -370,7 +400,7 @@ export default function WorkordersPage(props: Props) {
     return () => {
       current = false;
     };
-  }, [editable, createOpen, sourcePage, sourceKeyword, systemId]);
+  }, [editable, createOpen, sourcePage, sourceKeyword, systemId, form]);
   const sourceIdsKey = JSON.stringify(sources.map((row) => row.sourceId).filter(Boolean));
   const sourceIds = useMemo(() => JSON.parse(sourceIdsKey) as string[], [sourceIdsKey]);
   useEffect(() => {
@@ -469,7 +499,7 @@ export default function WorkordersPage(props: Props) {
             deviceId: seed.deviceId ?? undefined,
             agentId: seed.agentId ?? undefined,
           }
-        : { documentsChoice: 'NONE' },
+        : { documentsChoice: 'NONE', systemId: scopeId || undefined },
     );
     setSources(seed?.sources ?? []);
     setDirectorySelections({});
@@ -479,7 +509,7 @@ export default function WorkordersPage(props: Props) {
     setNotice('');
     dirty.current = !!seed;
     setHasChanges(!!seed);
-  }, [createOpen, form]);
+  }, [createOpen, form, scopeId]);
   /** @returns 进入可刷新的新建二级页面；保存前不创建空工单。 */
   function create(): void {
     setParams({ mode: 'new' });
@@ -544,9 +574,9 @@ export default function WorkordersPage(props: Props) {
         systemId: values.systemId ?? null,
         name: values.name ?? null,
         product:
-          values.product ||
+          form.getFieldValue('product') ||
           (primary ? `source-${primary.slice(0, 8)}` : `product-${id.slice(0, 8)}`),
-        domain: values.domain || `workorder-${id.slice(0, 8)}`,
+        domain: form.getFieldValue('domain') || `workorder-${id.slice(0, 8)}`,
         scope: values.scope ?? null,
         documentsChoice: values.documentsChoice ?? null,
         deviceId: values.deviceId ?? null,
@@ -804,21 +834,47 @@ export default function WorkordersPage(props: Props) {
             loading={loading}
             onSearch={() => {
               setKeyword(query.trim());
+              setFilters({ status, creator: creator.trim() });
               setPage(1);
             }}
             onReset={() => {
               setQuery('');
+              setStatus('');
+              setCreator('');
+              setFilters({ status: '', creator: '' });
               setKeyword('');
               setPage(1);
             }}
           >
-            <Form.Item label="工单信息">
+            <Form.Item label="工单名称">
               <Input
                 aria-label="搜索工单"
                 placeholder="搜索工单"
                 allowClear
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
+              />
+            </Form.Item>
+            <Form.Item label="工单状态">
+              <Select
+                aria-label="工单状态"
+                value={status}
+                onChange={setStatus}
+                options={[
+                  { value: '', label: '全部状态' },
+                  ...Object.entries(lifecycle)
+                    .filter(([key]) => key !== 'UNKNOWN')
+                    .map(([value, [label]]) => ({ value, label })),
+                ]}
+              />
+            </Form.Item>
+            <Form.Item label="创建人">
+              <Input
+                aria-label="创建人"
+                value={creator}
+                allowClear
+                onChange={(event) => setCreator(event.target.value)}
+                placeholder="姓名或登录名"
               />
             </Form.Item>
           </SettingsFilters>
@@ -868,7 +924,13 @@ export default function WorkordersPage(props: Props) {
                 emptyText: (
                   <Empty
                     image={Empty.PRESENTED_IMAGE_SIMPLE}
-                    description={error ? '加载失败' : keyword ? '没有匹配的工单' : '暂无逆向工单'}
+                    description={
+                      error
+                        ? '加载失败'
+                        : keyword || filters.creator || filters.status || scopeId
+                          ? '没有匹配的工单'
+                          : '暂无逆向工单'
+                    }
                   />
                 ),
               }}
@@ -898,36 +960,20 @@ export default function WorkordersPage(props: Props) {
                   render: (_: unknown, row: Workorder) => row.definition.scope || '—',
                 },
                 {
-                  title: '来源',
-                  key: 'sources',
-                  width: 80,
+                  title: '所属系统',
+                  hidden: !canReadCatalog,
+                  key: 'system',
+                  width: '17%',
+                  ellipsis: true,
                   render: (_: unknown, row: Workorder) =>
-                    `${row.definition.sources?.length ?? 0} 项`,
+                    systems.find((item) => item.id === row.definition.systemId)?.name ?? '—',
                 },
                 {
                   title: '状态',
                   key: 'state',
-                  width: 120,
+                  width: 106,
                   render: (_: unknown, row: Workorder) => (
-                    <Tag
-                      color={
-                        row.publicationState === 'READY'
-                          ? 'success'
-                          : row.currentTaskId
-                            ? 'processing'
-                            : 'default'
-                      }
-                    >
-                      {row.publicationState === 'READY'
-                        ? '已完成'
-                        : ['QUEUED', 'BUILDING'].includes(row.publicationState)
-                          ? '发布中'
-                          : row.publicationState === 'FAILED'
-                            ? '发布失败'
-                            : row.currentTaskId
-                              ? '已创建执行'
-                              : '草稿'}
-                    </Tag>
+                    <Tag color={orderLabels(row)[1]}>{orderLabels(row)[0]}</Tag>
                   ),
                 },
                 {
@@ -945,22 +991,44 @@ export default function WorkordersPage(props: Props) {
                   render: (_: unknown, row: Workorder) => (
                     <Space size={0}>
                       <Button type="link" onClick={() => setParams({ workorder: row.id })}>
-                        打开
+                        {(orderState(row) === 'DRAFT' &&
+                          !session.permissions.includes('analysis.create')) ||
+                        ([
+                          'UNSUBMITTED',
+                          'PENDING',
+                          'REJECTED',
+                          'TO_PUBLISH',
+                          'PUBLISHING',
+                          'PUBLISH_FAILED',
+                        ].includes(orderState(row)) &&
+                          (!canReadCandidate || !session.permissions.includes('source.analyze')))
+                          ? '查看详情'
+                          : orderLabels(row)[2]}
                       </Button>
-                      <DeleteAction
-                        allowed={
-                          session.permissions.includes('workorder.delete') &&
-                          !['QUEUED', 'BUILDING'].includes(row.publicationState)
-                        }
-                        name={row.definition.name || '未命名工单'}
-                        description="删除后工单将移出列表且不能恢复；已发布知识不受影响，执行、审核和发布记录保留。"
-                        onDelete={() => deleteWorkorder(row.id, row.revision)}
-                        onDeleted={() => {
-                          setPage(1);
-                          setRefresh((old) => old + 1);
-                        }}
-                        onError={setError}
-                      />
+                      {session.permissions.includes('workorder.delete') &&
+                        !['QUEUED', 'RUNNING', 'PENDING', 'PUBLISHING'].includes(
+                          orderState(row),
+                        ) && (
+                          <Popover
+                            trigger="click"
+                            placement="bottomRight"
+                            content={
+                              <DeleteAction
+                                allowed
+                                name={row.definition.name || '未命名工单'}
+                                description="删除后工单将移出列表且不能恢复；已发布知识不受影响，执行、审核和发布记录保留。"
+                                onDelete={() => deleteWorkorder(row.id, row.revision)}
+                                onDeleted={() => {
+                                  setPage(1);
+                                  setRefresh((old) => old + 1);
+                                }}
+                                onError={setError}
+                              />
+                            }
+                          >
+                            <Button type="link">更多</Button>
+                          </Popover>
+                        )}
                     </Space>
                   ),
                 },
@@ -1077,18 +1145,6 @@ export default function WorkordersPage(props: Props) {
                         >
                           <Input maxLength={120} placeholder="例如：采购订单到入库" />
                         </Form.Item>
-                        <div className="analysis-identity">
-                          <Form.Item
-                            name="product"
-                            label="产品标识"
-                            tooltip="小写字母、数字和短横线，用于知识稳定ID。"
-                          >
-                            <Input maxLength={80} placeholder="留空自动生成" />
-                          </Form.Item>
-                          <Form.Item name="domain" label="业务域标识">
-                            <Input maxLength={80} placeholder="留空自动生成" />
-                          </Form.Item>
-                        </div>
                         <Form.Item
                           name="scope"
                           label="业务范围"
@@ -1142,6 +1198,50 @@ export default function WorkordersPage(props: Props) {
                             setSourcePage(1);
                           }}
                         />
+                        <Space>
+                          <Button
+                            type="link"
+                            disabled={
+                              !options?.items.some(
+                                (item) =>
+                                  item.kind === 'REPOSITORY' &&
+                                  item.enabled &&
+                                  item.canAnalyze &&
+                                  !sources.some((row) => row.sourceId === item.id),
+                              )
+                            }
+                            onClick={() => {
+                              const rows =
+                                options?.items.filter(
+                                  (item) =>
+                                    item.kind === 'REPOSITORY' &&
+                                    item.enabled &&
+                                    item.canAnalyze &&
+                                    !sources.some((row) => row.sourceId === item.id),
+                                ) ?? [];
+                              if (rows.length + sources.length > 16) {
+                                setOptionsError('每张工单最多选择 16 项，请逐项选择');
+                                return;
+                              }
+                              setOptionsError('');
+                              rows.forEach((item) => choose(item, true));
+                            }}
+                          >
+                            选择本页仓库
+                          </Button>
+                          <Button
+                            type="link"
+                            disabled={!sources.length}
+                            onClick={() => {
+                              markDirty();
+                              setSources([]);
+                              setDirectorySelections({});
+                              setOptionsError('');
+                            }}
+                          >
+                            清空已选
+                          </Button>
+                        </Space>
                         {!!sources.length && (
                           <Space className="workorder-selected-sources" wrap aria-label="已选来源">
                             {sources.map((row) => (
@@ -1291,7 +1391,12 @@ export default function WorkordersPage(props: Props) {
                               </>
                             }
                           >
-                            <ExecutionAgentSelect deviceId={deviceId} disabled={busy} />
+                            <ExecutionAgentSelect
+                              autoSelect={createOpen}
+                              onDefault={(agent) => form.setFieldValue('agentId', agent)}
+                              deviceId={deviceId}
+                              disabled={busy}
+                            />
                           </Form.Item>
                         </div>
                       </Form>
@@ -1508,7 +1613,7 @@ export default function WorkordersPage(props: Props) {
                               />
                             </Drawer>
                             <Tabs
-                              className={`execution-workspace-tabs ${hasAssets ? '' : 'execution-single'}`}
+                              className="execution-workspace-tabs"
                               destroyOnHidden
                               tabBarExtraContent={screens.md ? outcomeActions : undefined}
                               activeKey={activeView}
@@ -1538,7 +1643,7 @@ export default function WorkordersPage(props: Props) {
                                             ? displayedTask.deviceId
                                             : ''
                                         }
-                                        embedded={hasAssets}
+                                        embedded
                                         attemptId={displayedTask.attemptId}
                                         running={
                                           !historicalAttempt &&
@@ -1597,6 +1702,108 @@ export default function WorkordersPage(props: Props) {
                                       },
                                     ]
                                   : []),
+                                {
+                                  key: 'configuration',
+                                  label: '工单配置',
+                                  children: (
+                                    <>
+                                      <Descriptions
+                                        size="small"
+                                        column={1}
+                                        items={[
+                                          {
+                                            key: 'name',
+                                            label: '工单名称',
+                                            children: displayedTask.name,
+                                          },
+                                          {
+                                            key: 'scope',
+                                            label: '业务范围',
+                                            children: displayedTask.scope,
+                                          },
+                                        ]}
+                                      />
+                                      <Table
+                                        size="small"
+                                        rowKey="sourceId"
+                                        dataSource={displayedTask.sources}
+                                        pagination={false}
+                                        columns={[
+                                          {
+                                            title: '仓库与资料',
+                                            dataIndex: 'alias',
+                                            ellipsis: true,
+                                          },
+                                          {
+                                            title: '分支',
+                                            width: '25%',
+                                            ellipsis: true,
+                                            render: (_, row) => row.branch || '—',
+                                          },
+                                          {
+                                            title: '目录范围',
+                                            ellipsis: true,
+                                            render: (_, row) => row.paths.join('、') || '全部目录',
+                                          },
+                                        ]}
+                                      />
+                                    </>
+                                  ),
+                                },
+                                {
+                                  key: 'history',
+                                  label: '执行记录',
+                                  children: (
+                                    <Table<Task>
+                                      size="small"
+                                      rowKey="attemptId"
+                                      dataSource={attempts.length ? attempts : [displayedTask]}
+                                      pagination={false}
+                                      columns={[
+                                        {
+                                          title: '执行次数',
+                                          width: 96,
+                                          render: (_, row) => `第 ${row.attemptNumber} 次`,
+                                        },
+                                        {
+                                          title: '状态',
+                                          width: 106,
+                                          render: (_, row) => (
+                                            <Tag color={lifecycle[row.state]?.[1] ?? 'default'}>
+                                              {states[row.state]}
+                                            </Tag>
+                                          ),
+                                        },
+                                        {
+                                          title: '更新时间',
+                                          render: (_, row) =>
+                                            new Date(row.updatedAt).toLocaleString('zh-CN'),
+                                        },
+                                        {
+                                          title: '操作',
+                                          width: 94,
+                                          align: 'center',
+                                          render: (_, row) => (
+                                            <Button
+                                              type="link"
+                                              onClick={() => {
+                                                const next = new URLSearchParams(params);
+                                                if (row.attemptId === task?.attemptId)
+                                                  next.delete('attempt');
+                                                else next.set('attempt', row.attemptId);
+                                                next.set('executionView', 'logs');
+                                                next.set('viewAttempt', row.attemptId);
+                                                setParams(next);
+                                              }}
+                                            >
+                                              查看日志
+                                            </Button>
+                                          ),
+                                        },
+                                      ]}
+                                    />
+                                  ),
+                                },
                               ]}
                             />
                           </>

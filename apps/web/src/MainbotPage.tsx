@@ -1,6 +1,8 @@
 /** Mainbot 首页；对话由设备 ACP 执行，平台持久化会话和精确确认单，页面只调用固定浏览器接口。 */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { useSystemScope } from './SystemScope';
+import RecentWorkorders from './RecentWorkorders';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   Alert,
   Button,
@@ -84,6 +86,8 @@ function activeTurn(value: MainbotSession | null): boolean {
 export default function MainbotPage(props: {
   /** 当前浏览器公开会话，不含凭证。 */ session: Session;
 }) {
+  const { systemId: scopeId, choose } = useSystemScope();
+  const [intent, setIntent] = useState<'analysis' | 'knowledge' | null>(null);
   const { token } = theme.useToken();
   const [params, setParams] = useSearchParams();
   const location = useLocation();
@@ -133,6 +137,7 @@ export default function MainbotPage(props: {
   useEffect(() => {
     if (!location.state?.mainbotNew) return;
     pending.current = null;
+    setIntent(null);
     setInput('');
     setError('');
   }, [location.state]);
@@ -147,8 +152,7 @@ export default function MainbotPage(props: {
         setSystems(systemRows);
         setDevices(deviceRows);
         const online = deviceRows.filter((item) => item.status === 'ONLINE');
-        if (systemRows.length === 1 && !form.getFieldValue('systemId'))
-          form.setFieldValue('systemId', systemRows[0]!.id);
+
         if (online.length > 0 && !form.getFieldValue('deviceId')) {
           const inventories = await Promise.all(
             online.map(async (device) => {
@@ -264,6 +268,18 @@ export default function MainbotPage(props: {
     } catch {
       return;
     }
+    if (!current && intent) {
+      if (!configuration.systemId) {
+        form.setFields([{ name: 'systemId', errors: ['请选择系统'] }]);
+        return;
+      }
+      content =
+        (intent === 'analysis'
+          ? '分析当前系统的仓库。'
+          : '仅检索当前系统已发布的知识，标注依据；没有匹配时说明缺失。') +
+        '\n' +
+        content.trim();
+    }
     busyRef.current = true;
     setBusy(true);
     setError('');
@@ -298,6 +314,7 @@ export default function MainbotPage(props: {
       const updated = await sendMainbotMessage(request.sessionId, request.id, request.content);
       if (current && activeSession.current !== current.id) return;
       accept(updated);
+      setIntent(null);
       setInput('');
       pending.current = null;
     } catch (reason) {
@@ -381,9 +398,25 @@ export default function MainbotPage(props: {
     setConversation(null);
     setPanel('');
     setError('');
+    setIntent(null);
     setInput('');
   }
 
+  const canViewOrders =
+    props.session.navigation.some((item) => item.visible && item.path === '/workorders') &&
+    props.session.permissions.includes('analysis.read');
+  const selectedSystem = systems.some((row) => row.id === scopeId) ? scopeId : '';
+  useEffect(() => {
+    form.setFieldValue('systemId', selectedSystem || undefined);
+  }, [form, selectedSystem, selectedId]);
+  /** @param mode 操作意图 @returns 只准备操作，不覆盖输入或替用户发起设备任务。 */
+  function prepare(mode: 'analysis' | 'knowledge') {
+    setIntent(mode);
+    if (!selectedSystem && systems.length === 1) choose(systems[0]!.id);
+    if (mode === 'knowledge' && input === '按业务域拆分逆向工单，先给出方案。') setInput('');
+    if (mode === 'analysis' && !input.trim()) setInput('按业务域拆分逆向工单，先给出方案。');
+    inputRef.current?.focus();
+  }
   const preview = displayed.find((m) => m.id === panel && m.kind === 'tool');
   const previewData = preview && mainbotToolData(preview.content);
   const receipts = new Set<string>();
@@ -607,6 +640,7 @@ export default function MainbotPage(props: {
                       <Form.Item name="systemId" className="mainbot-system-picker" label="系统">
                         <Select
                           aria-label="系统"
+                          onChange={(id: string | undefined) => choose(id ?? '')}
                           allowClear
                           prefix={<FolderOutlined aria-hidden />}
                           variant="borderless"
@@ -622,12 +656,26 @@ export default function MainbotPage(props: {
                   </div>
                 )}
                 <div className="mainbot-composer">
+                  {!current && intent && (
+                    <Tag
+                      className="mainbot-intent"
+                      color="blue"
+                      closable
+                      onClose={() => setIntent(null)}
+                    >
+                      {intent === 'analysis' ? '分析系统' : '知识问答'}
+                    </Tag>
+                  )}
                   <Input.TextArea
                     ref={(element) => {
                       inputRef.current = element?.resizableTextArea?.textArea ?? null;
                     }}
                     aria-label="发送给 Mainbot 的消息"
-                    placeholder="描述目标，或继续提问…"
+                    placeholder={
+                      !current && intent === 'knowledge'
+                        ? '输入要查询的业务问题…'
+                        : '描述目标，或继续提问…'
+                    }
                     value={input}
                     onChange={(event) => setInput(event.target.value)}
                     autoSize={{ minRows: 2, maxRows: 7 }}
@@ -706,47 +754,41 @@ export default function MainbotPage(props: {
                 </div>
               </Form>
               {!hasContent && !current && (
-                <div className="mainbot-starters">
-                  <Button
-                    className="mainbot-shortcut mainbot-shortcut-analyze"
-                    icon={<FileSearchOutlined />}
-                    onClick={() => {
-                      setInput('分析当前系统的仓库，按业务域拆分逆向工单，先提出方案。');
-                      inputRef.current?.focus();
-                    }}
-                  >
-                    <span>分析系统</span>
-                    <span className="mainbot-shortcut-arrow" aria-hidden>
-                      ↗
-                    </span>
-                  </Button>
-                  <Button
-                    className="mainbot-shortcut mainbot-shortcut-tasks"
-                    icon={<UnorderedListOutlined />}
-                    onClick={() => {
-                      setInput('查看当前系统的逆向工单及执行状态。');
-                      inputRef.current?.focus();
-                    }}
-                  >
-                    <span>查看任务</span>
-                    <span className="mainbot-shortcut-arrow" aria-hidden>
-                      ↗
-                    </span>
-                  </Button>
-                  <Button
-                    className="mainbot-shortcut mainbot-shortcut-knowledge"
-                    icon={<MessageOutlined />}
-                    onClick={() => {
-                      setInput('检索当前系统已经发布的知识。');
-                      inputRef.current?.focus();
-                    }}
-                  >
-                    <span>查询知识</span>
-                    <span className="mainbot-shortcut-arrow" aria-hidden>
-                      ↗
-                    </span>
-                  </Button>
-                </div>
+                <>
+                  <div className="mainbot-starters">
+                    {props.session.permissions.includes('source.analyze') && (
+                      <Button
+                        disabled={busy || configurationLoading}
+                        className="mainbot-shortcut mainbot-shortcut-analyze"
+                        icon={<FileSearchOutlined />}
+                        onClick={() => prepare('analysis')}
+                      >
+                        分析系统
+                      </Button>
+                    )}
+                    {canViewOrders && (
+                      <Link className="mainbot-shortcut mainbot-orders-link" to="/workorders">
+                        <span className="ant-btn-icon">
+                          <UnorderedListOutlined aria-hidden />
+                        </span>
+                        查看工单
+                      </Link>
+                    )}
+                    {props.session.permissions.includes('knowledge.read') && (
+                      <Button
+                        disabled={busy || configurationLoading}
+                        className="mainbot-shortcut mainbot-shortcut-knowledge"
+                        icon={<MessageOutlined />}
+                        onClick={() => prepare('knowledge')}
+                      >
+                        查询知识
+                      </Button>
+                    )}
+                  </div>
+                  {canViewOrders && !selectedId && (
+                    <RecentWorkorders key={scopeId} systemId={scopeId} />
+                  )}
+                </>
               )}
             </div>
           </>

@@ -787,3 +787,24 @@ test('执行卡片读取当前尝试并合并成功回执', async ({ page }) => 
   await expect(page.getByText('提议取消执行')).toHaveCount(0);
   await expect(page.getByText('查看工单')).toHaveAttribute('href', '/workorders?workorder=order-1');
 });
+/** 工作区只共享筛选范围，浏览工单和清空范围均不得启动设备。 */
+test('首页系统选择跨工单刷新保留，清空后恢复全部且不发起对话', async ({ page }) => {
+  const state = await fixture(page);
+  const scopes: string[] = [];
+  await page.route('**/api/v1/workorders?*', (route) => {
+    scopes.push(new URL(route.request().url()).searchParams.get('systemId') ?? '');
+    return route.fulfill({ json: { items: [], total: 0, page: 1 } });
+  });
+  await page.goto('/home');
+  await page.getByRole('button', { name: /分析系统$/ }).click();
+  await expect(page.locator('.mainbot-system-picker')).toContainText('供应链系统');
+  await page.getByRole('link', { name: '查看工单' }).click();
+  await expect(page.locator('.workspace-scope')).toContainText('供应链系统');
+  await page.reload();
+  await expect(page.locator('.workspace-scope')).toContainText('供应链系统');
+  await expect.poll(() => scopes.at(-1)).toBe('system-1');
+  await page.locator('.workspace-scope').click();
+  await page.locator('.ant-select-item-option').getByText('全部系统').click();
+  await expect.poll(() => scopes.at(-1)).toBe('');
+  expect(state.creates + state.sends).toBe(0);
+});

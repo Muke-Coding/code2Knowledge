@@ -1,16 +1,16 @@
 /** 企业工作界面语义令牌与布局；采用中性表面、稳定阴影和单一蓝色强调，窄窗导航进入抽屉且长文本不横向溢出。 */
 :root {
   --surface: #fff;
-  --canvas: #f5f7fa;
+  --canvas: #f7f8fa;
   --soft: #f8fafc;
   --surface-muted: #f8fafc;
-  --stage: #f5f7fa;
-  --ink: #101828;
+  --stage: #f7f8fa;
+  --ink: #182230;
   --muted: #475467;
   --faint: #98a2b3;
-  --line: #eaecf0;
+  --line: #e6e9ef;
   --line-strong: #dcdfe6;
-  --accent: #1d5fd9;
+  --accent: #2563eb;
   --accent-hover: #1a54c4;
   --selected: #f0f2f5;
   --accent-soft: rgba(29, 95, 217, 0.12);
@@ -751,7 +751,7 @@ textarea {
   position: sticky;
   top: 0;
   z-index: 3;
-  height: 60px;
+  height: 56px;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -2541,7 +2541,7 @@ textarea {
 
 /* 业务区域与内层导航分工：一级只切换区域，配置页面仅在设置出现；折叠时不占内层导航宽度。 */
 .workspace {
-  grid-template-columns: 64px 216px minmax(0, 1fr);
+  grid-template-columns: 64px 200px minmax(0, 1fr);
 }
 .area-rail {
   position: sticky;
@@ -3027,4 +3027,79 @@ textarea {
 .mainbot-history-link {
   font-size: 14px;
   font-family: inherit;
+}
+.workspace-scope {
+  width: clamp(148px, 18vw, 260px);
+  min-width: 112px;
+}
+.system-split {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+.system-split > section {
+  flex: 1;
+  min-width: 0;
+}
+.system-switch {
+  flex: 0 0 192px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  max-height: calc(100svh - 116px);
+  overflow: auto;
+}
+.system-switch > .ant-select {
+  display: none;
+}
+.system-switch button {
+  display: block;
+  border: 0;
+  background: none;
+  width: 100%;
+  text-align: left;
+  color: var(--ink);
+  padding: 10px;
+  overflow-wrap: anywhere;
+  border-radius: 6px;
+  margin-top: 4px;
+  cursor: pointer;
+}
+.system-switch button:hover {
+  background: var(--soft);
+}
+.system-switch button[aria-current] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+@media (max-width: 1250px) {
+  .system-split {
+    display: block;
+  }
+  .system-switch {
+    padding: 0;
+    border: none;
+    margin-bottom: 12px;
+    background: none;
+  }
+  .system-switch > div:not(.ant-select) {
+    display: none;
+  }
+  .system-switch > .ant-select {
+    display: flex;
+    width: 100%;
+  }
+}
+@media (max-width: 680px) {
+  .workspace-topbar:has(.workspace-scope) {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block: 8px;
+    gap: 6px;
+  }
+  .workspace-topbar .workspace-scope {
+    order: 5;
+    width: 100%;
+  }
 }

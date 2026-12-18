@@ -1,4 +1,5 @@
 /** 受控菜单管理；当前导航与全部注册项共用服务端配置，目录和页面都只能调整显示属性。 */
+import './settings-detail.css';
 import OperationNotice from './OperationNotice';
 import { DownOutlined, ReloadOutlined, UpOutlined } from '@ant-design/icons';
 import type { MenuGroupSetting, MenuSetting, Session } from '@c2k/contracts';
@@ -333,6 +334,8 @@ export default function MenusPage(props: Props) {
           }
         />
         <Table<MenuRow>
+          className="settings-detail-table"
+          size="middle"
           rowKey="key"
           loading={loading}
           dataSource={tree}
@@ -340,7 +343,7 @@ export default function MenusPage(props: Props) {
             expandedRowKeys: expandedKeys,
             onExpandedRowsChange: (keys) => setExpandedKeys([...keys]),
           }}
-          scroll={{ x: 1040 }}
+          scroll={{ x: 910 }}
           pagination={false}
           locale={{ emptyText: '没有符合条件的导航项' }}
           columns={[
@@ -350,7 +353,7 @@ export default function MenusPage(props: Props) {
               key: 'type',
               width: 90,
               render: (_, row) => (
-                <Tag color={row.kind === 'directory' ? 'blue' : 'success'}>
+                <Tag color={row.kind === 'directory' ? 'blue' : 'default'}>
                   {row.kind === 'directory' ? '目录' : '菜单'}
                 </Tag>
               ),
@@ -358,21 +361,24 @@ export default function MenusPage(props: Props) {
             {
               title: '路由地址',
               key: 'path',
-              width: 170,
+              width: 148,
+              className: 'settings-code-cell',
               ellipsis: true,
               render: (_, row) => row.setting?.path ?? '—',
             },
             {
               title: '权限标识',
               key: 'permission',
-              width: 210,
+              width: 202,
+              className: 'settings-code-cell',
               ellipsis: true,
               render: (_, row) => row.setting?.permission ?? '—',
             },
             {
               title: '排序',
               key: 'order',
-              width: 80,
+              width: 70,
+              align: 'center',
               render: (_, row) => row.groupSetting?.sortOrder ?? row.setting?.sortOrder ?? '—',
             },
             {

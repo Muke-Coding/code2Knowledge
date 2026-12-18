@@ -12,30 +12,59 @@
             LIMIT 1), 'NONE')
     </sql>
 
+    <!-- 仅本人当前尝试。候选缺权限或已删除时最多展示执行状态，按阶段筛选也不可侧推审核状态。 -->
+    <sql id="visibleOrders">
+        SELECT w.id, w.tenant_id, w.owner_id, w.definition::text, w.revision, w.current_task_id,
+               w.created_at::text, w.updated_at::text, p.publication_state,
+               CASE WHEN p.publication_state = 'READY' THEN 'COMPLETED'
+                    WHEN p.publication_state IN ('QUEUED', 'BUILDING') THEN 'PUBLISHING'
+                    WHEN p.publication_state = 'FAILED' THEN 'PUBLISH_FAILED'
+                    WHEN w.current_task_id IS NULL THEN 'DRAFT'
+                    WHEN a.state = 'SUCCEEDED' AND c.id IS NOT NULL THEN
+                         COALESCE((SELECT CASE r.state WHEN 'CONFIRMED' THEN 'TO_PUBLISH' ELSE r.state END
+                                   FROM c2k_review r WHERE r.tenant_id = w.tenant_id AND r.candidate_id = c.id
+                                   ORDER BY r.created_at DESC, r.id DESC LIMIT 1), 'UNSUBMITTED')
+                    ELSE COALESCE(a.state, 'UNKNOWN') END AS state
+        FROM c2k_workorder w
+        LEFT JOIN c2k_task t ON t.id = w.current_task_id AND t.owner_id = w.owner_id AND t.tenant_id = w.tenant_id
+        LEFT JOIN c2k_task_attempt a ON a.task_id = t.id AND a.number = t.attempt_number
+        LEFT JOIN c2k_candidate c ON #{candidates} AND c.tenant_id = w.tenant_id AND c.task_id = t.id
+              AND c.attempt_id = a.id AND c.owner_id = w.owner_id AND c.deleted_at IS NULL
+              AND (<include refid="com.code2knowledge.candidate.mapper.CandidateMapper.eligible" />
+                  OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.allResources"><property name="tenantExpression" value="#{tenant}"/><property name="memberExpression" value="#{owner}"/></include>)
+        CROSS JOIN LATERAL (SELECT <include refid="publicationState"/> AS publication_state OFFSET 0) p
+        WHERE w.deleted_at IS NULL AND w.tenant_id = #{tenant} AND w.owner_id = #{owner}
+    </sql>
+
     <!-- 企业与所有者同时匹配；管理员也不能借此操作他人设备任务。 -->
     <select id="get" resultType="com.code2knowledge.workorder.domain.entity.WorkorderDO">
-        SELECT w.id, w.tenant_id, w.owner_id, w.definition::text, w.revision, w.current_task_id,
-               w.created_at::text, w.updated_at::text, <include refid="publicationState"/> AS publication_state
-        FROM c2k_workorder w
-        WHERE w.deleted_at IS NULL AND w.tenant_id = #{tenant} AND w.owner_id = #{owner} AND w.id = #{id}
+        <include refid="visibleOrders"/> AND w.id = #{id}
     </select>
 
-    <!-- 分页前过滤；同更新时间按UUID稳定排序，不因并列更新时间随机换页。 -->
+    <!-- 创建人条件不会改变所有者限制，所有条件在分页与计数之前使用同一个谓词。 -->
+    <sql id="filteredOrders">
+        FROM (
+            <include refid="visibleOrders"/>
+            <if test="keyword != ''">AND w.definition -&gt;&gt; 'name' ILIKE '%' || #{keyword} || '%' ESCAPE '\'</if>
+            <if test="systemId != ''">AND w.definition -&gt;&gt; 'systemId' = #{systemId}</if>
+            <if test="creator != ''">
+                AND EXISTS (SELECT 1 FROM c2k_account u WHERE u.id = w.owner_id AND u.tenant_id = w.tenant_id
+                      AND (position(lower(#{creator}) in lower(u.display_name)) &gt; 0 OR position(lower(#{creator}) in lower(u.username)) &gt; 0))
+            </if>
+        ) orders
+        <if test="state != ''">WHERE orders.state = #{state}</if>
+    </sql>
+
+    <!-- 同更新时间按UUID稳定排序，不因并列更新时间随机换页。 -->
     <select id="list" resultType="com.code2knowledge.workorder.domain.entity.WorkorderDO">
-        SELECT w.id, w.tenant_id, w.owner_id, w.definition::text, w.revision, w.current_task_id,
-               w.created_at::text, w.updated_at::text, <include refid="publicationState"/> AS publication_state
-        FROM c2k_workorder w
-        WHERE w.deleted_at IS NULL AND w.tenant_id = #{tenant} AND w.owner_id = #{owner}
-          AND (#{keyword} = '' OR definition -&gt;&gt; 'name' ILIKE '%' || #{keyword} || '%' ESCAPE '\')
+        SELECT * <include refid="filteredOrders"/>
         ORDER BY updated_at DESC, id
         LIMIT 20 OFFSET #{offset}
     </select>
 
     <!-- 总数使用与分页完全相同的隔离条件。 -->
     <select id="count" resultType="long">
-        SELECT count(*) FROM c2k_workorder
-        WHERE deleted_at IS NULL AND tenant_id = #{tenant} AND owner_id = #{owner}
-          AND (#{keyword} = '' OR definition -&gt;&gt; 'name' ILIKE '%' || #{keyword} || '%' ESCAPE '\')
+        SELECT count(*) <include refid="filteredOrders"/>
     </select>
 
     <!-- 新草稿无执行副作用，定义只来自类型化DTO。 -->

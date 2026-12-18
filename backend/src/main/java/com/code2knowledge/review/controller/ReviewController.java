@@ -31,6 +31,8 @@ public class ReviewController {
     private final ReviewContentService content;
 
     /**
+     * @param systemId 所属系统，空串不筛选
+     * @param field 名称、提交人、审核人或版本指纹；旧请求默认全部字段
      * @param scope ALL/PENDING/SUBMITTED/HISTORY，未知400
      * @param candidateId 可选成果UUID；空串不限定
      * @param keyword 可选关键词，最多120字符；空串搜索全部当前授权结果，GET不要求CSRF
@@ -42,8 +44,10 @@ public class ReviewController {
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "") String keyword,
             @RequestParam(defaultValue = "ALL") String scope,
-            @RequestParam(defaultValue = "") String candidateId) {
-        return service.list(page, keyword, scope, candidateId);
+            @RequestParam(defaultValue = "") String candidateId,
+            @RequestParam(defaultValue = "") String systemId,
+            @RequestParam(defaultValue = "ALL") String field) {
+        return service.list(page, keyword, scope, candidateId, systemId, field);
     }
 
     /**

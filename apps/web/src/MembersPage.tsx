@@ -1,4 +1,5 @@
 /** 企业用户管理；保留当前创建、启停和角色分配能力，管理动作不自动获得资源内容。 */
+import './settings-detail.css';
 import OperationNotice from './OperationNotice';
 import DeleteAction from './DeleteAction';
 import { useEffect, useRef, useState } from 'react';
@@ -266,6 +267,8 @@ export default function MembersPage(props: Props) {
           }
         />
         <Table<Member>
+          className="settings-detail-table"
+          size="middle"
           rowKey="id"
           dataSource={error || tableLoading ? [] : visible}
           loading={tableLoading}
@@ -280,7 +283,7 @@ export default function MembersPage(props: Props) {
               setPageSize(size);
             },
           }}
-          scroll={{ x: 780 }}
+          scroll={{ x: session.role === 'ADMIN' ? 770 : 700 }}
           locale={{
             emptyText: (
               <Empty
@@ -292,19 +295,19 @@ export default function MembersPage(props: Props) {
           columns={[
             {
               title: '登录名',
-              width: 180,
+              width: 190,
               ellipsis: true,
               render: (_, row) =>
                 row.ldapUid ? (
-                  <Space>
+                  <span className="settings-login-id">
                     <Tag color="blue">LDAP</Tag>
-                    {row.ldapUid}
-                  </Space>
+                    <span title={row.ldapUid}>{row.ldapUid}</span>
+                  </span>
                 ) : (
                   row.username
                 ),
             },
-            { title: '姓名', dataIndex: 'displayName', width: 160, ellipsis: true },
+            { title: '姓名', dataIndex: 'displayName', ellipsis: true },
             {
               title: '基础身份',
               dataIndex: 'role',
@@ -323,30 +326,13 @@ export default function MembersPage(props: Props) {
               title: <span className="table-action-heading">操作</span>,
               className: 'table-action-cell',
               key: 'actions',
-              width: session.role === 'ADMIN' ? 310 : 220,
+              width: session.role === 'ADMIN' ? 274 : 198,
               fixed: wide ? 'right' : false,
               render: (_, member) =>
                 member.role === 'ADMIN' ? (
                   <span className="cell-secondary">受保护</span>
                 ) : (
                   <Space size={0}>
-                    {session.role === 'ADMIN' &&
-                      session.permissions.includes('member.status') &&
-                      member.enabled &&
-                      !member.ldapUid && (
-                        <Button
-                          type="link"
-                          disabled={!!rowBusy}
-                          onClick={() => {
-                            setUid('');
-                            setConfirmedUid('');
-                            setBindError('');
-                            setBinding(member);
-                          }}
-                        >
-                          绑定工号
-                        </Button>
-                      )}
                     {assign && (
                       <Button
                         type="link"
@@ -359,6 +345,23 @@ export default function MembersPage(props: Props) {
                         分配角色
                       </Button>
                     )}
+                    {session.role === 'ADMIN' &&
+                      session.permissions.includes('member.status') &&
+                      member.enabled &&
+                      !member.ldapUid && (
+                        <Button
+                          type="text"
+                          disabled={!!rowBusy}
+                          onClick={() => {
+                            setUid('');
+                            setConfirmedUid('');
+                            setBindError('');
+                            setBinding(member);
+                          }}
+                        >
+                          绑定工号
+                        </Button>
+                      )}
                     {session.permissions.includes('member.status') && (
                       <Popconfirm
                         title={member.enabled ? '停用此成员？' : '启用此成员？'}
@@ -369,12 +372,7 @@ export default function MembersPage(props: Props) {
                         okText="确认"
                         cancelText="取消"
                       >
-                        <Button
-                          type="link"
-                          disabled={!!rowBusy}
-                          danger={member.enabled}
-                          loading={rowBusy === member.id}
-                        >
+                        <Button type="text" disabled={!!rowBusy} loading={rowBusy === member.id}>
                           {member.enabled ? '停用' : '启用'}
                         </Button>
                       </Popconfirm>

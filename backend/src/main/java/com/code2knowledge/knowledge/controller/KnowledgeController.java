@@ -73,6 +73,14 @@ public class KnowledgeController {
     }
 
     /**
+     * @return 当前会话可读知识系统；无 knowledge.read 动作返回403，不读取目录详情
+     */
+    @GetMapping("/systems")
+    public List<KnowledgeSystemVO> systems() {
+        return service.systems();
+    }
+
+    /**
      * @param kind 主体类型
      * @param keyword 名称关键词
      * @param page 起始1页码
@@ -88,6 +96,7 @@ public class KnowledgeController {
 
     /**
      * @param page 起始1页码
+     * @param systemId 可选系统范围，叠加知识授权
      * @param keyword 业务问题
      * @param kind 可选知识类别
      * @return 当前会话全部可读集合结果；knowledge.read，401/403/400，无证据与写副作用
@@ -96,8 +105,9 @@ public class KnowledgeController {
     public List<KnowledgeEntryVO> global(
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "") String keyword,
-            @RequestParam(defaultValue = "") String kind) {
-        return service.global(page, keyword, kind);
+            @RequestParam(defaultValue = "") String kind,
+            @RequestParam(defaultValue = "") String systemId) {
+        return service.global(page, keyword, kind, systemId);
     }
 
     /**
@@ -122,14 +132,16 @@ public class KnowledgeController {
 
     /**
      * @param page 起始1
+     * @param systemId 可选系统范围
      * @param keyword 集合名称，空串不限
      * @return knowledge.read权限过滤分页，401/403/400；无写副作用
      */
     @GetMapping
     public KnowledgePageVO list(
             @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "") String keyword) {
-        return service.list(page, keyword);
+            @RequestParam(defaultValue = "") String keyword,
+            @RequestParam(defaultValue = "") String systemId) {
+        return service.list(page, keyword, systemId);
     }
 
     /**

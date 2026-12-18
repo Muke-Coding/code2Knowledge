@@ -1,0 +1,74 @@
+/* 设置表格保留各项权限操作的单行命中区域，窄窗只在表格内部滚动。 */
+.settings-detail-table .ant-table-cell.table-action-cell .ant-btn {
+  padding-inline: 7px;
+  min-height: 30px;
+}
+.settings-detail-table .ant-table-cell .ant-tag {
+  margin-inline-end: 0;
+}
+.settings-detail-table .settings-code-cell:not(th),
+.settings-permission-list code {
+  font:
+    12px/1.6 ui-monospace,
+    monospace;
+  color: var(--text-secondary, #586579);
+}
+.settings-login-id {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.settings-login-id > span:last-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.settings-permission-list.permission-summary {
+  max-height: min(360px, 55dvh);
+  padding-inline-end: 8px;
+}
+.settings-permission-list > div + div {
+  border-top: 1px solid #edf0f4;
+}
+.settings-endpoint-pager.ant-space,
+.settings-model-actions.ant-space {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+.settings-model-actions.ant-space {
+  border-top: 1px solid #edf0f4;
+  padding-top: 16px;
+}
+/* 以抽屉可用宽度为准，避免宽屏中的窄抽屉挤压配置输入框。 */
+.settings-gitlab-detail.ant-space {
+  width: 100%;
+  container-type: inline-size;
+}
+.settings-gitlab-detail > .ant-space-item {
+  min-width: 0;
+}
+.settings-gitlab-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 16px;
+}
+.settings-gitlab-fields .ant-form-item {
+  min-width: 0;
+  margin-bottom: 16px;
+}
+.settings-gitlab-actions.ant-space {
+  display: flex;
+  justify-content: flex-end;
+}
+.settings-gitlab-actions > .ant-space-item:first-child {
+  margin-inline-end: auto;
+}
+@container (max-width: 540px) {
+  .settings-gitlab-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings-gitlab-actions > .ant-space-item:first-child {
+    width: 100%;
+  }
+}

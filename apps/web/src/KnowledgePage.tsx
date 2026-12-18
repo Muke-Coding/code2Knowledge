@@ -1,4 +1,6 @@
 /** 已发布业务知识入口；与源码分析分权，仅展示激活版本，下载仅包含与在线阅读相同的知识投影。 */
+import { useSystemScope } from './SystemScope';
+import './reading-workspace.css';
 import PublishedKnowledgeReader from './PublishedKnowledgeReader';
 import KnowledgeExport from './KnowledgeExport';
 import KnowledgeSystemBinding from './KnowledgeSystemBinding';
@@ -144,6 +146,7 @@ function readBusiness(body: string): unknown {
 }
 /** @param props 当前会话 @returns 集合目录、结构化知识阅读及不可变发布历史，关键词检索明确不冒充语义RAG */
 export default function KnowledgePage(props: Props) {
+  const { systemId: scopeId } = useSystemScope();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [params, setParams] = useSearchParams(),
     selected = params.get('collection') ?? '';
@@ -155,6 +158,11 @@ export default function KnowledgePage(props: Props) {
     [keyword, setKeyword] = useState(params.get('query') ?? ''),
     [kind, setKind] = useState(params.get('kind') ?? ''),
     [refresh, setRefresh] = useState(0);
+  const previousScope = useRef(scopeId);
+  useEffect(() => {
+    if (previousScope.current !== scopeId && !selected) setPage(1);
+    previousScope.current = scopeId;
+  }, [scopeId, selected]);
   const [data, setData] = useState<KnowledgePageData | null>(null),
     [collection, setCollection] = useState<KnowledgeCollection | null>(null),
     [releases, setReleases] = useState<KnowledgeRelease[]>([]),
@@ -277,7 +285,7 @@ export default function KnowledgePage(props: Props) {
     setEntry(null);
     setEvidence('');
     if (!selected && searchScope === 'knowledge')
-      searchAllKnowledge(page, keyword, kind)
+      searchAllKnowledge(page, keyword, kind, scopeId)
         .then((rows) => {
           if (active) setEntries(rows);
         })
@@ -288,7 +296,7 @@ export default function KnowledgePage(props: Props) {
           if (active) setLoading(false);
         });
     else if (!selected)
-      listKnowledge(page, keyword)
+      listKnowledge(page, keyword, scopeId)
         .then((rows) => {
           if (active) setData(rows);
         })
@@ -322,7 +330,7 @@ export default function KnowledgePage(props: Props) {
     return () => {
       active = false;
     };
-  }, [selected, page, keyword, kind, mode, packageId, refresh, searchScope]);
+  }, [selected, page, keyword, kind, mode, packageId, refresh, searchScope, scopeId]);
   const entryKey = params.get('entry') ?? '';
   const evidenceTarget = useRef('');
   evidenceTarget.current = `${selected}:${entryKey}:${entry?.releaseId ?? ''}`;
@@ -436,10 +444,12 @@ export default function KnowledgePage(props: Props) {
         variant="workspace"
         loading={loading}
         onSearch={() => {
+          if (selected) setParams({ collection: selected, query: query.trim(), kind, mode });
           setKeyword(query.trim());
           setPage(1);
         }}
         onReset={() => {
+          if (selected) setParams({ collection: selected });
           setQuery('');
           setKeyword('');
           setKind('');
@@ -466,6 +476,8 @@ export default function KnowledgePage(props: Props) {
               value={kind}
               onChange={(value) => {
                 setKind(value);
+                if (entryKey)
+                  setParams({ collection: selected, query: keyword, kind: value, mode: mode });
                 setPage(1);
               }}
               options={[
@@ -488,6 +500,8 @@ export default function KnowledgePage(props: Props) {
               value={mode}
               onChange={(value) => {
                 setMode(value);
+                if (entryKey)
+                  setParams({ collection: selected, query: keyword, kind: kind, mode: value });
                 setPage(1);
               }}
               options={[
@@ -506,6 +520,8 @@ export default function KnowledgePage(props: Props) {
               value={packageId}
               onChange={(value) => {
                 setPackageId(value);
+                if (entryKey)
+                  setParams({ collection: selected, query: keyword, kind: kind, mode: mode });
                 setPage(1);
               }}
               options={[
@@ -527,7 +543,7 @@ export default function KnowledgePage(props: Props) {
               }}
               options={[
                 { value: 'collections', label: '所属系统' },
-                { value: 'knowledge', label: '跨库知识' },
+                { value: 'knowledge', label: scopeId ? '系统知识' : '跨库知识' },
               ]}
             />
           </Form.Item>
@@ -546,7 +562,7 @@ export default function KnowledgePage(props: Props) {
             scroll={{ x: 640 }}
             columns={[
               { title: '知识标题', dataIndex: 'title', ellipsis: true },
-              { title: '所属集合', dataIndex: 'collectionName', width: 180, ellipsis: true },
+              { title: '所属系统', dataIndex: 'collectionName', width: 180, ellipsis: true },
               {
                 title: '类别',
                 dataIndex: 'kind',
@@ -745,6 +761,9 @@ export default function KnowledgePage(props: Props) {
               <div className="knowledge-results">
                 <Table<KnowledgeEntry>
                   rowKey="entryKey"
+                  rowClassName={(row) =>
+                    row.entryKey === entryKey ? 'knowledge-selected-entry' : ''
+                  }
                   dataSource={entries}
                   pagination={false}
                   scroll={{ x: 360 }}
@@ -810,20 +829,34 @@ export default function KnowledgePage(props: Props) {
                   <Tag>{fields[entry.kind] ?? entry.kind}</Tag>
                   <div className="knowledge-entry-heading">
                     <h2>{entry.title}</h2>
-                    <Button onClick={() => openPublishedEntry(entry)}>定位文件</Button>
+                    <Space wrap>
+                      <Button onClick={() => openPublishedEntry(entry)}>定位文件</Button>
+                      <Button
+                        onClick={() => {
+                          const next = new URLSearchParams(params);
+                          next.delete('entry');
+                          setParams(next);
+                        }}
+                      >
+                        关闭正文
+                      </Button>
+                    </Space>
                   </div>
                   {businessValue(readBusiness(entry.body))}
                   {props.session.permissions.includes('knowledge.evidence.read') && (
                     <div className="knowledge-evidence">
                       <Button
-                        aria-label="查看证据片段"
+                        aria-expanded={Boolean(evidence)}
+                        aria-controls="knowledge-evidence-content"
                         disabled={evidenceLoading}
-                        onClick={() => void showEvidence()}
+                        onClick={() => (evidence ? setEvidence('') : void showEvidence())}
                         loading={evidenceLoading}
                       >
-                        查看证据片段
+                        {evidence ? '收起证据片段' : '查看证据片段'}
                       </Button>
-                      {evidence && <pre className="knowledge-json">{evidence}</pre>}
+                      <div id="knowledge-evidence-content">
+                        {evidence && <pre className="knowledge-json">{evidence}</pre>}
+                      </div>
                     </div>
                   )}
                   {related.length > 0 && (
@@ -850,10 +883,13 @@ export default function KnowledgePage(props: Props) {
                       </Space>
                     </section>
                   )}
-                  <div className="knowledge-citation">
-                    <Typography.Text type="secondary">{entry.assetPath}</Typography.Text>
-                    <Typography.Text copyable>{entry.releaseId}</Typography.Text>
-                  </div>
+                  <details className="knowledge-reference">
+                    <summary>文件与版本</summary>
+                    <div className="knowledge-citation">
+                      <Typography.Text type="secondary">{entry.assetPath}</Typography.Text>
+                      <Typography.Text copyable>{entry.releaseId}</Typography.Text>
+                    </div>
+                  </details>
                 </article>
               )}
             </div>

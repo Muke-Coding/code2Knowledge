@@ -21,13 +21,19 @@ public class WorkorderController {
     /**
      * @param page 起始1页码
      * @param keyword 可选名称，空串不限
+     * @param systemId 所属系统UUID，空串不限
+     * @param state 当前可见阶段，空串不限
+     * @param creator 本人姓名或登录名关键词，空串不限
      * @return 本人分页；401身份/403动作/400页码；GET无写副作用
      */
     @GetMapping
     public WorkorderPageVO list(
             @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "") String keyword) {
-        return service.list(page, keyword);
+            @RequestParam(defaultValue = "") String keyword,
+            @RequestParam(defaultValue = "") String systemId,
+            @RequestParam(defaultValue = "") String state,
+            @RequestParam(defaultValue = "") String creator) {
+        return service.list(page, keyword, systemId, state, creator);
     }
 
     /**

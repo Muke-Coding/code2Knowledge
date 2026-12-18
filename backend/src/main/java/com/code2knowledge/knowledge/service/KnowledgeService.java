@@ -89,6 +89,15 @@ public class KnowledgeService {
     }
 
     /**
+     * @return 按当前知识阅读授权可见的系统选项，不要求目录权限
+     */
+    @Transactional(readOnly = true)
+    public List<KnowledgeSystemVO> systems() {
+        AccountDO actor = identity.require("knowledge.read");
+        return mapper.systems(actor.getTenantId(), actor.getId(), "KNOWLEDGE");
+    }
+
+    /**
      * @param kind MEMBER、ROLE
      * @param query 主体名称关键词
      * @param page 起始1页码
@@ -288,12 +297,13 @@ public class KnowledgeService {
 
     /**
      * @param page 起始1页码
+     * @param systemId 可选所属系统
      * @param keyword 可选集合名称
      * @return 授权集合分页，管理动作只扩大元数据范围
      * @throws ApiException 无动作403或非法页码400
      */
     @Transactional(readOnly = true)
-    public KnowledgePageVO list(int page, String keyword) {
+    public KnowledgePageVO list(int page, String keyword, String systemId) {
         AccountDO actor = identity.require("knowledge.read");
         page(page);
         keyword = keyword(keyword);
@@ -308,9 +318,16 @@ public class KnowledgeService {
                         manage,
                         keyword,
                         (page - 1) * 20,
-                        "KNOWLEDGE"),
+                        "KNOWLEDGE",
+                        systemId),
                 page,
-                mapper.count(actor.getTenantId(), actor.getId(), manage, keyword, "KNOWLEDGE"));
+                mapper.count(
+                        actor.getTenantId(),
+                        actor.getId(),
+                        manage,
+                        keyword,
+                        "KNOWLEDGE",
+                        systemId));
     }
 
     /**
@@ -562,13 +579,14 @@ public class KnowledgeService {
      * @param page 起始1页码
      * @param query 业务问题
      * @param kind 可选类别
+     * @param systemId 可选所属系统
      * @return 全部当前可读集合的检索结果，不因管理资格放宽内容授权
      * @throws ApiException 无knowledge.read动作403或参数400
      */
     @Transactional(readOnly = true)
-    public List<KnowledgeEntryVO> global(int page, String query, String kind) {
+    public List<KnowledgeEntryVO> global(int page, String query, String kind, String systemId) {
         AccountDO actor = identity.require("knowledge.read");
-        return queries.global(actor.getTenantId(), actor.getId(), page, query, kind);
+        return queries.global(actor.getTenantId(), actor.getId(), page, query, kind, systemId);
     }
 
     /**

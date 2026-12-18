@@ -1,4 +1,5 @@
 /** 候选业务审核工作台；呈现当前授权的提交/受派快照；全资源权限可读本企业全部审核，确认整包条目但不代表代码核验或发布。 */
+import { useSystemScope } from './SystemScope';
 import OperationNotice from './OperationNotice';
 import ContextInfo from './ContextInfo';
 import { useEffect, useRef, useState } from 'react';
@@ -43,6 +44,15 @@ interface PageProps {
 /** @param props 当前登录身份，用于操作展示，服务端仍重新核查 @returns 分页审核、不可变内容及带版本的确认/驳回表单 */
 export default function ReviewsPage(props: PageProps) {
   const { session } = props;
+  const { systemId: scopeId } = useSystemScope();
+  const [field, setField] = useState('NAME');
+  const fields = [
+    { value: 'NAME', label: '审核对象' },
+    { value: 'SUBMITTER', label: '提交人' },
+    { value: 'REVIEWER', label: '审核人' },
+    { value: 'DIGEST', label: '版本指纹' },
+  ];
+  useEffect(() => setPage(1), [scopeId]);
   const detailTrigger = useRef<HTMLElement | null>(null);
   const decisionTarget = useRef<Review | null>(null);
   const decisionButton = useRef<HTMLButtonElement>(null);
@@ -79,7 +89,7 @@ export default function ReviewsPage(props: PageProps) {
     setData(null);
     setError('');
     setLoading(true);
-    listReviews(page, search, scope, candidateId)
+    listReviews(page, search, scope, candidateId, candidateId ? '' : scopeId, field)
       .then((value) => {
         if (active) {
           const last = Math.max(1, Math.ceil(value.total / 20));
@@ -96,7 +106,7 @@ export default function ReviewsPage(props: PageProps) {
     return () => {
       active = false;
     };
-  }, [page, refresh, search, scope, candidateId]);
+  }, [page, refresh, search, scope, candidateId, scopeId, field]);
   // 每次打开/刷新重新授权元数据与原包清单；任一失败都不能保留已撤权正文入口。
   useEffect(() => {
     let active = true;
@@ -172,6 +182,10 @@ export default function ReviewsPage(props: PageProps) {
             setPage(1);
           }}
           onReset={() => {
+            setField('NAME');
+            const next = new URLSearchParams(params);
+            next.set('scope', 'PENDING');
+            setParams(next);
             setQuery('');
             setSearch('');
             setPage(1);
@@ -196,10 +210,23 @@ export default function ReviewsPage(props: PageProps) {
               ]}
             />
           </Form.Item>
-          <Form.Item label="审核信息">
+          <Form.Item label="筛选字段">
+            <Select
+              aria-label="审核筛选字段"
+              value={field}
+              options={fields}
+              onChange={(value) => {
+                setField(value);
+                setQuery('');
+                setSearch('');
+                setPage(1);
+              }}
+            />
+          </Form.Item>
+          <Form.Item label={fields.find((item) => item.value === field)?.label}>
             <Input
               aria-label="搜索候选审核"
-              placeholder="业务名称、版本指纹、成员"
+              placeholder={`输入${fields.find((item) => item.value === field)?.label}`}
               value={query}
               maxLength={120}
               allowClear
@@ -324,7 +351,11 @@ export default function ReviewsPage(props: PageProps) {
                       setParams(next);
                     }}
                   >
-                    查看
+                    {row.state === 'PENDING' &&
+                    row.reviewerId === session.id &&
+                    session.permissions.includes('review.decide')
+                      ? '去审核'
+                      : '查看'}
                   </Button>
                 ),
               },

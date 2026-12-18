@@ -318,6 +318,9 @@
                     AND r.id = #{release}
                 </when>
                 <when test="actor != ''">
+                    <if test="scopes != null and scopes.size() > 0">
+                        AND c.id IN <foreach collection="scopes" item="scope" open="(" separator="," close=")">#{scope}</foreach>
+                    </if>
                     <bind name="manage" value="false"/>
                     <bind name="capability" value="'KNOWLEDGE'"/>
                     AND <include refid="com.code2knowledge.knowledge.mapper.KnowledgeMapper.acl"/>

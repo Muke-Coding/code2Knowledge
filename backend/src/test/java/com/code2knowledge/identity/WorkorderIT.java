@@ -155,7 +155,13 @@ class WorkorderIT {
                         "SELECT current_task_id FROM c2k_workorder WHERE id=?", String.class, id));
         mvc.perform(get("/api/v1/workorders").session(session).param("keyword", "采购到入库异常"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].state").value("DRAFT"))
                 .andExpect(jsonPath("$.total").value(1));
+        for (String field : new String[] {"creator", "state", "systemId"}) {
+            mvc.perform(get("/api/v1/workorders").session(session).param(field, "RUNNING"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.total").value(0));
+        }
         mvc.perform(get("/api/v1/workorders").session(session).param("page", "0"))
                 .andExpect(status().isBadRequest());
     }
