@@ -174,7 +174,8 @@ public class UpdateDispatcher {
                 return;
             }
             String stage = (String) current.get("state");
-            if ("RUNNING".equals(stage) || "CHECKING".equals(stage)) continue;
+            if ("DRAFT".equals(stage) || "RUNNING".equals(stage) || "CHECKING".equals(stage))
+                continue;
             if (!item.isChecking()) {
                 incremental.run(
                         collection,

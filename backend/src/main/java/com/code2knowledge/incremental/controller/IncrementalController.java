@@ -22,7 +22,8 @@ public class IncrementalController {
     private final DifferenceService differences;
 
     /**
-     * @param id 集合 @return 当前授权包状态，无权限403，不派发任务
+     * @param id 集合
+     * @return 当前授权包状态，无权限403，不派发任务
      */
     @GetMapping("/api/v1/incremental/{id}/status")
     public List<Map<String, Object>> status(@PathVariable String id) {
@@ -30,7 +31,9 @@ public class IncrementalController {
     }
 
     /**
-     * @param id 集合 @param input 当前操作者选择 @return 检查或工单结果，授权不足403、版本过期409
+     * @param id 集合
+     * @param input 当前操作者选择
+     * @return 检查或工单结果，授权不足403、版本过期409
      */
     @PostMapping("/api/v1/incremental/{id}/run")
     public Map<String, Object> run(@PathVariable String id, @RequestBody UpdateRequestDTO input) {
@@ -44,7 +47,10 @@ public class IncrementalController {
     }
 
     /**
-     * @param id 候选 @param reviewId 可选受派审核 @return 已授权差异 @throws Exception 身份、完整性或读取失败
+     * @param id 候选
+     * @param reviewId 可选受派审核
+     * @return 已授权差异
+     * @throws Exception 身份、完整性或读取失败
      */
     @GetMapping("/api/v1/incremental/diff/{id}")
     public Map<String, Object> diff(
@@ -54,7 +60,8 @@ public class IncrementalController {
     }
 
     /**
-     * @param header 本机凭证 @return 租约与仓库范围，身份无效401
+     * @param header 本机凭证
+     * @return 租约与仓库范围，身份无效401
      */
     @PostMapping("/runtime/v1/incremental/claim")
     public Map<String, Object> claim(
@@ -63,7 +70,10 @@ public class IncrementalController {
     }
 
     /**
-     * @param header 本机凭证 @param input 租约与统计 @return 写入确认 @throws Exception 租约冲突409、错误参数400
+     * @param header 本机凭证
+     * @param input 租约与统计
+     * @return 写入确认
+     * @throws Exception 租约冲突409、错误参数400
      */
     @PostMapping("/runtime/v1/incremental/result")
     public Map<String, Boolean> result(

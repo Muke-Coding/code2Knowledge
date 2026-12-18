@@ -100,7 +100,7 @@ Ant Design，已有可用组件优先直接复用（尤其 Menu、Breadcrumb、�
 
 空间不是强制概念，当前按企业、成员/组、系统/知识集合授权，不预建空间表或无空间引导。确需协作边界再经需求和 ADR 决定。不凭旧实现补产品规则。Cooper 专属开发顺序、品牌、Electron 既有界面、包名和文档路径全部不采用。
 
-代码目录 /Users/muke/Documents/personal/AI-Native/code2Knowledge。过程设计文档在 /Users/muke/Documents/personal/notes/muke/20_学习成长/开源项目/Code2Knowledge 维护，不复制进仓库；仓库仅约定、维护、构建运行必需说明。产品边界有实质疑问集中询问，常规技术视觉选择自主执行。
+代码目录以当前 Git 仓库根目录为准。过程设计文档在仓库外维护，不复制进仓库；仓库仅约定、维护、构建运行必需说明。产品边界有实质疑问集中询问，常规技术视觉选择自主执行。
 
 ## 删除与追溯
 

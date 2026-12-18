@@ -36,6 +36,7 @@ const labels: Record<UpdateStatus['state'], [string, string]> = {
   CHANGED: ['有更新', 'warning'],
   CURRENT: ['已是最新', 'success'],
   CALIBRATE: ['需校准', 'warning'],
+  DRAFT: ['待执行', 'default'],
   RUNNING: ['更新中', 'processing'],
   FAILED: ['失败', 'error'],
 };
@@ -299,7 +300,9 @@ export default function KnowledgeUpdates(props: {
               width: 88,
               align: 'right',
               render: (_, row) =>
-                ['CHANGED', 'CURRENT', 'RUNNING'].includes(row.state) ? row.changedFiles : '—',
+                ['CHANGED', 'CURRENT', 'DRAFT', 'RUNNING'].includes(row.state)
+                  ? row.changedFiles
+                  : '—',
             },
             {
               title: '上次检查',

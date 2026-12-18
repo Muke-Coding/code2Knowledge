@@ -45,7 +45,8 @@ public class IncrementalService {
     private final IncrementalMapper jobs;
 
     /**
-     * @param collectionId 集合 @return 当前已发布包的检测状态；不主动派发
+     * @param collectionId 集合
+     * @return 当前已发布包的检测状态；不主动派发
      */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> status(String collectionId) {
@@ -68,7 +69,11 @@ public class IncrementalService {
     }
 
     /**
-     * @param actor 本人 @param system 所属系统 @param p 包身份 @param job 可空检查 @return 不泄漏其他人设备及工单标识的展示结果
+     * @param actor 本人
+     * @param system 所属系统
+     * @param p 包身份
+     * @param job 可空检查
+     * @return 不泄漏其他人设备及工单标识的展示结果
      */
     private Map<String, Object> view(
             AccountDO actor, String system, KnowledgePackageDO p, IncrementalDO job) {
@@ -100,13 +105,22 @@ public class IncrementalService {
         }
         if ("CHANGED".equals(state)) v.put("relatedSystems", bases.related(actor, job));
         if ("FAILED".equals(state)) v.put("message", "检查失败，请确认设备的 Git 权限和网络后重试");
+        // 草稿占用本次基线，但尚未派发，不应触发前端持续轮询。
+        if ("RUNNING".equals(state) && job.getTaskId() == null && job.getWorkorderId() != null)
+            state = "DRAFT";
         v.put("state", state);
         return v;
     }
 
     /**
-     * @param collectionId 集合 @param packageId 知识包 @param deviceId 本人设备 @param agentId 选定CLI
-     * @param mode 检查、更新或显式校准 @param requestId 幂等键 @return 操作结果 @throws ApiException 不可访问、参数冲突或基线失效
+     * @param collectionId 集合
+     * @param packageId 知识包
+     * @param deviceId 本人设备
+     * @param agentId 选定CLI
+     * @param mode 检查、更新或显式校准
+     * @param requestId 幂等键
+     * @return 操作结果
+     * @throws ApiException 不可访问、参数冲突或基线失效
      */
     @Transactional
     public Map<String, Object> run(
