@@ -808,3 +808,38 @@ test('首页系统选择跨工单刷新保留，清空后恢复全部且不发�
   await expect.poll(() => scopes.at(-1)).toBe('');
   expect(state.creates + state.sends).toBe(0);
 });
+/** 删除本人会话需二次确认，删除其他会话不能清空未发送消息。 */
+for (const current of [true, false])
+  test(`删除历史会话与当前输入隔离 ${current}`, async ({ page }) => {
+    const state = await fixture(page);
+    let removed = false;
+    await page.route('**/api/v1/mainbot/sessions**', (route) => {
+      const request = route.request();
+      if (request.method() === 'DELETE' && request.url().endsWith('/' + state.value.id)) {
+        removed = true;
+        return route.fulfill({ status: 204 });
+      }
+      if (request.url().endsWith('/sessions'))
+        return route.fulfill({ json: removed ? [] : [state.value] });
+      return route.fallback();
+    });
+    await page.goto(current ? '/home?session=' + state.value.id : '/home');
+    const input = page.getByRole('textbox', { name: '发送给 Mainbot 的消息' });
+    if (!current) await input.fill('未发送的问题');
+    const button = page.getByRole('button', { name: /删除会话：/ });
+    await button.click();
+    await page
+      .getByRole('tooltip')
+      .getByRole('button', { name: /取\s*消/ })
+      .click();
+    expect(removed).toBe(false);
+    await button.click();
+    await page
+      .getByRole('tooltip')
+      .getByRole('button', { name: /删\s*除/ })
+      .click();
+    await expect(page.getByText('暂无会话')).toBeVisible();
+    await expect(page).toHaveURL(/\/home$/);
+    await expect(input).toHaveValue(current ? '' : '未发送的问题');
+    expect(removed).toBe(true);
+  });

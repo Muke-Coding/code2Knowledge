@@ -3103,3 +3103,20 @@ textarea {
     width: 100%;
   }
 }
+.history-row {
+  position: relative;
+}
+.history-row .mainbot-history-link {
+  padding-inline-end: 36px;
+}
+.history-row .history-delete {
+  position: absolute;
+  inset-inline-end: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+@media (hover: hover) {
+  .history-row:not(:hover, :focus-within) .history-delete:not(.ant-popover-open, .ant-btn-loading) {
+    opacity: 0;
+  }
+}

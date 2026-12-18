@@ -1541,3 +1541,8 @@ export async function decideMainbotAction(
 export async function bindEmployee(id: string, ldapUid: string) {
   await write(`/api/v1/members/${encodeURIComponent(id)}/ldap`, 'PUT', { ldapUid });
 }
+
+/** @param id 本人历史会话标识 @returns 删除后无正文 @throws {ApiFailure} 无权、执行中或网络失败 */
+export async function deleteMainbotSession(id: string): Promise<void> {
+  await write(`/api/v1/mainbot/sessions/${encodeURIComponent(id)}`, 'DELETE');
+}

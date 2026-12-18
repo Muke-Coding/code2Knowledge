@@ -2,9 +2,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert, Button, Input, Empty, Spin, theme } from 'antd';
-import { MessageOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import DeleteConfirm from './DeleteConfirm';
+import { DeleteOutlined, MessageOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { MainbotSession } from '@c2k/contracts';
-import { failureMessage, listMainbotSessions } from './api';
+import { deleteMainbotSession, failureMessage, listMainbotSessions } from './api';
 
 /** @param props 窄屏跳转后关闭导航 @returns 首页独有的新建对话和本人历史，不展示其他工作台页面 */
 export default function MainbotNavigation(props: {
@@ -19,6 +20,28 @@ export default function MainbotNavigation(props: {
   const [sessions, setSessions] = useState<MainbotSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [deleting, setDeleting] = useState('');
+  /** @param id 已确认的本人会话 @returns 成功后刷新侧栏，仅删除仍在浏览的会话时重置对话。 */
+  async function remove(id: string) {
+    if (deleting) return;
+    setDeleting(id);
+    try {
+      await deleteMainbotSession(id);
+      setSessions((rows) => rows.filter((row) => row.id !== id));
+      setRevision((n) => n + 1);
+      if (
+        window.location.pathname === '/home' &&
+        new URLSearchParams(window.location.search).get('session') === id
+      ) {
+        void navigate('/home', { replace: true, state: { mainbotNew: crypto.randomUUID() } });
+        props.onNavigate();
+      }
+    } catch (reason) {
+      setError(failureMessage(reason));
+    } finally {
+      setDeleting('');
+    }
+  }
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     let active = true;
@@ -91,16 +114,35 @@ export default function MainbotNavigation(props: {
         {sessions
           .filter((item) => item.title.toLowerCase().includes(query.trim().toLowerCase()))
           .map((item) => (
-            <Link
-              key={item.id}
-              to={`/home?session=${encodeURIComponent(item.id)}`}
-              className={`mainbot-history-link${params.get('session') === item.id ? ' selected' : ''}`}
-              aria-current={params.get('session') === item.id ? 'page' : undefined}
-              onClick={props.onNavigate}
-            >
-              <MessageOutlined aria-hidden />
-              <span>{item.title}</span>
-            </Link>
+            <div className="history-row" key={item.id}>
+              <Link
+                to={`/home?session=${encodeURIComponent(item.id)}`}
+                className={`mainbot-history-link${params.get('session') === item.id ? ' selected' : ''}`}
+                aria-current={params.get('session') === item.id ? 'page' : undefined}
+                onClick={props.onNavigate}
+              >
+                <MessageOutlined aria-hidden />
+                <span>{item.title}</span>
+              </Link>
+              {!['RUNNING', 'QUEUED'].includes(item.state) && (
+                <DeleteConfirm
+                  name={item.title}
+                  description="删除后无法恢复，待确认操作将失效。已创建的工单不受影响。"
+                  onConfirm={() => remove(item.id)}
+                >
+                  <Button
+                    type="text"
+                    danger
+                    size="small"
+                    className="history-delete"
+                    icon={<DeleteOutlined />}
+                    aria-label={`删除会话：${item.title}`}
+                    loading={deleting === item.id}
+                    disabled={Boolean(deleting)}
+                  />
+                </DeleteConfirm>
+              )}
+            </div>
           ))}
       </nav>
     </div>

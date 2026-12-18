@@ -304,6 +304,19 @@ class MainbotIT {
                         "SELECT count(*) FROM c2k_mainbot_tool_receipt WHERE turn_id=?",
                         Integer.class,
                         turn));
+        // 删除会话后，旧确认链接不能再执行写操作。
+        String pending = id();
+        db.update(
+                "INSERT INTO c2k_mainbot_action(id,session_id,tool_name,arguments) VALUES(?,?,'create_workorders','{}')",
+                pending,
+                session);
+        String history = "/api/v1/mainbot/sessions/" + session;
+        call(admin, delete(history), Map.of(), 204);
+        assertEquals(
+                "REJECTED",
+                db.queryForObject(
+                        "SELECT status FROM c2k_mainbot_action WHERE id=?", String.class, pending));
+        call(admin, post(history + "/actions/" + pending + "/confirm"), Map.of(), 404);
     }
 
     /**
@@ -397,6 +410,16 @@ class MainbotIT {
         JsonNode restored = call(user, get("/api/v1/mainbot/sessions/" + session), Map.of(), 200);
         assertEquals("IDLE", restored.path("state").asText());
         assertEquals("", restored.path("systemId").asText());
+        String url = "/api/v1/mainbot/sessions/" + session;
+        call(login("admin"), delete(url), Map.of(), 404);
+        call(user, delete(url), Map.of(), 204);
+        call(user, get(url), Map.of(), 404);
+        call(user, post(url + "/messages"), Map.of("id", id(), "content", "继续"), 404);
+        call(user, post("/api/v1/mainbot/sessions"), input, 409);
+        assertFalse(
+                call(user, get("/api/v1/mainbot/sessions"), Map.of(), 200)
+                        .toString()
+                        .contains(session));
         assertEquals(
                 0,
                 db.queryForObject(
@@ -435,6 +458,7 @@ class MainbotIT {
         JsonNode lease = device(token, "/runtime/v1/mainbot/claim", Map.of(), 200);
         String claim = lease.path("claimToken").asText(),
                 base = "/runtime/v1/mainbot/turns/" + turn;
+        call(user, delete("/api/v1/mainbot/sessions/" + session), Map.of(), 409);
         call(user, post("/api/v1/mainbot/sessions/" + session + "/cancel"), Map.of(), 200);
         assertFalse(
                 device(token, base + "/renew", Map.of("claimToken", claim), 200)

@@ -10,19 +10,27 @@
     <!-- 本人列表，不附会话正文。 -->
     <select id="list" resultType="com.code2knowledge.mainbot.domain.entity.MainbotSessionDO">
         SELECT <include refid="sessionFields"/> FROM c2k_mainbot_session
-        WHERE tenant_id=#{tenant} AND owner_id=#{owner} ORDER BY updated_at DESC,id
+        WHERE deleted_at IS NULL AND tenant_id=#{tenant} AND owner_id=#{owner} ORDER BY updated_at DESC,id
     </select>
 
     <!-- 企业和所有者共同过滤；企业写锁在服务取得。 -->
     <select id="find" resultType="com.code2knowledge.mainbot.domain.entity.MainbotSessionDO">
         SELECT <include refid="sessionFields"/> FROM c2k_mainbot_session
-        WHERE tenant_id=#{tenant} AND owner_id=#{owner} AND id=#{id}
+        WHERE deleted_at IS NULL AND tenant_id=#{tenant} AND owner_id=#{owner} AND id=#{id}
     </select>
+
+    <!-- 企业锁下仅移除本人非活动会话；会话标识保留，重放创建不会恢复已删除内容。 -->
+    <update id="removeHistory">
+        UPDATE c2k_mainbot_session SET deleted_at=clock_timestamp()
+        WHERE tenant_id=#{tenant} AND owner_id=#{owner} AND id=#{id} AND deleted_at IS NULL
+          AND state NOT IN ('QUEUED','RUNNING')
+          AND NOT EXISTS (SELECT 1 FROM c2k_mainbot_turn WHERE session_id=#{id} AND state IN ('QUEUED','RUNNING'))
+    </update>
 
     <!-- 只插入已验证的固定业务归属与来源快照。 -->
     <insert id="insert">
         INSERT INTO c2k_mainbot_session(id,tenant_id,owner_id,owner_version,system_id,device_id,agent_id,title,sources)
-        VALUES(#{row.id},#{row.tenantId},#{row.ownerId},#{row.ownerVersion},#{row.systemId},#{row.deviceId},#{row.agentId},#{row.title},CAST(#{sources} AS jsonb))
+        VALUES(#{row.id},#{row.tenantId},#{row.ownerId},#{row.ownerVersion},#{row.systemId},#{row.deviceId},#{row.agentId},#{row.title},CAST(#{sources} AS jsonb)) ON CONFLICT (id) DO NOTHING
     </insert>
 
     <!-- 本人会话验证后读取来源；不存本机路径或Git凭证。 -->

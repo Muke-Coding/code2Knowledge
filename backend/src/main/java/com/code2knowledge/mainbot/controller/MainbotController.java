@@ -15,6 +15,15 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class MainbotController {
     /**
+     * @param id 本人历史会话；需登录、mainbot.use 和 CSRF。成功返回204并作废待确认操作，不可见404，执行中409。
+     */
+    @DeleteMapping("/api/v1/mainbot/sessions/{id}")
+    @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable String id) {
+        service.delete(id);
+    }
+
+    /**
      * @return 当前身份可使用的系统；会话身份和mainbot.use，无副作用，401/403。
      */
     @GetMapping("/api/v1/mainbot/systems")
