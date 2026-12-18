@@ -2070,7 +2070,11 @@ class KnowledgeIT {
                                             .contentType("application/json")
                                             .content(json.writeValueAsBytes(in)))
                             .andExpect(status().isOk())
+                            .andExpect(jsonPath("$.state").value("DRAFT"))
                             .andReturn();
+            mvc.perform(get(path + "/status").session(admin))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].state").value("DRAFT"));
             String url =
                     "/api/v1/workorders/"
                             + json.readTree(response.getResponse().getContentAsByteArray())

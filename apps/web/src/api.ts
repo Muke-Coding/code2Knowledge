@@ -1553,6 +1553,7 @@ export interface UpdateStatus {
   /** 业务知识包名。 */ name: string;
   /** 检查使用的不可变发布基线。 */ originReleaseId: string;
   /** 正在执行、检查结果或需要全量校准。 */ state:
+    | 'DRAFT'
     | 'UNCHECKED'
     | 'CHECKING'
     | 'CHANGED'
@@ -1588,9 +1589,16 @@ function updateRow(value: unknown): UpdateStatus {
       (key) => typeof row[key] === 'string',
     ) ||
     !row.packageId ||
-    !['UNCHECKED', 'CHECKING', 'CHANGED', 'CURRENT', 'CALIBRATE', 'RUNNING', 'FAILED'].includes(
-      String(row.state),
-    ) ||
+    ![
+      'DRAFT',
+      'UNCHECKED',
+      'CHECKING',
+      'CHANGED',
+      'CURRENT',
+      'CALIBRATE',
+      'RUNNING',
+      'FAILED',
+    ].includes(String(row.state)) ||
     !Number.isSafeInteger(row.changedFiles) ||
     typeof row.canCalibrate !== 'boolean' ||
     (row.relatedSystems !== undefined &&

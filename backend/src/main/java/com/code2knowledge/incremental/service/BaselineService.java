@@ -60,7 +60,10 @@ public class BaselineService {
     private final ObjectMapper json;
 
     /**
-     * @param actor 当前身份 @param id 集合 @return 包含证据在内的读取、来源和执行均授权的系统 @throws ApiException 权限不足时拒绝
+     * @param actor 当前身份
+     * @param id 集合
+     * @return 包含证据在内的读取、来源和执行均授权的系统
+     * @throws ApiException 权限不足时拒绝
      */
     public String access(AccountDO actor, String id) {
         if (actor == null
@@ -83,7 +86,10 @@ public class BaselineService {
     }
 
     /**
-     * @param actor 当前成员 @param system 系统 @param candidate 已发布包 @return 仍受授权的不可变任务范围，外部导入不猜测范围
+     * @param actor 当前成员
+     * @param system 系统
+     * @param candidate 已发布包
+     * @return 仍受授权的不可变任务范围，外部导入不猜测范围
      */
     public List<AnalysisSourceVO> scope(AccountDO actor, String system, CandidateDO candidate) {
         if (candidate == null || candidate.getTaskId() == null) return List.of();
@@ -102,7 +108,9 @@ public class BaselineService {
     }
 
     /**
-     * @param candidate 已审核候选 @param selected 任务范围 @return 按别名固定的真实提交；不完整时不允许增量
+     * @param candidate 已审核候选
+     * @param selected 任务范围
+     * @return 按别名固定的真实提交；不完整时不允许增量
      */
     public Map<String, String> commits(CandidateDO candidate, List<AnalysisSourceVO> selected) {
         Map<String, String> result = new TreeMap<>();
@@ -121,7 +129,9 @@ public class BaselineService {
     }
 
     /**
-     * @param row 已认证请求 @return 仍为当前发布的原始候选 @throws ApiException 基线过期
+     * @param row 已认证请求
+     * @return 仍为当前发布的原始候选
+     * @throws ApiException 基线过期
      */
     public CandidateDO current(IncrementalDO row) {
         for (KnowledgePackageDO p : snapshots.packages(row.getTenantId(), row.getCollectionId()))
@@ -132,7 +142,9 @@ public class BaselineService {
     }
 
     /**
-     * @param actor 当前请求人 @param row 检查结果 @return 可查看且获系统授权的关联知识库名称，不展示无权资源
+     * @param actor 当前请求人
+     * @param row 检查结果
+     * @return 可查看且获系统授权的关联知识库名称，不展示无权资源
      */
     public List<String> related(AccountDO actor, IncrementalDO row) {
         var names = new ArrayList<String>();
@@ -152,7 +164,8 @@ public class BaselineService {
     }
 
     /**
-     * @param task 任务 @return 全量或仍具备授权且基线未变化；用于领取、续租和回传
+     * @param task 任务
+     * @return 全量或仍具备授权且基线未变化；用于领取、续租和回传
      */
     public boolean eligible(String task) {
         var row = jobs.task(task);
@@ -167,7 +180,8 @@ public class BaselineService {
     }
 
     /**
-     * @param task 已认证任务 @return 仅新设备领取时返回已核验的旧包和固定版本；普通全量为空
+     * @param task 已认证任务
+     * @return 仅新设备领取时返回已核验的旧包和固定版本；普通全量为空
      */
     public Map<String, Object> payload(String task) {
         var row = jobs.task(task);

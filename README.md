@@ -36,7 +36,7 @@ CONTRIBUTING.md     贡献与验证说明
 SECURITY.md         安全说明
 ```
 
-共享内核源码在独立 Skill 仓库维护，平台通过固定版本的 npm 包依赖，不包含 Skill 交互向导。
+本地构建与验证见[贡献指南](CONTRIBUTING.md)。共享内核源码在独立 Skill 仓库维护，平台通过固定版本的 npm 包依赖，不包含 Skill 交互向导。
 
 ## 支持的能力
 

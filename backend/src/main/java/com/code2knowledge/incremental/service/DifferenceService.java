@@ -39,7 +39,10 @@ public class DifferenceService {
     private final ReviewService reviews;
 
     /**
-     * @param id 候选 @param review 可选审核 @return 双重授权通过的文件变化 @throws Exception 不可读、失权或损坏则拒绝
+     * @param id 候选
+     * @param review 可选审核
+     * @return 双重授权通过的文件变化
+     * @throws Exception 不可读、失权或损坏则拒绝
      */
     public Map<String, Object> diff(String id, String review) throws Exception {
         var candidate = review.isEmpty() ? candidates.readable(id) : reviews.readable(review);

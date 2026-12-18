@@ -7,12 +7,30 @@
 
 <!-- 正在运行或尚待审核发布的工单占用基线；失败、删除、驳回后允许再次检查。 -->
 <select id="latest" resultType="com.code2knowledge.incremental.domain.entity.IncrementalDO">
- SELECT i.* FROM c2k_incremental i LEFT JOIN c2k_workorder w ON w.id=i.workorder_id
- JOIN c2k_device d ON d.id=i.device_id AND NOT d.deleted AND NOT d.revoked
- LEFT JOIN c2k_task t ON t.id=i.task_id LEFT JOIN c2k_task_attempt a ON a.task_id=t.id AND a.number=t.attempt_number
- WHERE i.package_id=#{pack} AND i.origin_release_id=#{origin} AND i.tenant_id=#{tenant}
- AND ((i.mode='CHECK' AND i.owner_id=#{owner}) OR (w.deleted_at IS NULL AND (i.workorder_id IS NOT NULL AND i.task_id IS NULL OR a.state IN ('QUEUED','RUNNING') OR (a.state='SUCCEEDED' AND EXISTS (SELECT 1 FROM c2k_candidate c WHERE c.attempt_id=a.id AND c.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM c2k_review r WHERE r.candidate_id=c.id AND r.state='REJECTED') AND NOT EXISTS(SELECT 1 FROM c2k_knowledge_release r WHERE r.candidate_id=c.id AND r.state='READY'))))))
- ORDER BY (i.mode!='CHECK') DESC,i.created_at DESC LIMIT 1
+    SELECT i.*
+    FROM c2k_incremental i
+    LEFT JOIN c2k_workorder w ON w.id = i.workorder_id
+    JOIN c2k_device d ON d.id = i.device_id AND NOT d.deleted AND NOT d.revoked
+    LEFT JOIN c2k_task t ON t.id = i.task_id
+    LEFT JOIN c2k_task_attempt a ON a.task_id = t.id AND a.number = t.attempt_number
+    WHERE i.package_id = #{pack} AND i.origin_release_id = #{origin} AND i.tenant_id = #{tenant}
+      AND (
+        (i.mode = 'CHECK' AND i.owner_id = #{owner})
+        OR (w.deleted_at IS NULL AND (
+            (i.workorder_id IS NOT NULL AND i.task_id IS NULL)
+            OR a.state IN ('QUEUED', 'RUNNING')
+            OR (a.state = 'SUCCEEDED' AND EXISTS (
+                SELECT 1 FROM c2k_candidate c
+                WHERE c.attempt_id = a.id AND c.deleted_at IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM c2k_review r
+                                  WHERE r.candidate_id = c.id AND r.state = 'REJECTED')
+                  AND NOT EXISTS (SELECT 1 FROM c2k_knowledge_release r
+                                  WHERE r.candidate_id = c.id AND r.state = 'READY')
+            ))
+        ))
+      )
+    ORDER BY (i.mode != 'CHECK') DESC, i.created_at DESC
+    LIMIT 1
 </select>
 
 <select id="pending" resultType="com.code2knowledge.incremental.domain.entity.IncrementalDO">

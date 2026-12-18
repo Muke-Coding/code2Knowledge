@@ -34,7 +34,8 @@ public class CheckService {
     private final ObjectMapper json;
 
     /**
-     * @param row 检查记录 @return 当前仍获授权的提交及范围
+     * @param row 检查记录
+     * @return 当前仍获授权的提交及范围
      */
     private Map<String, Object> authorized(IncrementalDO row) {
         var actor = accounts.findById(row.getOwnerId());
@@ -47,7 +48,8 @@ public class CheckService {
     }
 
     /**
-     * @param header 设备Bearer @return 领取结果；租约过期后重领会使旧租约失效，权限撤销则结束本轮
+     * @param header 设备Bearer
+     * @return 领取结果；租约过期后重领会使旧租约失效，权限撤销则结束本轮
      */
     @Transactional
     public Map<String, Object> claim(String header) {
@@ -71,7 +73,10 @@ public class CheckService {
     }
 
     /**
-     * @param header 设备身份 @param input 摘要与当前租约 @return 确认结果 @throws Exception 参数、授权或编码失败时回滚
+     * @param header 设备身份
+     * @param input 摘要与当前租约
+     * @return 确认结果
+     * @throws Exception 参数、授权或编码失败时回滚
      */
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Boolean> result(String header, CheckResultDTO input) throws Exception {
