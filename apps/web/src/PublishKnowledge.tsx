@@ -19,6 +19,7 @@ import {
 interface Props {
   /** 已确认审核UUID。 */
   reviewId: string;
+  /** 增量与校准绑定的原包，禁止跨包发布。 */ fixedPackageId?: string;
   /** 父工单已知在途发布时禁止新申请，刷新后也不恢复可点击入口。 */
   pending?: boolean;
   /** 发布请求成功后的服务端构建状态；可选回调用于父工单同步生命周期，不代表排队即完成。 */
@@ -31,7 +32,8 @@ export default function PublishKnowledge(props: Props) {
   const [legacySystem, setLegacySystem] = useState<string>();
   const [selectedCollection, setSelectedCollection] = useState<KnowledgeCollection | null>(null);
   const [packages, setPackages] = useState<KnowledgePackage[]>([]);
-  const [packageId, setPackageId] = useState('');
+  const [selectedPackageId, setPackageId] = useState('');
+  const packageId = props.fixedPackageId || selectedPackageId;
   const [packagesReady, setPackagesReady] = useState(false);
   const [packageName, setPackageName] = useState('');
   const [open, setOpen] = useState(false),
@@ -49,6 +51,10 @@ export default function PublishKnowledge(props: Props) {
       .then((rows) => {
         if (active) {
           setPackages(rows);
+          if (props.fixedPackageId && !rows.some((row) => row.id === props.fixedPackageId)) {
+            setError('原知识包已变更，请重新检查更新');
+            return;
+          }
           setPackagesReady(true);
         }
       })
@@ -61,7 +67,7 @@ export default function PublishKnowledge(props: Props) {
     return () => {
       active = false;
     };
-  }, [collectionId, open]);
+  }, [collectionId, open, props.fixedPackageId]);
   useEffect(() => {
     if (!open) return;
     let current = true;
@@ -276,7 +282,7 @@ export default function PublishKnowledge(props: Props) {
                 <Select
                   aria-label="知识包"
                   value={packageId}
-                  disabled={busy}
+                  disabled={busy || !!props.fixedPackageId}
                   onChange={setPackageId}
                   options={[
                     { value: '', label: '自动识别：更新同工单知识包或新增' },

@@ -302,4 +302,13 @@
             WHERE r.collection_id = c.id AND r.state IN ('QUEUED','BUILDING')))
     </select>
 
+<!-- 增量构建的租约移交给可重领的持久化索引任务；事务回滚时两者共同撤销。 -->
+<select id="incremental" resultType="int">SELECT count(*) FROM c2k_knowledge_release r JOIN c2k_candidate c ON c.id=r.candidate_id JOIN c2k_incremental i ON i.task_id=c.task_id WHERE r.id=#{id}</select>
+
+<update id="stageIndex">UPDATE c2k_knowledge_release SET lease_until='infinity',message='正在构建增量向量索引' WHERE id=#{id} AND lease_id=#{lease} AND state='BUILDING' AND lease_until &gt; now()</update>
+
+<delete id="discardEntries">DELETE FROM c2k_knowledge_entry WHERE release_id=#{id} AND EXISTS(SELECT 1 FROM c2k_knowledge_release WHERE id=#{id} AND state='FAILED')</delete>
+
+<delete id="discardMembers">DELETE FROM c2k_knowledge_snapshot_package WHERE release_id=#{id} AND EXISTS(SELECT 1 FROM c2k_knowledge_release WHERE id=#{id} AND state='FAILED')</delete>
+
 </mapper>

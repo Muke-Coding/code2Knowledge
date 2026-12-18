@@ -33,4 +33,10 @@ public class WorkorderVO {
 
     /** 更新UTC时间。 */
     String updatedAt;
+
+    /** 全量、增量更新或校准。 */
+    String updateMode;
+
+    /** 关联包，新建时为空。 */
+    String packageId;
 }

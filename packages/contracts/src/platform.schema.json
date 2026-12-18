@@ -1096,6 +1096,85 @@
         }
       }
     },
+    "IncrementalInput": {
+      "description": "设备专用不可变增量输入，仅授权设备在本次租约中使用。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["base", "targets", "archive"],
+      "properties": {
+        "base": {
+          "type": "object",
+          "description": "按仓库别名固定的完整提交，禁止分支表达式。",
+          "maxProperties": 16,
+          "propertyNames": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,79}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
+          }
+        },
+        "targets": {
+          "type": "object",
+          "description": "按仓库别名固定的完整提交，禁止分支表达式。",
+          "maxProperties": 16,
+          "propertyNames": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,79}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
+          }
+        },
+        "archive": {
+          "type": "string",
+          "description": "上一版完整知识ZIP的Base64文本，使用前需纯内核校验。",
+          "minLength": 1,
+          "maxLength": 11184812
+        }
+      }
+    },
+    "IncrementalClaim": {
+      "description": "只读代码变化检查请求；无任务仅返回available=false。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["available"],
+      "properties": {
+        "available": {
+          "type": "boolean",
+          "description": "是否存在待执行的变更检查。"
+        },
+        "requestId": {
+          "type": "string",
+          "description": "检查请求UUID。"
+        },
+        "leaseId": {
+          "type": "string",
+          "description": "当前设备检查租约UUID。"
+        },
+        "sources": {
+          "type": "array",
+          "description": "全部固定来源快照",
+          "minItems": 0,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/AnalysisSource"
+          }
+        },
+        "base": {
+          "type": "object",
+          "description": "按仓库别名固定的完整提交，禁止分支表达式。",
+          "maxProperties": 16,
+          "propertyNames": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,79}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
+          }
+        }
+      }
+    },
     "AnalysisLease": {
       "type": "object",
       "description": "独立协议的逆向租约，空租约其余字段为空；模型仅在运行时配置。",
@@ -1184,6 +1263,10 @@
           "type": "string",
           "description": "本次选定执行CLI；草稿未选择为null，空领取为空字符串，历史未指定任务为legacy，仅沿用设备原配置",
           "enum": ["", "claude", "codex", "opencode", "legacy"]
+        },
+        "incremental": {
+          "$ref": "#/$defs/IncrementalInput",
+          "description": "仅增量执行携带；凭证不进入知识归档。"
         }
       }
     },
@@ -1729,6 +1812,8 @@
         "updatedAt"
       ],
       "properties": {
+        "updateMode": { "type": "string", "description": "工单更新方式；缺省为全量。" },
+        "packageId": { "type": "string", "description": "被更新的知识包UUID，首次创建可省略。" },
         "id": {
           "type": "string",
           "description": "工单稳定UUID。"

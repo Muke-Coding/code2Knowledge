@@ -9,4 +9,7 @@ import lombok.Setter;
 public class TaskClaimDTO {
     /** 任务协议版本，支持范围按领取路由校验。 */
     private String version;
+
+    /** 显式支持增量租约的新版运行时。 */
+    private boolean incremental;
 }

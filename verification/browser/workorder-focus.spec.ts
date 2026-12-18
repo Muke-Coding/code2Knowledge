@@ -558,3 +558,42 @@ test('待审核工单不可删除，有目录权限时可见所属系统', async
   await expect(page.getByRole('button', { name: '更多', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '查看成果', exact: true })).toBeVisible();
 });
+
+test('自动增量草稿锁定目标，启动时原样提交定义和并发版本', async ({ page }) => {
+  const order = await fixture(page, 'RUNNING');
+  const task = await page.evaluate(async () => (await fetch('/api/v1/analyses/task')).json());
+  order.definition.sources = [
+    {
+      sourceId: 'repo',
+      revision: 7,
+      alias: 'price',
+      paths: ['src/price'],
+      branch: 'master',
+      directorySelectionId: null,
+    },
+  ];
+  Object.assign(order, {
+    currentTaskId: '',
+    state: 'DRAFT',
+    revision: 9,
+    updateMode: 'UPDATE',
+    packageId: 'pack',
+  });
+  const writes: unknown[] = [];
+  await page.route('**/api/v1/workorders/order', (route) => route.fulfill({ json: order }));
+  await page.route('**/api/v1/auth/csrf', (route) =>
+    route.fulfill({ json: { headerName: 'X-CSRF-TOKEN', token: 'synthetic' } }),
+  );
+  await page.route('**/api/v1/workorders/order/execute', (route) => {
+    writes.push(route.request().postDataJSON());
+    order.currentTaskId = 'task';
+    order.state = 'RUNNING';
+    return route.fulfill({ json: task });
+  });
+  await page.reload();
+  await expect(page.getByText('price · master · src/price')).toBeVisible();
+  await expect(page.getByRole('button', { name: '保存草稿' })).toHaveCount(0);
+  await page.getByRole('button', { name: '开始增量逆向' }).click();
+  await expect(page.getByRole('button', { name: '执行详情' })).toBeVisible();
+  expect(writes).toEqual([{ revision: 9, definition: order.definition }]);
+});

@@ -1,4 +1,5 @@
 /** 系统与仓库统一入口；系统列表进入关联仓库管理，系统授权覆盖关联仓库范围，角色继续控制分析动作。 */
+import KnowledgeUpdatePolicy from './KnowledgeUpdatePolicy';
 import KnowledgeAccess from './KnowledgeAccess';
 import OperationNotice from './OperationNotice';
 import DeleteAction from './DeleteAction';
@@ -78,6 +79,10 @@ export default function SystemDirectory(props: Props) {
     [page, setPage] = useState(1);
   const filtered = items.filter((item) => item.name.toLowerCase().includes(keyword.toLowerCase()));
   const [saved, setSaved] = useState('');
+  const [policy, setPolicy] = useState<CatalogSystem | null>(null);
+  const canConfigure =
+    props.session.permissions.includes('catalog.update') &&
+    props.session.permissions.includes('catalog.read');
   const [editing, setEditing] = useState<CatalogSystem | null>(null);
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -212,6 +217,24 @@ export default function SystemDirectory(props: Props) {
         {createError && !creating && (
           <OperationNotice className="form-alert" role="alert" type="error" message={createError} />
         )}
+        {policy && canConfigure && (
+          <KnowledgeUpdatePolicy
+            key={policy.id}
+            system={policy}
+            canRun={[
+              'device.read',
+              'analysis.read',
+              'source.analyze',
+              'analysis.create',
+              'knowledge.read',
+              'knowledge.evidence.read',
+            ].every((permission) => props.session.permissions.includes(permission))}
+            onClose={(updated) => {
+              setPolicy(null);
+              if (updated) setSaved('知识更新策略已保存');
+            }}
+          />
+        )}
         {saved && (
           <OperationNotice
             className="form-alert"
@@ -290,7 +313,7 @@ export default function SystemDirectory(props: Props) {
             rowKey="id"
             dataSource={filtered}
             loading={loading}
-            scroll={{ x: 820 }}
+            scroll={{ x: canConfigure ? 940 : 820 }}
             pagination={{
               current: page,
               pageSize: 20,
@@ -356,7 +379,7 @@ export default function SystemDirectory(props: Props) {
                 title: <span className="table-action-heading">操作</span>,
                 className: 'table-action-cell',
                 key: 'actions',
-                width: 332,
+                width: canConfigure ? 410 : 332,
                 fixed: 'right',
                 render: (_: unknown, system: CatalogSystem) => (
                   <Space size={0}>
@@ -387,6 +410,11 @@ export default function SystemDirectory(props: Props) {
                         }}
                       >
                         编辑
+                      </Button>
+                    )}
+                    {canConfigure && (
+                      <Button type="link" onClick={() => setPolicy(system)}>
+                        更新策略
                       </Button>
                     )}
                     {(admin || canGrantKnowledge) && (

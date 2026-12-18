@@ -27,6 +27,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Profile("platform")
 @RequiredArgsConstructor
 public class WorkorderService {
+    /** 以可信任务关联固定增量版本。 */
+    private final com.code2knowledge.incremental.service.BaselineService bases;
+
+    /** 以可信任务关联固定增量版本。 */
+    private final com.code2knowledge.incremental.mapper.IncrementalMapper updates;
+
     /** 系统归属与仓库边界。 */
     private final com.code2knowledge.knowledge.service.SystemKnowledgeService systemKnowledge;
 
@@ -150,6 +156,8 @@ public class WorkorderService {
             } catch (JsonProcessingException failure) {
                 throw new ApiException(500, "WORKORDER_CORRUPT", "工单记录不可读取");
             }
+            if (!"FULL".equals(row.getUpdateMode()))
+                throw new ApiException(409, "FIXED_SCOPE", "增量草稿绑定原分析范围，请直接执行或删除后重新检查");
             row.setDefinition(encoded);
             row.setRevision(input.getRevision());
             if (mapper.update(row) != 1)
@@ -194,7 +202,14 @@ public class WorkorderService {
                 systemKnowledge.requireSource(
                         identity.current(), definition.getSystemId(), source.getSourceId());
         definition.setRequestId(id);
+        var draft = updates.draft(id);
+        if (draft != null) {
+            bases.access(identity.current(), draft.getCollectionId());
+            bases.current(draft);
+        }
         AnalysisTaskVO task = analyses.create(definition);
+        if (draft != null && updates.bind(id, task.getId()) != 1)
+            throw new ApiException(409, "BASE_CHANGED", "草稿已执行，请刷新");
         mapper.execution(id, task.getId(), revision);
         mapper.activate(id, task.getId());
         return task;
@@ -229,7 +244,9 @@ public class WorkorderService {
                     row.getPublicationState(),
                     row.getState(),
                     row.getCreatedAt(),
-                    row.getUpdatedAt());
+                    row.getUpdatedAt(),
+                    row.getUpdateMode(),
+                    row.getPackageId());
         } catch (JsonProcessingException failure) {
             throw new ApiException(500, "WORKORDER_CORRUPT", "工单记录不可读取");
         }

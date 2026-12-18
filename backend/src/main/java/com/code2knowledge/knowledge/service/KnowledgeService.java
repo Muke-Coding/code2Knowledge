@@ -27,6 +27,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Profile("platform")
 @RequiredArgsConstructor
 public class KnowledgeService {
+    /** 以可信任务关联固定增量版本。 */
+    private final com.code2knowledge.incremental.mapper.IncrementalMapper updates;
+
     /** 系统归属必须在发布写事务校验。 */
     private final SystemKnowledgeService systemKnowledge;
 
@@ -425,6 +428,21 @@ public class KnowledgeService {
         for (KnowledgeReleaseDO inflight : mapper.releases(actor.getTenantId(), id))
             if (Arrays.asList("QUEUED", "BUILDING").contains(inflight.getState()))
                 throw new ApiException(409, "BUILD_IN_PROGRESS", "本集合已有发布构建，请等待完成");
+        var update = candidate.getTaskId() == null ? null : updates.task(candidate.getTaskId());
+        if (update != null
+                && (!id.equals(update.getCollectionId())
+                        || snapshots.packages(actor.getTenantId(), id).stream()
+                                .noneMatch(
+                                        p ->
+                                                p.getId().equals(update.getPackageId())
+                                                        && p.getOriginReleaseId()
+                                                                .equals(
+                                                                        update
+                                                                                .getOriginReleaseId()))
+                        || (input.getPackageId() != null
+                                && !input.getPackageId().isEmpty()
+                                && !input.getPackageId().equals(update.getPackageId()))))
+            throw new ApiException(409, "BASE_CHANGED", "知识包基准已变化，请重新检查更新");
         if (previous != null) {
             if (collection.getRevision() != input.getRevision()) conflict();
             mapper.requeue(previous.getId(), collection.getRevision(), actor.getId());
@@ -446,7 +464,7 @@ public class KnowledgeService {
         row.setDigest(candidate.getDigest());
         row.setExpectedRevision(collection.getRevision());
         row.setActorId(actor.getId());
-        String explicit = input.getPackageId();
+        String explicit = update == null ? input.getPackageId() : update.getPackageId();
         String lineage =
                 candidate.getTaskId() == null
                         ? null

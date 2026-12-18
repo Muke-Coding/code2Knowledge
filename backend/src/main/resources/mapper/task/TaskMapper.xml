@@ -92,6 +92,7 @@
         <include refid="current" />
         WHERE t.tenant_id = #{tenantId} AND t.owner_id = #{ownerId} AND t.device_id = #{deviceId}
           AND t.task_kind = 'ANALYSIS'
+          <if test="!incremental">AND NOT EXISTS (SELECT 1 FROM c2k_incremental i WHERE i.task_id=t.id AND i.mode='UPDATE')</if>
           AND a.state IN ('QUEUED', 'RUNNING')
         ORDER BY t.created_at, t.id LIMIT 100
     </select>

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.code2knowledge.incremental.mapper.IncrementalMapper">
+<select id="request" resultType="com.code2knowledge.incremental.domain.entity.IncrementalDO">SELECT * FROM c2k_incremental WHERE request_id=#{id}</select>
+
+<select id="task" resultType="com.code2knowledge.incremental.domain.entity.IncrementalDO">SELECT * FROM c2k_incremental WHERE task_id=#{id}</select>
+
+<!-- 正在运行或尚待审核发布的工单占用基线；失败、删除、驳回后允许再次检查。 -->
+<select id="latest" resultType="com.code2knowledge.incremental.domain.entity.IncrementalDO">
+ SELECT i.* FROM c2k_incremental i LEFT JOIN c2k_workorder w ON w.id=i.workorder_id
+ JOIN c2k_device d ON d.id=i.device_id AND NOT d.deleted AND NOT d.revoked
+ LEFT JOIN c2k_task t ON t.id=i.task_id LEFT JOIN c2k_task_attempt a ON a.task_id=t.id AND a.number=t.attempt_number
+ WHERE i.package_id=#{pack} AND i.origin_release_id=#{origin} AND i.tenant_id=#{tenant}
+ AND ((i.mode='CHECK' AND i.owner_id=#{owner}) OR (w.deleted_at IS NULL AND (i.workorder_id IS NOT NULL AND i.task_id IS NULL OR a.state IN ('QUEUED','RUNNING') OR (a.state='SUCCEEDED' AND EXISTS (SELECT 1 FROM c2k_candidate c WHERE c.attempt_id=a.id AND c.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM c2k_review r WHERE r.candidate_id=c.id AND r.state='REJECTED') AND NOT EXISTS(SELECT 1 FROM c2k_knowledge_release r WHERE r.candidate_id=c.id AND r.state='READY'))))))
+ ORDER BY (i.mode!='CHECK') DESC,i.created_at DESC LIMIT 1
+</select>
+
+<select id="pending" resultType="com.code2knowledge.incremental.domain.entity.IncrementalDO">
+ SELECT * FROM c2k_incremental WHERE device_id=#{device} AND owner_id=#{owner} AND state='CHECKING' AND (lease_until IS NULL OR lease_until &lt; now()) ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED
+</select>
+
+<update id="lease">UPDATE c2k_incremental SET lease_id=#{leaseId},lease_until=now()+interval '5 minutes' WHERE request_id=#{requestId}</update>
+
+<update id="finish">UPDATE c2k_incremental SET state=#{state},targets=#{targets}::jsonb,changed_files=#{changedFiles},checked_at=clock_timestamp(),lease_id=NULL,lease_until=NULL WHERE request_id=#{requestId} AND state='CHECKING'</update>
+
+<insert id="insert">INSERT INTO c2k_incremental(request_id,tenant_id,owner_id,device_id,collection_id,package_id,origin_release_id,mode,agent_id,state,targets,task_id,workorder_id,changed_files) VALUES(#{requestId},#{tenantId},#{ownerId},#{deviceId},#{collectionId},#{packageId},#{originReleaseId},#{mode},#{agentId},#{state},#{targets}::jsonb,#{taskId},#{workorderId},#{changedFiles})</insert>
+
+<select id="draft" resultType="com.code2knowledge.incremental.domain.entity.IncrementalDO">SELECT * FROM c2k_incremental WHERE workorder_id=#{id} AND task_id IS NULL</select>
+
+<update id="bind">UPDATE c2k_incremental SET task_id=#{task} WHERE workorder_id=#{id} AND task_id IS NULL</update>
+
+<!-- 共用仓库只提示复查，不把它当成已证实的跨系统业务影响。 -->
+<select id="related" resultType="string">
+SELECT DISTINCT k.id FROM c2k_knowledge_release r
+JOIN c2k_candidate_source src ON src.candidate_id=r.candidate_id AND src.tenant_id=r.tenant_id
+JOIN c2k_source_system link ON link.tenant_id=r.tenant_id AND link.source_id=src.source_id
+JOIN c2k_knowledge_collection k ON k.tenant_id=r.tenant_id AND k.system_id=link.system_id
+WHERE r.tenant_id=#{tenant} AND r.id=#{origin} AND k.id != r.collection_id AND k.deleted_at IS NULL
+AND k.active_release_id IS NOT NULL AND (CAST(#{targets} AS jsonb)->>src.repository) != src.commit_id ORDER BY k.id
+</select>
+
+</mapper>

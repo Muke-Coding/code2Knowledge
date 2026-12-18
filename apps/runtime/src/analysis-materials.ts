@@ -67,6 +67,8 @@ export interface MaterialCoverage {
 }
 /** 仅在本机私有任务目录存活的材料，不上传完整源码或原始资料。 */
 export interface AnalysisMaterials {
+  /** 增量任务在设备内对比的变更清单，不回传路径。 */
+  changes?: import('./incremental.js').FileChange[];
   /** 锁定来源与资料指纹，不证明业务结论。 */
   sources: MaterialSource[];
   /** Repomix与资料文本；只向本机专用模型路由发送。 */
@@ -140,7 +142,7 @@ export async function localTool(
   }
 }
 /** @param repository 明确本机许可仓库 @param directory 私有任务根 @param args 固定只读Git命令 @param limit 输出字节预算 @param signal 取消信号 @returns 禁止所有传输及helper的Git输出 */
-async function git(
+export async function git(
   repository: string,
   directory: string,
   args: string[],
@@ -178,6 +180,7 @@ async function git(
  * @param permits 可选父进程已解析的最小许可；子执行器必须提供，禁止将真实设备目录传入子进程
  * @param onGenerate 可选本机固定阶段通知；不提供材料正文，开始生成聚合原料时调用一次
  * @param agentTools true仅准备授权文件供Agent按需读取，不生成模型串行材料批
+ * @param changes 仅增量任务传入实际Git差异；允许已证实删除的路径消失，不扩大原读取范围
  * @returns 完整版本清单与显式材料；二进制代码只记录文件名，不伪称已阅读
  * @throws {Error} 许可/目录/提交/编码/转换/安全扫描/预算失败，不回显原文
  */
@@ -190,6 +193,7 @@ export async function buildMaterials(
   permits?: AnalysisPermit[],
   onGenerate?: () => void,
   agentTools = false,
+  changes: import('./incremental.js').FileChange[] = [],
 ): Promise<AnalysisMaterials> {
   if (!references.length || references.length > 16) throw new Error('来源数量不合法');
   const sources: MaterialSource[] = [];
@@ -270,9 +274,16 @@ export async function buildMaterials(
         return !paths.length || paths.some((path) => name === path || name.startsWith(path + '/'));
       });
       if (
-        !entries.length ||
+        (!entries.length &&
+          !paths.length &&
+          !changes.some((c) => c.kind === 'D' && c.path.startsWith(reference.alias + '/'))) ||
         paths.some(
           (path) =>
+            !changes.some((c) => {
+              const old = c.kind === 'D' ? c.path : c.previous;
+              const prefix = reference.alias + '/' + path;
+              return old === prefix || old?.startsWith(prefix + '/');
+            }) &&
             !entries.some((entry) => {
               const name = entry.slice(entry.indexOf('\t') + 1);
               return name === path || name.startsWith(path + '/');

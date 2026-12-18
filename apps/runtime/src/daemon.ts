@@ -8,9 +8,12 @@ import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node
 import { createServer, type Server } from 'node:net';
 import { join } from 'node:path';
 import { diagnoseAgents } from './agent-diagnostics.js';
+import { inspectChanges } from './incremental.js';
 import { executeAnalysis } from './analysis-runner.js';
 import {
   claimAnalysis,
+  claimIncremental,
+  reportIncremental,
   claimDirectorySelection,
   claimReadiness,
   claimTask,
@@ -327,7 +330,12 @@ export async function start(home: string, once = false, options: StartOptions = 
             : null;
           if (quitting) break;
           const lease = analysisLease?.available ? analysisLease : preflightLease;
-          if (lease?.available) {
+          // 变更检查只在预检和手动执行队列都空闲时领取，复用同一容量与心跳停止通道。
+          const check = !lease?.available
+            ? await claimIncremental(device.server, device.token)
+            : null;
+          if (quitting) break;
+          if (lease?.available || check?.available) {
             // 心跳独立于长任务；逆向和预检共享设备容量1，停止或失联均取消子进程组。
             const controller = new AbortController();
             taskController = controller;
@@ -342,7 +350,20 @@ export async function start(home: string, once = false, options: StartOptions = 
               if (existsSync(join(directory, `stop-${current.instance}`))) quit();
             }, 1000);
             try {
-              if (analysisLease?.available)
+              if (check?.available) {
+                try {
+                  const changes = await inspectChanges(home, check, controller.signal);
+                  controller.signal.throwIfAborted();
+                  await reportIncremental(device.server, device.token, changes);
+                } catch (error) {
+                  // 旧轮次租约失效只丢弃其结果，不能让整台设备停止服务。
+                  if (
+                    !controller.signal.aborted &&
+                    !(error instanceof ConnectionFailure && error.status === 409)
+                  )
+                    throw error;
+                }
+              } else if (analysisLease?.available)
                 await executeAnalysis(home, device, analysisLease, controller.signal);
               else await executeTask(home, device, preflightLease!, controller.signal);
               if (pulseFailure) throw pulseFailure;

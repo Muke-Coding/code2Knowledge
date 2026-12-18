@@ -143,7 +143,7 @@
           AND a.deleted_at IS NULL
           AND c.deleted_at IS NULL
           AND r.id=#{row.releaseId}
-          AND r.state='READY' AND
+          AND (r.state='READY' OR (r.state='BUILDING' AND r.lease_until='infinity')) AND
         EXISTS(SELECT 1 FROM (<include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.effectivePermissions"><property name="tenantExpression" value="#{row.tenantId}"/><property name="memberExpression" value="#{row.actorId}"/></include>) actions WHERE actions.permission_code='knowledge.publish')) THEN 1 ELSE 0 END
     </select>
 

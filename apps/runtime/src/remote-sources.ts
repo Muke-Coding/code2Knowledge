@@ -193,6 +193,11 @@ async function deviceHttpCredential(
     if (child.exitCode === null) terminateProcess(child, true);
   }
 }
+/** 本次授权的增量版本，检查时只指定发布基线。 */
+interface SnapshotVersions {
+  /** 已发布的历史代码提交。 */ base: string;
+  /** 检查结果冻结的本次目标，缺省时使用实时分支。 */ target?: string;
+}
 /**
  * 使用当前设备已有Git权限拉取最新分支提交；凭证助手、SSH Agent和Git配置只在设备进程内生效。
  * @param sourceId 平台来源UUID，非空
@@ -201,6 +206,7 @@ async function deviceHttpCredential(
  * @param directory 本次独占700任务根
  * @param signal 租约/取消信号
  * @param environment 可选设备Git环境，默认当前服务用户环境
+ * @param versions 可选增量版本；检查时仅指定基准，正式任务还固定已检查目标，禁止分支漂移
  * @returns 任务私有的裸提交仓库，不checkout、不执行仓库脚本
  * @throws {Error} 地址、分支、设备Git权限、网络或取消失败，错误不含凭证和Git输出
  */
@@ -211,7 +217,39 @@ export async function fetchSource(
   directory: string,
   signal: AbortSignal,
   environment: NodeJS.ProcessEnv = process.env,
+  versions?: SnapshotVersions,
 ): Promise<string> {
+  const repository = await resolveSnapshot(
+    sourceId,
+    locator,
+    branch,
+    directory,
+    signal,
+    environment,
+    versions,
+    false,
+  );
+  if (!repository) throw new SourceFetchFailure();
+  return repository;
+}
+/** @param sourceId 本次获准仓库 @param locator 仓库地址 @param branch 授权分支 @param directory 本次私有目录 @param signal 停止信号 @param environment 当前服务用户Git环境 @param versions 已发布基准和可选冻结目标 @param check 仅检查时先读分支引用 @returns 临时版本仓库；引用未变化且仅检查时为空，无需下载代码 @throws {SourceFetchFailure} 远端认证、Git或网络失败 */
+export async function resolveSnapshot(
+  sourceId: string,
+  locator: string,
+  branch: string,
+  directory: string,
+  signal: AbortSignal,
+  environment: NodeJS.ProcessEnv,
+  versions: SnapshotVersions | undefined,
+  check: boolean,
+): Promise<string | null> {
+  if (
+    versions &&
+    [versions.base, versions.target ?? versions.base].some(
+      (v) => !/^([0-9a-f]{40}|[0-9a-f]{64})$/.test(v),
+    )
+  )
+    throw new Error('增量提交不合法');
   if (!isUuid(sourceId)) throw new Error('来源标识不合法');
   const url = sourceLocator(locator);
   safeBranch(branch);
@@ -255,8 +293,8 @@ export async function fetchSource(
         : launch
       : '/usr/bin/false',
   };
-  /** @param args 固定Git参数，不含凭证 @returns Git成功退出；失败采集最多16KiB标准错误用于内存分类，仅抛固定错误码，不输出设备配置或远端信息 */
-  async function run(args: string[]): Promise<void> {
+  /** @param args 固定Git参数，不含凭证 @returns 仅查询引用时返回提交和分支，其余成功返回空串；失败采集最多16KiB标准错误用于内存分类，仅抛固定错误码，不输出设备配置或远端信息 */
+  async function run(args: string[]): Promise<string> {
     signal.throwIfAborted();
     const child = spawn(
       'git',
@@ -284,9 +322,13 @@ export async function fetchSource(
         env,
         detached: process.platform !== 'win32',
         windowsHide: true,
-        stdio: ['ignore', 'ignore', 'pipe'],
+        stdio: ['ignore', args[0] === 'ls-remote' ? 'pipe' : 'ignore', 'pipe'],
       },
     );
+    let stdout = '';
+    child.stdout?.on('data', (chunk: Buffer) => {
+      if (stdout.length < 4096) stdout += chunk.toString('utf8').slice(0, 4096 - stdout.length);
+    });
     let stderr = '';
     // 只识别有界错误，未知文本和任何凭证都不会写入日志或回传。
     child.stderr?.on('data', (chunk: Buffer) => {
@@ -305,11 +347,23 @@ export async function fetchSource(
             : reject(new SourceFetchFailure(classifySourceFetch(stderr, timedOut))),
         );
       });
+      return stdout;
     } finally {
       releaseBudget();
     }
   }
   try {
+    if (check && versions) {
+      const head = await run([
+        'ls-remote',
+        '--refs',
+        '--exit-code',
+        '--',
+        url,
+        `refs/heads/${branch}`,
+      ]);
+      if (head.trimEnd() === `${versions.base}\trefs/heads/${branch}`) return null;
+    }
     await run(['init', '--quiet']);
     await run([
       'fetch',
@@ -321,6 +375,52 @@ export async function fetchSource(
       url,
       `refs/heads/${branch}:refs/heads/${branch}`,
     ]);
+    if (versions) {
+      /** @param sha 已校验的发布或目标提交 @returns 对象已在临时仓库，取消和Git程序故障不伪装成缺失 */
+      async function present(sha: string): Promise<boolean> {
+        try {
+          await run(['cat-file', '-e', `${sha}^{commit}`]);
+          return true;
+        } catch (error) {
+          signal.throwIfAborted();
+          if (!(error instanceof SourceFetchFailure) || error.code !== 'SOURCE_FETCH_FAILED')
+            throw error;
+          return false;
+        }
+      }
+      // 优先取两个快照；若服务器不公开非分支头SHA，按需加深原授权分支。
+      const required = Array.from(
+        new Set([versions.base, ...(versions.target ? [versions.target] : [])]),
+      );
+      for (const sha of required) {
+        if (await present(sha)) continue;
+        try {
+          await run(['fetch', '--quiet', '--depth=1', '--no-tags', '--', url, sha]);
+        } catch (error) {
+          signal.throwIfAborted();
+          if (
+            !(error instanceof SourceFetchFailure) ||
+            !['SOURCE_FETCH_FAILED', 'SOURCE_FETCH_BRANCH'].includes(error.code)
+          )
+            throw error;
+        }
+      }
+      for (let depth = 16; existsSync(join(repository, '.git', 'shallow')); depth *= 4) {
+        let ready = true;
+        for (const sha of required) if (!(await present(sha))) ready = false;
+        if (ready) break;
+        await run([
+          'fetch',
+          '--quiet',
+          `--depth=${depth}`,
+          '--no-tags',
+          '--',
+          url,
+          `refs/heads/${branch}`,
+        ]);
+      }
+      if (versions.target) await run(['update-ref', `refs/heads/${branch}`, versions.target]);
+    }
     return repository;
   } finally {
     for (const file of [secret, helper, launch]) {

@@ -56,6 +56,10 @@ async function permits(
       let repository: string;
       try {
         const legacy = process.env.C2K_LEGACY_SOURCE_BINDING === '1' || !source.locator;
+        const delta = lease.incremental;
+        const base = delta?.base[source.alias],
+          target = delta?.targets[source.alias];
+        if (delta && (!base || !target || legacy)) throw new Error('缺少增量版本或远端仓库');
         if (legacy) {
           const local = sourceBinding(home, source.sourceId);
           if (!local || local.revision !== source.revision) throw new Error('来源许可缺失');
@@ -67,6 +71,8 @@ async function permits(
             source.branch,
             directory,
             signal,
+            process.env,
+            base && target ? { base, target } : undefined,
           );
       } catch (reason) {
         throw reason instanceof SourceFetchFailure ? reason : new SourceFetchFailure();
@@ -230,11 +236,14 @@ export async function executeAnalysis(
   writeFileSync(
     input,
     JSON.stringify({
-      lease,
+      // 子进程只需来源和任务范围，真实续租标识仅由父进程持有。
+      lease: { ...lease, leaseId: '00000000-0000-4000-8000-000000000000' },
       permits: allowed,
       profile,
       directory,
-      checkpointDirectory: prepareCheckpointDirectory(home, lease.taskId),
+      checkpointDirectory: lease.incremental
+        ? undefined
+        : prepareCheckpointDirectory(home, lease.taskId),
     }),
     {
       mode: 0o600,

@@ -35,5 +35,7 @@ export function orderState(row: Workorder) {
 }
 /** @param row 当前工单 @returns 状态展示与主操作 */
 export function orderLabels(row: Workorder) {
+  if (row.updateMode === 'UPDATE' && orderState(row) === 'DRAFT')
+    return ['草稿', 'default', '查看草稿'] as const;
   return lifecycle[orderState(row)] ?? lifecycle.UNKNOWN!;
 }

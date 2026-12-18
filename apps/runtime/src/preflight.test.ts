@@ -289,6 +289,10 @@ await test('建议诊断500不阻塞任务，执行中临时心跳500仍终止�
       );
       return;
     }
+    if (request.url === '/runtime/v1/incremental/claim') {
+      response.end(JSON.stringify({ available: false }));
+      return;
+    }
     if (request.url === '/runtime/v1/analyses/claim') {
       response.end(
         JSON.stringify({

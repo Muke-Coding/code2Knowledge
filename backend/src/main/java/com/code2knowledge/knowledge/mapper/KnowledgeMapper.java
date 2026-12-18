@@ -13,6 +13,26 @@ import org.apache.ibatis.annotations.Param;
 @Mapper
 public interface KnowledgeMapper {
     /**
+     * @param id 发布标识 @return 是否为固定基线更新
+     */
+    int incremental(@Param("id") String id);
+
+    /**
+     * @param id 当前构建 @param lease 有效租约 @return 转交索引队列的行数
+     */
+    int stageIndex(@Param("id") String id, @Param("lease") String lease);
+
+    /**
+     * @param id 仅清理失败的暂存版本条目
+     */
+    void discardEntries(@Param("id") String id);
+
+    /**
+     * @param id 仅清理失败的暂存包引用
+     */
+    void discardMembers(@Param("id") String id);
+
+    /**
      * @return vector扩展及投影表均存在为1，否则0；普通PG不执行后续向量SQL
      */
     int vectorAvailable();

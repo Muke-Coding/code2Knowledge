@@ -1920,4 +1920,317 @@ class KnowledgeIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(current));
     }
+
+    /** 已发布历史任务可按真实提交检查；重复请求不重复建单，旧客户端无法领取新协议。 @throws Exception 数据库、对象或HTTP失败 */
+    @Test
+    void incrementalFromPublishedTask() throws Exception {
+        runIncremental(false);
+    }
+
+    /** 增量草稿由人工确认后才可派发。 @throws Exception 请求失败 */
+    @Test
+    void incrementalDraft() throws Exception {
+        runIncremental(true);
+    }
+
+    /**
+     * 验证两种派发路径共用的发布事务。
+     *
+     * @param draft 是否先生成待确认工单
+     * @throws Exception 请求失败
+     */
+    private void runIncremental(boolean draft) throws Exception {
+        var admin = login("admin");
+        String owner =
+                database.queryForObject(
+                        "SELECT id FROM c2k_account WHERE username='admin'", String.class);
+        String tenant =
+                database.queryForObject(
+                        "SELECT tenant_id FROM c2k_account WHERE id=?", String.class, owner);
+        String collection = UUID.randomUUID().toString();
+        database.update(
+                "INSERT INTO c2k_knowledge_collection(id,tenant_id,name) VALUES(?,?,?)",
+                collection,
+                tenant,
+                collection);
+        String[] f = candidate(tenant, owner);
+        attachWorkorder(tenant, owner, f[0]);
+        prepareOwnership(collection, f[1]);
+        database.update("UPDATE c2k_review SET state='CONFIRMED' WHERE id=?", f[1]);
+        reviewed(f[1]);
+        String task =
+                database.queryForObject(
+                        "SELECT task_id FROM c2k_candidate WHERE id=?", String.class, f[0]);
+        String device =
+                database.queryForObject(
+                        "SELECT device_id FROM c2k_task WHERE id=?", String.class, task);
+        String token =
+                java.util.Base64.getUrlEncoder()
+                        .withoutPadding()
+                        .encodeToString(
+                                MessageDigest.getInstance("SHA-256")
+                                        .digest(device.getBytes(StandardCharsets.UTF_8)));
+        database.update(
+                "UPDATE c2k_device SET token_hash=?,owner_version=(SELECT auth_version FROM c2k_account WHERE id=?) WHERE id=?",
+                hash(token.getBytes(StandardCharsets.UTF_8)),
+                owner,
+                device);
+        database.update(
+                "INSERT INTO c2k_source_system(tenant_id,source_id,system_id) SELECT t.tenant_id,t.source_id,c.system_id FROM c2k_task t JOIN c2k_knowledge_collection c ON c.id=? WHERE t.id=?",
+                collection,
+                task);
+        database.update(
+                "INSERT INTO c2k_task_source(task_id,source_id,source_revision,alias,kind,branch,locator,paths) SELECT t.id,s.id,s.revision,'fixture-core','REPOSITORY','main',s.locator,'[]'::jsonb FROM c2k_task t JOIN c2k_source s ON s.id=t.source_id WHERE t.id=?",
+                task);
+        database.update(
+                "INSERT INTO c2k_analysis_spec(task_id,product,domain_name,scope,documents_choice,agent_id) VALUES(?,'fixture','refund','退款规则','NONE','codex')",
+                task);
+        database.update(
+                "INSERT INTO c2k_candidate_source(candidate_id,tenant_id,source_id,source_revision,repository,commit_id) SELECT ?,?,source_id,source_revision,alias,? FROM c2k_task_source WHERE task_id=?",
+                f[0],
+                tenant,
+                "a".repeat(40),
+                task);
+        String release = publishReady(admin, collection, f[1], "", 0);
+        String pack =
+                database.queryForObject(
+                        "SELECT package_id FROM c2k_knowledge_release WHERE id=?",
+                        String.class,
+                        release);
+        String path = "/api/v1/incremental/" + collection;
+        String check = UUID.randomUUID().toString();
+        var in =
+                new java.util.HashMap<String, String>(
+                        Map.of(
+                                "packageId",
+                                pack,
+                                "deviceId",
+                                device,
+                                "agentId",
+                                "codex",
+                                "mode",
+                                "CHECK",
+                                "requestId",
+                                check));
+        mvc.perform(get(path + "/status").session(admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].state").value("UNCHECKED"));
+        mvc.perform(
+                        post(path + "/run")
+                                .session(admin)
+                                .contentType("application/json")
+                                .content(json.writeValueAsBytes(in)))
+                .andExpect(status().isForbidden());
+        mvc.perform(
+                        post(path + "/run")
+                                .session(admin)
+                                .with(csrf())
+                                .contentType("application/json")
+                                .content(json.writeValueAsBytes(in)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("CHECKING"));
+        var lease =
+                json.readTree(
+                        mvc.perform(
+                                        post("/runtime/v1/incremental/claim")
+                                                .header("Authorization", "Bearer " + token))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.base.fixture-core").value("a".repeat(40)))
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsByteArray());
+        String result =
+                json.writeValueAsString(
+                        Map.of(
+                                "requestId",
+                                check,
+                                "leaseId",
+                                lease.path("leaseId").asText(),
+                                "state",
+                                "CHANGED",
+                                "targets",
+                                Map.of("fixture-core", "b".repeat(40)),
+                                "changedFiles",
+                                1));
+        for (int expected : List.of(200, 409))
+            mvc.perform(
+                            post("/runtime/v1/incremental/result")
+                                    .header("Authorization", "Bearer " + token)
+                                    .contentType("application/json")
+                                    .content(result))
+                    .andExpect(status().is(expected));
+        in.put("mode", draft ? "DRAFT" : "UPDATE");
+        in.put("requestId", UUID.randomUUID().toString());
+        if (draft) {
+            var response =
+                    mvc.perform(
+                                    post(path + "/run")
+                                            .session(admin)
+                                            .with(csrf())
+                                            .contentType("application/json")
+                                            .content(json.writeValueAsBytes(in)))
+                            .andExpect(status().isOk())
+                            .andReturn();
+            String url =
+                    "/api/v1/workorders/"
+                            + json.readTree(response.getResponse().getContentAsByteArray())
+                                    .path("workorderId")
+                                    .asText();
+            var saved =
+                    mvc.perform(get(url).session(admin))
+                            .andExpect(status().isOk())
+                            .andExpect(jsonPath("$.updateMode").value("UPDATE"))
+                            .andReturn();
+            int revision =
+                    json.readTree(saved.getResponse().getContentAsByteArray())
+                            .path("revision")
+                            .asInt();
+            mvc.perform(
+                            post(url + "/execute")
+                                    .session(admin)
+                                    .with(csrf())
+                                    .contentType("application/json")
+                                    .content(json.writeValueAsBytes(Map.of("revision", revision))))
+                    .andExpect(status().isOk());
+        } else
+            for (int i = 0; i < 2; i++)
+                mvc.perform(
+                                post(path + "/run")
+                                        .session(admin)
+                                        .with(csrf())
+                                        .contentType("application/json")
+                                        .content(json.writeValueAsBytes(in)))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.state").value("RUNNING"));
+        assertEquals(
+                1,
+                database.queryForObject(
+                        "SELECT count(*) FROM c2k_incremental WHERE package_id=? AND task_id IS NOT NULL",
+                        Integer.class,
+                        pack));
+        for (boolean enabled : List.of(false, true))
+            mvc.perform(
+                            post("/runtime/v1/analyses/claim")
+                                    .header("Authorization", "Bearer " + token)
+                                    .contentType("application/json")
+                                    .content(
+                                            json.writeValueAsBytes(
+                                                    Map.of(
+                                                            "version",
+                                                            "4",
+                                                            "incremental",
+                                                            enabled))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.available").value(enabled));
+        assertEquals(
+                release,
+                database.queryForObject(
+                        "SELECT active_release_id FROM c2k_knowledge_collection WHERE id=?",
+                        String.class,
+                        collection));
+        String nextTask =
+                database.queryForObject(
+                        "SELECT task_id FROM c2k_incremental WHERE request_id=?",
+                        String.class,
+                        in.get("requestId"));
+        String[] next = candidate(tenant, owner);
+        database.update("UPDATE c2k_candidate SET task_id=? WHERE id=?", nextTask, next[0]);
+        prepareOwnership(collection, next[1]);
+        database.update("UPDATE c2k_review SET state='CONFIRMED' WHERE id=?", next[1]);
+        reviewed(next[1]);
+        mvc.perform(get("/api/v1/incremental/diff/" + next[0]).session(admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.packageId").value(pack));
+        var server =
+                com.sun.net.httpserver.HttpServer.create(
+                        new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        var faulty = new java.util.concurrent.atomic.AtomicBoolean(true);
+        server.createContext(
+                "/embeddings",
+                exchange -> {
+                    try {
+                        if (faulty.get()) {
+                            exchange.sendResponseHeaders(400, -1);
+                            return;
+                        }
+                        var data = json.createArrayNode();
+                        int count = json.readTree(exchange.getRequestBody()).path("input").size();
+                        for (int n = 0; n < count; n++)
+                            data.addObject().put("index", n).putArray("embedding").add(1).add(2);
+                        byte[] bytes = json.writeValueAsBytes(Map.of("data", data));
+                        exchange.sendResponseHeaders(200, bytes.length);
+                        exchange.getResponseBody().write(bytes);
+                    } finally {
+                        exchange.close();
+                    }
+                });
+        server.start();
+        try {
+            embeddingConfig.setEnabled(true);
+            embeddingConfig.setAuthenticationRequired(false);
+            embeddingConfig.setModel("incremental-fixture-" + collection);
+            embeddingConfig.setDimensions(2);
+            embeddingConfig.setEndpoint(
+                    "http://127.0.0.1:" + server.getAddress().getPort() + "/embeddings");
+            String fail =
+                    json.readTree(
+                                    mvc.perform(
+                                                    post("/api/v1/knowledge/"
+                                                                    + collection
+                                                                    + "/releases")
+                                                            .session(admin)
+                                                            .with(csrf())
+                                                            .contentType("application/json")
+                                                            .content(
+                                                                    json.writeValueAsBytes(
+                                                                            Map.of(
+                                                                                    "reviewId",
+                                                                                    next[1],
+                                                                                    "revision",
+                                                                                    1))))
+                                            .andExpect(status().isOk())
+                                            .andReturn()
+                                            .getResponse()
+                                            .getContentAsByteArray())
+                            .path("id")
+                            .asText();
+            for (int i = 0; i < 120; i++) {
+                if ("FAILED"
+                        .equals(
+                                database.queryForObject(
+                                        "SELECT state FROM c2k_knowledge_release WHERE id=?",
+                                        String.class,
+                                        fail))) break;
+                Thread.sleep(100);
+            }
+            assertEquals(
+                    "FAILED",
+                    database.queryForObject(
+                            "SELECT state FROM c2k_knowledge_release WHERE id=?",
+                            String.class,
+                            fail));
+            assertEquals(
+                    release,
+                    database.queryForObject(
+                            "SELECT active_release_id FROM c2k_knowledge_collection WHERE id=?",
+                            String.class,
+                            collection));
+            faulty.set(false);
+            assertEquals(fail, publishReady(admin, collection, next[1], "", 1));
+            assertEquals(
+                    pack,
+                    database.queryForObject(
+                            "SELECT package_id FROM c2k_knowledge_release WHERE id=? AND active_index_id IS NOT NULL",
+                            String.class,
+                            fail));
+            assertEquals(1, snapshots.packages(tenant, collection).size());
+        } finally {
+            server.stop(0);
+            embeddingConfig.setEnabled(false);
+            embeddingConfig.setAuthenticationRequired(true);
+            embeddingConfig.setEndpoint("");
+            embeddingConfig.setModel("");
+            embeddingConfig.setDimensions(0);
+        }
+    }
 }

@@ -190,6 +190,21 @@ await test('大仓库完整枚举后按明确路径选材，未选的大目录�
     const value = await buildMaterials(home, sources, directory, new AbortController().signal);
     assert.equal(value.context.includes('未选择业务范围'), false);
     assert.match(value.context, /service\.ts/);
+    const update = join(root, 'update-job');
+    mkdirSync(update, { mode: 0o700 });
+    sources[0]!.paths = ['service.ts', 'retired.ts'];
+    const updated = await buildMaterials(
+      home,
+      [sources[0]!],
+      update,
+      new AbortController().signal,
+      undefined,
+      undefined,
+      undefined,
+      true,
+      [{ kind: 'D', path: 'service-2/retired.ts' }],
+    );
+    assert.equal(updated.fileCount, 1);
     sources[0]!.paths = ['missing/path'];
     const invalid = join(root, 'invalid-job');
     mkdirSync(invalid, { mode: 0o700 });

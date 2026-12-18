@@ -130,6 +130,32 @@ await test('逆向租约显式携带全部来源及资料选择，拒绝平台�
     sources: [],
   };
   assert.equal(parsePlatform('AnalysisLease', lease).available, false);
+  const incremental = {
+    base: { core: 'a'.repeat(40) },
+    targets: { core: 'b'.repeat(40) },
+    archive: 'YWJj',
+  };
+  assert.deepEqual(
+    parsePlatform('AnalysisLease', { ...lease, incremental }).incremental,
+    incremental,
+  );
+  assert.throws(
+    () =>
+      parsePlatform('AnalysisLease', {
+        ...lease,
+        incremental: { ...incremental, targets: { core: 'HEAD' } },
+      }),
+    /公开契约/,
+  );
+  assert.throws(
+    () =>
+      parsePlatform('IncrementalClaim', {
+        available: true,
+        base: incremental.base,
+        command: 'forbidden',
+      }),
+    /公开契约/,
+  );
   assert.equal(parsePlatform('AnalysisLease', { ...lease, agentId: 'codex' }).agentId, 'codex');
   assert.throws(() => parsePlatform('AnalysisLease', { ...lease, agentId: 'shell' }), /公开契约/);
   assert.throws(
