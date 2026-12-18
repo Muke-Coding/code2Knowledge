@@ -172,7 +172,7 @@ export interface MainbotDisplayMessage extends MainbotMessage {
   continuation?: boolean;
 }
 
-/** @param messages 平台按接收顺序返回的当前会话消息 @returns 相邻同类正文合并后的可读消息；同轮同工具调用使用最新显式状态；不根据会话结束推断成功 */
+/** @param messages 平台按接收顺序返回的当前会话消息 @returns 同一回复段分别合并思考和正文后的可读消息；同轮同工具调用使用最新显式状态；不根据会话结束推断成功 */
 export function mainbotDisplayMessages(messages: MainbotMessage[]): MainbotDisplayMessage[] {
   const result: MainbotDisplayMessage[] = [];
   const tools = new Map<string, MainbotDisplayMessage>();
@@ -202,7 +202,14 @@ export function mainbotDisplayMessages(messages: MainbotMessage[]): MainbotDispl
       result.push(entry);
       continue;
     }
-    const previous = result[result.length - 1];
+    // 同一段回复可能交错收到思考和正文。把思考折叠在正文前，正文保持连续的 Markdown；不跨工具、错误或用户消息。
+    const last = result.at(-1);
+    const beforeAnswer =
+      message.role === 'assistant' &&
+      message.kind === 'thinking' &&
+      last?.role === 'assistant' &&
+      last.kind === 'message';
+    const previous = beforeAnswer ? result.at(-2) : last;
     if (
       previous &&
       message.role === 'assistant' &&
@@ -213,7 +220,8 @@ export function mainbotDisplayMessages(messages: MainbotMessage[]): MainbotDispl
       previous.content += message.content;
       previous.count++;
       previous.state = message.state;
-    } else result.push({ ...message, count: 1 });
+    } else if (beforeAnswer) result.splice(-1, 0, { ...message, count: 1 });
+    else result.push({ ...message, count: 1 });
   }
   let assistantStarted = false;
   for (const message of result) {
