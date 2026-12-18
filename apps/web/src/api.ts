@@ -17,7 +17,10 @@ export interface LoginValues {
   password: string;
 }
 /** 成员创建输入；必选部门与角色，企业取自服务端会话。 */
-export interface NewMemberValues extends LoginValues {
+export interface NewMemberValues {
+  /** 本地登录名或工号。 */ username: string;
+  /** 仅本地成员提交。 */ password?: string;
+  /** 企业成员工号。 */ ldapUid?: string;
   /** 启用主部门UUID，必填。 */
   departmentId: string;
   /** 至少一个本企业角色UUID，不能重复。 */
@@ -1587,4 +1590,9 @@ export async function decideMainbotAction(
       'POST',
     ),
   );
+}
+
+/** @param id 目标普通成员标识 @param ldapUid 首次绑定的工号 @returns 绑定成功后无正文 @throws {ApiFailure} 授权不足或身份冲突 */
+export async function bindEmployee(id: string, ldapUid: string) {
+  await write(`/api/v1/members/${encodeURIComponent(id)}/ldap`, 'PUT', { ldapUid });
 }

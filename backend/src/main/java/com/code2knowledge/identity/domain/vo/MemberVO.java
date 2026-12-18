@@ -19,4 +19,7 @@ public class MemberVO {
 
     /** 是否启用。 */
     boolean enabled;
+
+    /** 企业工号，保留前导零；未绑定为null。 */
+    String ldapUid;
 }

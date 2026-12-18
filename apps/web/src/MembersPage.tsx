@@ -26,6 +26,7 @@ import {
   listDepartments,
   listMemberDirectory,
   createMember,
+  bindEmployee,
   setMemberStatus,
   failureMessage,
 } from './api';
@@ -51,12 +52,17 @@ interface MemberInput {
   /** 1到80字符的显示名称，不允许空。 */
   displayName: string;
   /** 16到72个非空格ASCII字符。 */
-  password: string;
+  password?: string;
 }
 /** @param props 当前公开身份 @returns 部门筛选、成员列表及受权限控制的操作，部门读取失败不冒充未分配 */
 export default function MembersPage(props: Props) {
   const { session } = props;
   const wide = Grid.useBreakpoint().md ?? false;
+  const [enterprise, setEnterprise] = useState(false);
+  const [binding, setBinding] = useState<Member | null>(null);
+  const [uid, setUid] = useState('');
+  const [confirmedUid, setConfirmedUid] = useState('');
+  const [bindError, setBindError] = useState('');
   const manage = session.permissions.includes('member.create');
   const assign = session.permissions.includes('role.assign');
   const readDepartments = session.permissions.includes('department.read');
@@ -176,7 +182,17 @@ export default function MembersPage(props: Props) {
     setBusy(true);
     setMutationError('');
     try {
-      await createMember(values);
+      await createMember(
+        enterprise
+          ? {
+              username: values.username,
+              departmentId: values.departmentId,
+              roleIds: values.roleIds,
+              displayName: values.displayName,
+              ldapUid: values.username,
+            }
+          : values,
+      );
       form.resetFields();
       setOpen(false);
       refresh();
@@ -207,7 +223,7 @@ export default function MembersPage(props: Props) {
   const visible = items.filter((member) => {
     const departmentId = directory.find((link) => link.memberId === member.id)?.departmentId;
     return (
-      member.username.toLowerCase().includes(filter.query.toLowerCase()) &&
+      (member.ldapUid || member.username).toLowerCase().includes(filter.query.toLowerCase()) &&
       member.displayName.toLowerCase().includes(filter.name.toLowerCase()) &&
       (!filter.status || String(member.enabled) === filter.status) &&
       (department === 'all' || departmentId === department)
@@ -334,6 +350,7 @@ export default function MembersPage(props: Props) {
                       onClick={() => {
                         setMutationError('');
                         form.resetFields();
+                        setEnterprise(session.role === 'ADMIN');
                         setOpen(true);
                       }}
                     >
@@ -370,7 +387,20 @@ export default function MembersPage(props: Props) {
             ),
           }}
           columns={[
-            { title: '登录名', dataIndex: 'username', width: 180, ellipsis: true },
+            {
+              title: '登录名',
+              width: 180,
+              ellipsis: true,
+              render: (_, row) =>
+                row.ldapUid ? (
+                  <Space>
+                    <Tag color="blue">LDAP</Tag>
+                    {row.ldapUid}
+                  </Space>
+                ) : (
+                  row.username
+                ),
+            },
             { title: '姓名', dataIndex: 'displayName', width: 160, ellipsis: true },
             ...(readDepartments
               ? [
@@ -406,13 +436,30 @@ export default function MembersPage(props: Props) {
               title: <span className="table-action-heading">操作</span>,
               className: 'table-action-cell',
               key: 'actions',
-              width: 220,
+              width: session.role === 'ADMIN' ? 310 : 220,
               fixed: wide ? 'right' : false,
               render: (_, member) =>
                 member.role === 'ADMIN' ? (
                   <span className="cell-secondary">受保护</span>
                 ) : (
                   <Space size={0}>
+                    {session.role === 'ADMIN' &&
+                      session.permissions.includes('member.status') &&
+                      member.enabled &&
+                      !member.ldapUid && (
+                        <Button
+                          type="link"
+                          disabled={!!rowBusy}
+                          onClick={() => {
+                            setUid('');
+                            setConfirmedUid('');
+                            setBindError('');
+                            setBinding(member);
+                          }}
+                        >
+                          绑定工号
+                        </Button>
+                      )}
                     {assign && (
                       <Button
                         type="link"
@@ -470,6 +517,65 @@ export default function MembersPage(props: Props) {
         }}
       />
       <SettingsDialog
+        title="绑定企业工号"
+        open={!!binding}
+        busy={busy}
+        saveDisabled={!/^[0-9]{3,32}$/.test(uid) || uid !== confirmedUid}
+        saveText="确认绑定"
+        onClose={() => setBinding(null)}
+        onSave={async () => {
+          if (!binding || busy || uid !== confirmedUid) return;
+          setBindError('');
+          setBusy(true);
+          try {
+            await bindEmployee(binding.id, uid);
+            setBinding(null);
+            refresh();
+          } catch (reason) {
+            setBindError(failureMessage(reason));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <Form layout="vertical">
+          <Form.Item label="企业工号" htmlFor="enterprise-uid" required>
+            <Input
+              id="enterprise-uid"
+              inputMode="numeric"
+              maxLength={32}
+              value={uid}
+              onChange={(e) => {
+                setUid(e.target.value);
+                setConfirmedUid('');
+                setBindError('');
+              }}
+            />
+          </Form.Item>
+          <Form.Item
+            label="再次输入工号"
+            htmlFor="confirm-uid"
+            required
+            validateStatus={confirmedUid && confirmedUid !== uid ? 'error' : ''}
+            help={confirmedUid && confirmedUid !== uid ? '两次工号不一致' : null}
+          >
+            <Input
+              id="confirm-uid"
+              inputMode="numeric"
+              maxLength={32}
+              value={confirmedUid}
+              onChange={(e) => setConfirmedUid(e.target.value)}
+            />
+          </Form.Item>
+          {bindError && <Alert type="error" message={bindError} showIcon />}
+        </Form>
+        <Alert
+          type="warning"
+          showIcon
+          message={`请核对 ${binding?.displayName}（${binding?.username}）的工号。绑定后原密码和浏览器会话失效，仅可使用该工号登录，不能自行换绑。`}
+        />
+      </SettingsDialog>
+      <SettingsDialog
         title="添加成员"
         open={open}
         busy={busy}
@@ -514,15 +620,33 @@ export default function MembersPage(props: Props) {
           <Alert type="warning" showIcon message="暂无可用角色，请先在角色管理中创建角色" />
         )}
         <Form form={form} layout="vertical" onFinish={submit} disabled={busy}>
+          {session.role === 'ADMIN' && (
+            <Form.Item label="登录方式">
+              <Select
+                aria-label="登录方式"
+                value={enterprise ? 'ldap' : 'local'}
+                options={[
+                  { value: 'ldap', label: '企业 LDAP' },
+                  { value: 'local', label: '本地账号' },
+                ]}
+                onChange={(v) => {
+                  setEnterprise(v === 'ldap');
+                  form.resetFields(['username', 'password']);
+                }}
+              />
+            </Form.Item>
+          )}
           <div className="settings-form-grid">
             <Form.Item
               name="username"
-              label="登录名"
+              label={enterprise ? '企业工号' : '登录名'}
               rules={[
                 {
                   required: true,
-                  pattern: /^[a-z0-9][a-z0-9._-]{2,63}$/,
-                  message: '使用3到64位小写字母、数字、点、下划线或横线',
+                  pattern: enterprise ? /^[0-9]{3,32}$/ : /^[a-z0-9][a-z0-9._-]{2,63}$/,
+                  message: enterprise
+                    ? '请输入3到32位数字工号'
+                    : '使用3到64位小写字母、数字、点、下划线或横线',
                 },
               ]}
             >
@@ -568,19 +692,22 @@ export default function MembersPage(props: Props) {
               options={roles.map((role) => ({ value: role.id, label: role.name }))}
             />
           </Form.Item>
-          <Form.Item
-            name="password"
-            label="初始密码"
-            rules={[
-              {
-                required: true,
-                pattern: /^[\x21-\x7e]{16,72}$/,
-                message: '使用16到72个非空格ASCII字符',
-              },
-            ]}
-          >
-            <Input.Password maxLength={72} autoComplete="new-password" />
-          </Form.Item>
+          {!enterprise && (
+            <Form.Item
+              preserve={false}
+              name="password"
+              label="初始密码"
+              rules={[
+                {
+                  required: true,
+                  pattern: /^[\x21-\x7e]{16,72}$/,
+                  message: '使用16到72个非空格ASCII字符',
+                },
+              ]}
+            >
+              <Input.Password maxLength={72} autoComplete="new-password" />
+            </Form.Item>
+          )}
         </Form>
       </SettingsDialog>
     </section>

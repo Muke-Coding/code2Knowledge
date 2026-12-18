@@ -70,6 +70,8 @@ public class ProfileService {
     public void password(PasswordChangeDTO input) {
         AccountDO actor = lockedActor();
         if (input == null) throw new ApiException(400, "INVALID_PASSWORD", "请输入当前密码和新密码");
+        if (actor.getLdapUid() != null)
+            throw new ApiException(403, "LDAP_MANAGED", "请通过企业账号服务修改密码");
         IdentityService.requirePassword(input.getNewPassword());
         if (!matches(input.getCurrentPassword(), actor.getPasswordHash()))
             throw new ApiException(400, "PASSWORD_MISMATCH", "当前密码不正确");
@@ -106,7 +108,8 @@ public class ProfileService {
                 row.getTenantName(),
                 row.getDepartmentName(),
                 mapper.roles(actor.getTenantId(), actor.getId()),
-                row.getRevision());
+                row.getRevision(),
+                actor.getLdapUid());
     }
 
     /**

@@ -184,7 +184,7 @@ def inherited_images(metadata, values, embedding):
 
 
 def upgrade(args):
-    """校验离线包、镜像架构与已有部署，锁内备份后启用固定镜像；失败保留诊断，不降级数据库。"""
+    """校验离线包、镜像架构与已有部署，锁内默认备份（显式跳过除外）后启用固定镜像；失败保留诊断，不降级数据库。"""
     state = args.state.absolute()
     if not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,62}', args.project):
         raise ValueError('Compose项目名称无效')
@@ -228,7 +228,10 @@ def upgrade(args):
                 container = deploy.compose(operation, env, ['ps', '-a', '-q', service], capture=True).strip()
                 if container:
                     previous[service] = run(['docker', 'inspect', '--format', '{{.Image}}', container])
-            deploy.backup(operation, env)
+            if not getattr(args, 'no_backup', False):
+                deploy.backup(operation, env)
+            else:
+                print('已按 --no-backup 跳过业务备份')
             replacements = {('POSTGRES_IMAGE' if service == 'postgres' else f'C2K_{service.upper()}_IMAGE'): image['tag'] for service, image in metadata['images'].items()}
             if metadata.get('format', 2) >= 3:
                 replacements['C2K_DOWNLOADS_SPLIT'] = 'true'
@@ -242,7 +245,7 @@ def upgrade(args):
                 deploy.compose(operation, env, ['up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '240'])
                 deploy.check(operation, env)
             except Exception:
-                print('升级未通过；备份和新配置已保留。请检查私有diagnostic.log；不要直接降级数据库。')
+                print('升级未通过；新配置已保留。请检查私有diagnostic.log；不要直接降级数据库。')
                 raise
             (state / 'active-release.json').write_text(json.dumps({'directory': str(active), 'images': {**inherited, **metadata['images']}, 'embedding': selected, 'previousImages': previous}, indent=2))
             (state / 'pending-release.json').unlink(missing_ok=True)
@@ -290,6 +293,7 @@ def main():
     update.add_argument('archive', type=Path)
     update.add_argument('--state', required=True, type=Path)
     update.add_argument('--project', default='code2knowledge')
+    update.add_argument('--no-backup', action='store_true', help='显式跳过本次业务备份，不影响校验和健康检查')
     update.add_argument('--embedding', action='store_true')
     clean = commands.add_parser('cleanup')
     clean.add_argument('--state', required=True, type=Path)

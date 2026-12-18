@@ -113,6 +113,7 @@ public class PlatformSecurityConfiguration {
                                                 "/api/v1/members",
                                                 "/api/v1/members/*",
                                                 "/api/v1/members/*/status",
+                                                "/api/v1/members/*/ldap",
                                                 "/api/v1/systems",
                                                 "/api/v1/systems/*",
                                                 "/api/v1/systems/*/grants",
@@ -130,13 +131,29 @@ public class PlatformSecurityConfiguration {
                                                     response.getWriter().write("{}");
                                                 })
                                         .failureHandler(
-                                                (request, response, error) ->
+                                                (request, response, error) -> {
+                                                    if (error.getCause()
+                                                            instanceof
+                                                            com.code2knowledge.common.exception
+                                                                    .ApiException) {
+                                                        var failure =
+                                                                (com.code2knowledge.common.exception
+                                                                                .ApiException)
+                                                                        error.getCause();
+                                                        writeError(
+                                                                json,
+                                                                response,
+                                                                failure.getStatus(),
+                                                                failure.getCode(),
+                                                                failure.getMessage());
+                                                    } else
                                                         writeError(
                                                                 json,
                                                                 response,
                                                                 401,
                                                                 "LOGIN_FAILED",
-                                                                "登录名或密码错误，或账户已停用")))
+                                                                "工号、登录名或密码错误，或账户已停用");
+                                                }))
                 .logout(
                         logout ->
                                 logout.logoutUrl("/api/v1/auth/logout")

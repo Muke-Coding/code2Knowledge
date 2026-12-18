@@ -61,6 +61,10 @@
       "additionalProperties": false,
       "required": ["id", "username", "displayName", "role", "enabled"],
       "properties": {
+        "ldapUid": {
+          "type": ["string", "null"],
+          "description": "已绑定的企业工号；本地成员为空。"
+        },
         "id": {
           "type": "string",
           "description": "成员UUID，不为空。"
@@ -1602,6 +1606,10 @@
       "additionalProperties": false,
       "required": ["username", "displayName", "tenantName", "departmentName", "roles", "revision"],
       "properties": {
+        "ldapUid": {
+          "type": ["string", "null"],
+          "description": "已绑定的企业工号；本地成员为空。"
+        },
         "username": {
           "type": "string",
           "description": "不可自行修改的登录名"

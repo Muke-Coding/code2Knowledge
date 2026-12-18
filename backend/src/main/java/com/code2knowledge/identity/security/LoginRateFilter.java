@@ -9,7 +9,9 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/** 单节点登录、解锁、改密与设备配对限速；按容器确认的客户端IP每分钟最多20次，解锁和改密另按当前账户限速；过滤器不解析转发头，代理部署须由容器仅信任受控代理，不替代企业网关限速。 */
+/**
+ * 单节点登录、解锁、改密与设备配对限速；按容器确认的客户端IP每分钟最多20次（登录成功归还额度），解锁和改密另按当前账户限速；过滤器不解析转发头，代理部署须由容器仅信任受控代理，不替代企业网关限速。
+ */
 public class LoginRateFilter extends OncePerRequestFilter {
     /** 有界时间窗，避免任意IP造成无限内存增长；单进程重启会重置。 */
     private final Map<String, long[]> windows = new LinkedHashMap<>();
@@ -38,8 +40,10 @@ public class LoginRateFilter extends OncePerRequestFilter {
                                 || "/runtime/v1/pair".equals(path));
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         boolean allowed = true;
+        long requested = System.currentTimeMillis();
+        String ip = "ip:" + request.getRemoteAddr();
         if (limited) {
-            allowed = allow("ip:" + request.getRemoteAddr(), System.currentTimeMillis());
+            allowed = allow(ip, requested);
             if (allowed
                     && passwordAction
                     && authentication != null
@@ -55,6 +59,13 @@ public class LoginRateFilter extends OncePerRequestFilter {
             return;
         }
         chain.doFilter(request, response);
+        // 代理后的不同员工共享连接地址；成功登录仅归还本次占用，不清除其他失败记录。
+        if (limited && "/api/v1/auth/login".equals(path) && response.getStatus() == 200) {
+            synchronized (this) {
+                long[] window = windows.get(ip);
+                if (window != null && window[0] <= requested && window[1] > 0) window[1]--;
+            }
+        }
     }
 
     /**

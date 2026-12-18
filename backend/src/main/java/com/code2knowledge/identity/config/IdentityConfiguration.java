@@ -1,8 +1,5 @@
 package com.code2knowledge.identity.config;
 
-import com.code2knowledge.identity.domain.entity.AccountDO;
-import com.code2knowledge.identity.mapper.IdentityMapper;
-import com.code2knowledge.identity.security.LocalPrincipal;
 import com.code2knowledge.identity.service.BootstrapService;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.annotation.Value;
@@ -39,21 +36,6 @@ public class IdentityConfiguration {
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder(12);
-    }
-
-    /**
-     * 登录从数据库解析身份，关闭账户使用统一认证失败响应；不返回摘要给浏览器。
-     *
-     * @param mapper 身份持久化入口，不为空
-     * @return Spring登录身份解析器，不为空
-     */
-    @Bean
-    public UserDetailsService userDetailsService(IdentityMapper mapper) {
-        return username -> {
-            AccountDO account = mapper.findByUsername(username);
-            if (account == null) throw new UsernameNotFoundException("身份无效");
-            return new LocalPrincipal(account);
-        };
     }
 
     /**

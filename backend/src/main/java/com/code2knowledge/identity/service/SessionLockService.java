@@ -24,6 +24,9 @@ public class SessionLockService {
     /** 解锁只验证当前账户密码，不建立新身份。 */
     private final PasswordEncoder passwords;
 
+    /** 已绑定成员按企业密码解锁。 */
+    private final EnterpriseDirectory directory;
+
     /**
      * @param session 当前服务端会话，允许null
      * @return 是否被服务器锁定，缺失会话为false
@@ -66,9 +69,11 @@ public class SessionLockService {
             AccountDO actor = identity.current();
             if (!locked(session)) return new LockStateVO(false, actor.getDisplayName());
             String value = input == null ? null : input.getPassword();
-            if (value == null
-                    || !value.matches("[\\x21-\\x7e]{16,72}")
-                    || !passwords.matches(value, actor.getPasswordHash()))
+            if (actor.getLdapUid() != null
+                    ? !directory.verify(actor.getLdapUid(), value)
+                    : value == null
+                            || !value.matches("[\\x21-\\x7e]{16,72}")
+                            || !passwords.matches(value, actor.getPasswordHash()))
                 throw new ApiException(400, "UNLOCK_FAILED", "密码不正确，请重试");
             identity.current();
             session.removeAttribute(LOCK_KEY);

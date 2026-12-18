@@ -227,7 +227,12 @@ class ReleaseTest(unittest.TestCase):
                         process.assert_not_called()
                         fake.backup.assert_not_called()
                     else:
+                        args.no_backup = split
                         RELEASE.upgrade(args)
+                        if split:
+                            fake.backup.assert_not_called()
+                        else:
+                            fake.backup.assert_called_once()
                         result = (state / '.env').read_text()
                         self.assertIn('C2K_DOWNLOADS_SPLIT=true', result)
                         self.assertIn('C2K_' + service.upper() + '_IMAGE=' + service + '-new', result)

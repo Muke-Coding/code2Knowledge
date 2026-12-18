@@ -30,4 +30,7 @@ public class AccountDO {
 
     /** 是否允许登录和使用既有会话。 */
     private boolean enabled;
+
+    /** 企业工号，保留前导零；未绑定为null。 */
+    private String ldapUid;
 }

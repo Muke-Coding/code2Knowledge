@@ -19,6 +19,9 @@ public class CreateMemberDTO {
     /** 显示名称，1到80字符，不为空。 */
     private String displayName;
 
-    /** 初始密码，16到72个ASCII字符，不为空且不得记录。 */
+    /** 仅本地账号提交16到72个ASCII字符的初始密码，企业账号必须为空，不得记录。 */
     private String password;
+
+    /** 企业工号，保留前导零；未绑定为null。 */
+    private String ldapUid;
 }

@@ -162,7 +162,6 @@ export default function LockScreen(props: Props) {
                     placeholder="请输入登录密码"
                     autoFocus
                     autoComplete="current-password"
-                    maxLength={72}
                   />
                 </Form.Item>
                 <Button

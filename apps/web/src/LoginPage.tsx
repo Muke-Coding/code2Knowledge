@@ -75,14 +75,19 @@ export default function LoginPage(props: Props) {
               label="登录名"
               rules={[{ required: true, message: '请输入登录名' }]}
             >
-              <Input autoComplete="username" autoFocus maxLength={64} />
+              <Input
+                placeholder="企业工号或本地登录名"
+                autoComplete="username"
+                autoFocus
+                maxLength={64}
+              />
             </Form.Item>
             <Form.Item
               name="password"
               label="密码"
               rules={[{ required: true, message: '请输入密码' }]}
             >
-              <Input.Password autoComplete="current-password" maxLength={72} />
+              <Input.Password autoComplete="current-password" />
             </Form.Item>
             <Button
               type="primary"

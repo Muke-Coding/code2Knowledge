@@ -40,6 +40,37 @@ public class IdentityService {
     /** 密码单向编码组件，不存储或返回明文。 */
     private final PasswordEncoder passwords;
 
+    /** 企业认证配置，未启用时不允许切换身份。 */
+    private final EnterpriseDirectory directory;
+
+    /**
+     * @param actor 当前管理者 @param uid 工号字符串 @throws ApiException 非初始管理员、目录未配置或格式错误
+     */
+    private void checkUid(AccountDO actor, String uid) {
+        if (!"ADMIN".equals(actor.getRole()))
+            throw new ApiException(403, "FORBIDDEN", "仅初始管理员可以配置企业身份");
+        if (uid == null || !uid.matches("[0-9]{3,32}"))
+            throw new ApiException(400, "INVALID_UID", "工号须为3至32位数字");
+        directory.requireConfigured();
+    }
+
+    /**
+     * 企业锁下首次绑定，保留部门、授权及设备；与审计同事务，不允许覆盖。
+     *
+     * @param id 目标普通成员标识 @param uid 企业工号 @throws ApiException 身份无效、工号冲突或目标不可绑定
+     */
+    @Transactional
+    public void bind(String id, String uid) {
+        AccountDO actor = require(PermissionCodes.MEMBER_STATUS);
+        checkUid(actor, uid);
+        AccountDO target = mapper.lockById(id);
+        if (target == null || !actor.getTenantId().equals(target.getTenantId()))
+            throw new ApiException(404, "NOT_FOUND", "成员不存在");
+        if (mapper.occupied(uid, id) || mapper.bind(id, uid) != 1)
+            throw new ApiException(409, "BIND_CONFLICT", "工号已占用或成员不可绑定");
+        mapper.audit(actor.getTenantId(), actor.getId(), "member.ldap_bound", id);
+    }
+
     /**
      * 每次业务请求重新读取身份，确保禁用及重新启用后旧会话均失效。
      *
@@ -53,6 +84,9 @@ public class IdentityService {
         AccountDO account = mapper.findByUsername(authentication.getName());
         if (account == null
                 || !account.isEnabled()
+                || !java.util.Objects.equals(
+                        account.getLdapUid(),
+                        ((LocalPrincipal) authentication.getPrincipal()).getLdapUid())
                 || account.getAuthVersion()
                         != ((LocalPrincipal) authentication.getPrincipal()).getAuthVersion())
             throw new ApiException(401, "UNAUTHENTICATED", "请重新登录");
@@ -123,7 +157,7 @@ public class IdentityService {
     /**
      * 原子创建普通成员、主部门、角色和审计；数据库全局登录名唯一，不支持隐式提权或重复创建幂等键。
      *
-     * @param input 登录名、名称、初始密码、启用主部门及至少一个本企业角色，不为空
+     * @param input 登录名、名称、启用主部门及至少一个本企业角色，本地密码和企业工号二选一
      * @return 新普通成员公开视图，不为空
      * @throws ApiException 权限不足或参数不合法时拒绝
      */
@@ -135,7 +169,15 @@ public class IdentityService {
         if (input.getUsername() == null
                 || !input.getUsername().matches("[a-z0-9][a-z0-9._-]{2,63}"))
             throw new ApiException(400, "INVALID_USERNAME", "登录名须为3到64位小写字母、数字、点、下划线或横线");
-        requirePassword(input.getPassword());
+        String uid = input.getLdapUid();
+        if (uid == null) requirePassword(input.getPassword());
+        else {
+            checkUid(actor, uid);
+            if (!uid.equals(input.getUsername()) || input.getPassword() != null)
+                throw new ApiException(400, "INVALID_LDAP", "企业成员只需工号，无需本地密码");
+        }
+        if (mapper.occupied(input.getUsername(), ""))
+            throw new ApiException(409, "DUPLICATE_USERNAME", "登录名或工号已占用");
         String name = text(input.getDisplayName(), 80, "显示名称");
         validateInitialAssignments(actor.getTenantId(), input);
         AccountDO target = new AccountDO();
@@ -145,7 +187,8 @@ public class IdentityService {
         target.setDisplayName(name);
         target.setRole("MEMBER");
         target.setEnabled(true);
-        target.setPasswordHash(passwords.encode(input.getPassword()));
+        target.setLdapUid(uid);
+        target.setPasswordHash(uid == null ? passwords.encode(input.getPassword()) : "!");
         mapper.insertAccount(target);
         organization.assign(actor.getTenantId(), target.getId(), input.getDepartmentId(), 0);
         for (String roleId : input.getRoleIds())
@@ -159,7 +202,8 @@ public class IdentityService {
                 target.getUsername(),
                 target.getDisplayName(),
                 target.getRole(),
-                true);
+                true,
+                uid);
     }
 
     /**
