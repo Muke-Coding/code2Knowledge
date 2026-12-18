@@ -114,7 +114,8 @@ export async function prepareAcpProcess(
   try {
     const script = join(root, 'job.ps1');
     const description = join(root, 'command.json');
-    await writeFile(script, windowsAcpJobScript, { mode: 0o600, flag: 'wx' });
+    // Windows PowerShell 5.1 依赖 BOM 识别脚本编码，避免系统代码页误解内嵌 C#。
+    await writeFile(script, '\uFEFF' + windowsAcpJobScript, { mode: 0o600, flag: 'wx' });
     await writeFile(
       description,
       JSON.stringify({
