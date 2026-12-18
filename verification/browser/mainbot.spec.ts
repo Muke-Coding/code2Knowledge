@@ -237,6 +237,31 @@ async function fixture(page: Page, ready = false): Promise<Fixture> {
   return state;
 }
 
+test('诊断失败的 CLI 显示原因且不能自动选中', async ({ page }) => {
+  await fixture(page);
+  await page.route('**/api/v1/devices/device-1/runtimes', (route) =>
+    route.fulfill({
+      json: {
+        scannedAt: '2026-12-17T02:00:00Z',
+        agents: JSON.stringify([
+          { id: 'claude', state: 'UNAVAILABLE', version: '', diagnostic: 'ACL' },
+          { id: 'codex', state: 'FOUND', version: '0.162.1', diagnostic: 'READY' },
+        ]),
+      },
+    }),
+  );
+  await page.goto('/home');
+  const selector = page.getByRole('combobox', { name: '执行 CLI' });
+  await expect(
+    page.locator('.ant-select-selection-item').filter({ hasText: 'Codex' }),
+  ).toBeVisible();
+  await selector.click({ force: true });
+  await expect(
+    page
+      .locator('.ant-select-item-option-disabled')
+      .filter({ hasText: 'Windows 配置权限检查失败' }),
+  ).toBeVisible();
+});
 for (const width of [380, 900, 1440]) {
   test(`首页显式发送、确认与刷新 ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 380 ? 740 : 960 });

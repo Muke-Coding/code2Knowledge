@@ -44,6 +44,8 @@ interface ToolDetails {
 }
 /** 固定适配器进程输入；调用方只可使用本机受信入口，不从平台接收命令。 */
 export interface AcpCommand {
+  /** 设备自检只创建空会话，不提交提示词。 */
+  probeOnly?: boolean;
   /** 绝对程序路径。 */
   executable: string;
   /** 固定参数，不含材料或凭证。 */
@@ -153,7 +155,7 @@ async function runAcpConnection(command: AcpCommand): Promise<string> {
    * @throws {AnalysisFailure} IPC实际断开或发送失败
    */
   async function diagnostic(stream: 'stdout' | 'stderr', bytes: Buffer): Promise<void> {
-    if (process.send)
+    if (!command.probeOnly && process.send)
       for (let offset = 0; offset < bytes.length; offset += 16384)
         await sendWorkerMessage({
           diagnostic: stream,
@@ -419,6 +421,10 @@ async function runAcpConnection(command: AcpCommand): Promise<string> {
           }
           clearTimeout(setupTimer);
           setupTimer = undefined;
+          if (command.probeOnly) {
+            finished = true;
+            return '';
+          }
           const result = await connection.agent.request('session/prompt', {
             sessionId,
             prompt: [{ type: 'text', text: turn.prompt }],
@@ -539,7 +545,31 @@ async function runAcpConnection(command: AcpCommand): Promise<string> {
       terminalError ??= new AnalysisFailure('MODEL_FAILED');
   }
   command.signal.throwIfAborted();
-  if (terminalError) throw terminalError;
+  if (terminalError) {
+    if (
+      terminalError instanceof AnalysisFailure &&
+      terminalError.code === 'MODEL_FAILED' &&
+      workspace &&
+      !command.probeOnly
+    ) {
+      publishAgentOutput(
+        'stdout',
+        Buffer.from(
+          JSON.stringify({
+            type: 'c2k.agent',
+            id: invocation + ':failure',
+            kind: 'notice',
+            state: 'failed',
+            text: sessionId
+              ? 'ACP 会话已建立，模型调用或会话结束失败，请检查模型连接和认证'
+              : 'ACP 会话建立失败，请检查 CLI 安装与兼容性',
+            at: new Date().toISOString(),
+          }) + '\n',
+        ),
+      );
+    }
+    throw terminalError;
+  }
   emit({ type: 'c2k.agent', id: invocation + ':session', kind: 'notice', text: '', state: 'done' });
   return output ?? '';
 }
@@ -639,7 +669,7 @@ class TaskAcpConnection implements AcpTurns {
  */
 export async function runAcpSession(command: AcpCommand): Promise<string> {
   const task = currentAgentTask();
-  if (!task) return runAcpConnection(command);
+  if (command.probeOnly || !task) return runAcpConnection(command);
   let resource = task.resources.get(command.directory) as TaskAcpConnection | undefined;
   if (!resource) {
     resource = new TaskAcpConnection(command);

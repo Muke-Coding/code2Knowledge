@@ -144,7 +144,7 @@ await test('任务选择CLI后无需启用；专用配置仅匹配自身CLI，�
     writeFileSync(join(bin, 'codex'), '#!' + process.execPath + "\nconsole.log('0.1.0');\n", {
       mode: 0o700,
     });
-    await assert.rejects(resolveAgentProfile(home, 'codex', context));
+    assert.equal((await resolveAgentProfile(home, 'codex', context))?.version, '0.1.0');
     await assert.rejects(resolveAgentProfile(home, 'arbitrary', context));
     // 已有专用Claude优先，不受服务环境覆盖影响；其他自动CLI覆盖须在继承前拒绝。
     const empty = join(root, 'empty');

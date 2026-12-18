@@ -286,6 +286,21 @@ public class RuntimeService {
                     || !java.util.Arrays.asList("FOUND", "NOT_FOUND", "UNAVAILABLE")
                             .contains(item.getState())
                     || item.getVersion() == null
+                    || (item.getDiagnostic() != null
+                            && (!java.util.List.of("claude", "codex").contains(item.getId())
+                                    || !("FOUND".equals(item.getState())
+                                            ? "READY".equals(item.getDiagnostic())
+                                            : "UNAVAILABLE".equals(item.getState())
+                                                    && java.util.List.of(
+                                                                    "ACL",
+                                                                    "ENDPOINT",
+                                                                    "JSON",
+                                                                    "DISABLED",
+                                                                    "VERSION",
+                                                                    "CONFIG",
+                                                                    "AUTH",
+                                                                    "ACP")
+                                                            .contains(item.getDiagnostic()))))
                     || !("FOUND".equals(item.getState())
                             ? item.getVersion().matches("[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}")
                             : item.getVersion().isEmpty()))

@@ -1,4 +1,5 @@
 /** 任务CLI选择；读取所选本人设备安全清单，不读取账号或模型设置，也不把安装发现当登录验证。 */
+import { agentStatus } from './agent-status';
 import { useEffect, useState } from 'react';
 import { Select, Space } from 'antd';
 import { parsePlatform, type AgentProbe } from '@c2k/contracts';
@@ -47,7 +48,7 @@ export default function ExecutionAgentSelect(props: Props) {
         if (new Set(values.map((row) => row.id)).size !== values.length)
           throw new Error('清单重复');
         if (active) {
-          setAgents(values.filter((row) => labels[row.id] && row.state === 'FOUND'));
+          setAgents(values.filter((row) => labels[row.id] && row.state !== 'NOT_FOUND'));
           setLoadedDevice(deviceId!);
         }
       })
@@ -62,8 +63,9 @@ export default function ExecutionAgentSelect(props: Props) {
     };
   }, [deviceId]);
   useEffect(() => {
-    if (autoSelect && loadedDevice === deviceId && !value && !loading && agents[0])
-      (onDefault ?? onChange)?.(agents[0].id);
+    const available = agents.find((agent) => agent.state === 'FOUND');
+    if (autoSelect && loadedDevice === deviceId && !value && !loading && available)
+      (onDefault ?? onChange)?.(available.id);
   }, [autoSelect, onDefault, deviceId, value, onChange, agents, loading, loadedDevice]);
   return (
     <Space.Compact block>
@@ -77,13 +79,17 @@ export default function ExecutionAgentSelect(props: Props) {
         loading={loading}
         placeholder={!props.deviceId ? '先选择设备' : failed ? '清单读取失败' : '选择执行 CLI'}
         notFoundContent={loading ? '正在读取' : '未发现可执行 CLI'}
+        popupMatchSelectWidth={300}
         options={agents.map((agent) => ({
           value: agent.id,
+          disabled: agent.state !== 'FOUND',
           label: (
             <Space>
               <img className="agent-brand" src={`/agents/${agent.id}.svg`} alt="" />
               <span>{labels[agent.id]}</span>
-              <span className="cell-secondary">{agent.version}</span>
+              <span className="cell-secondary">
+                {agent.state === 'FOUND' ? agent.version : agentStatus(agent)}
+              </span>
             </Space>
           ),
         }))}

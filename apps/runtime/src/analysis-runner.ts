@@ -9,6 +9,9 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { diagnosticMessages, configurationIssue } from './agent-diagnostics.js';
+import { validateClaudeAcpConfiguration } from './claude-acp.js';
+import { validateCodexAcpConfiguration } from './codex-acp.js';
 import { resolveAgentProfile, type AgentProfile } from './agent-profile.js';
 import { retainValidationDiagnostics } from './analysis-diagnostics.js';
 import {
@@ -171,7 +174,12 @@ export async function executeAnalysis(
     await preparationLog('设备已领取任务，正在检查所选CLI与执行配置');
     try {
       profile = await resolveAgentProfile(home, lease.agentId || 'claude');
-    } catch {
+      if (profile) {
+        if (profile.provider === 'codex') validateCodexAcpConfiguration(profile);
+        else validateClaudeAcpConfiguration(profile);
+      }
+    } catch (error) {
+      await preparationLog(diagnosticMessages[configurationIssue(error)]).catch(() => undefined);
       throw new AnalysisFailure('CLI_UNAVAILABLE');
     }
     if (!profile) throw new AnalysisFailure('CLI_UNAVAILABLE');

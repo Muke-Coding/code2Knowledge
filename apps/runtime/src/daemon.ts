@@ -7,7 +7,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { join } from 'node:path';
-import { discoverExecutionAgents } from './agent-profile.js';
+import { diagnoseAgents } from './agent-diagnostics.js';
 import { executeAnalysis } from './analysis-runner.js';
 import {
   claimAnalysis,
@@ -171,6 +171,8 @@ export async function start(home: string, once = false, options: StartOptions = 
   let reportedFailure = false;
   let announced = false;
   let lastScan = 0;
+  const probeCache = new Map<string, number>();
+  let scan: Promise<void> | undefined;
   let replaying = false;
   try {
     writeFileSync(join(directory, 'process.json'), JSON.stringify(current), {
@@ -196,22 +198,26 @@ export async function start(home: string, once = false, options: StartOptions = 
               replaying = false;
             });
         }
-        if (Date.now() - lastScan > 60000) {
-          const agents = await discoverExecutionAgents(home);
-          try {
-            const confirmation = await reportAgentInventory(
-              device.server,
-              device.token,
-              agents.map(({ id, state, version }) => ({ id, state, version })),
-            );
-            if (confirmation.id !== device.id) throw new ConnectionFailure(401);
-            lastScan = Date.now();
-          } catch (error) {
-            if (error instanceof ConnectionFailure && [401, 409].includes(error.status))
-              throw error; /* 辅助发现暂不可用不伪报任务失败，下轮继续探测。 */
-          }
+        // 不阻塞心跳和领取；同一设备只允许一次后台诊断。
+        if (!scan && Date.now() - lastScan > 60000) {
+          lastScan = Date.now();
+          scan = diagnoseAgents(home, mainbotController.signal, probeCache)
+            .then(async (agents) => {
+              if (mainbotController.signal.aborted) return;
+              const confirmation = await reportAgentInventory(device.server, device.token, agents);
+              if (confirmation.id !== device.id) throw new ConnectionFailure(401);
+            })
+            .catch((error: unknown) => {
+              if (error instanceof ConnectionFailure && [401, 409].includes(error.status)) {
+                mainbotFailure = error;
+                quit();
+              } else console.error('CLI 诊断清单暂未上报，将在下一次扫描重试。');
+            })
+            .finally(() => {
+              scan = undefined;
+            });
+          if (once) await scan;
         }
-
         if (quitting) break;
         if (!announced) await options.onReady?.();
         if (quitting) break;
@@ -365,6 +371,7 @@ export async function start(home: string, once = false, options: StartOptions = 
     if (mainbotFailure) throw mainbotFailure;
   } finally {
     mainbotController.abort();
+    await scan;
     await mainbotWork;
     process.removeListener('SIGINT', quit);
     process.removeListener('SIGTERM', quit);

@@ -96,6 +96,17 @@ await test('ACP总预算到期有明确超时分类，并取消Agent', async () 
     assert.equal(existsSync(join(root, 'cancelled')), true);
   });
 });
+await test('设备诊断建立 ACP 会话但不发送提示词', async () => {
+  await fixture('success', async (root, command) => {
+    const events: AgentSessionEvent[] = [];
+    assert.equal(
+      await runAcpSession({ ...command, probeOnly: true, onEvent: (e) => events.push(e) }),
+      '',
+    );
+    assert.ok(events.some((e) => e.text === 'ACP 会话已就绪'));
+    assert.equal(existsSync(join(root, 'started')), false);
+  });
+});
 await test('ACP启动前取消不创建子进程', async () => {
   await fixture('success', async (root, command) => {
     await assert.rejects(runAcpSession({ ...command, signal: AbortSignal.abort() }));

@@ -17,6 +17,11 @@ public class AgentProbeDTO {
     /** 数字版本；未成功时为空字符串。 */
     private String version;
 
+    /** 固定诊断枚举；历史设备不携带该字段。 */
+    @com.fasterxml.jackson.annotation.JsonInclude(
+            com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private String diagnostic;
+
     /**
      * @param name 未注册字段名称，不记录
      * @param value 任意附加内容，不存储

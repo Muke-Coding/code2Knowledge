@@ -95,19 +95,12 @@ export function readLocalSecretFile(path: string, limit = 8192): Buffer {
 export function agentProvider(profile: AgentProfile): 'claude' | 'codex' | 'opencode' {
   return profile.provider ?? 'claude';
 }
-/** @param provider 固定适配器 @param version 数字版本 @returns 符合已验证CLI协议的版本 @throws {Error} 格式、主版本或最低版本不兼容 */
+/** @param provider 固定适配器 @param version 数字版本 @returns Claude/Codex仅校验格式，兼容性由ACP探测 @throws {Error} 格式、主版本或最低版本不兼容 */
 function requireAgentVersion(provider: string, version: unknown): void {
   if (typeof version !== 'string' || !/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version))
     throw new Error('CLI版本格式错误');
   const parts = version.split('.').map(Number);
   const [major, minor, patch] = parts as [number, number, number];
-  if (
-    provider === 'claude' &&
-    (major < 2 || (major === 2 && (minor < 1 || (minor === 1 && patch < 248))))
-  )
-    throw new Error('Claude至少需要2.1.248');
-  if (provider === 'codex' && (major !== 0 || minor < 162 || (minor === 162 && patch < 1)))
-    throw new Error('Codex需要0.162.1以上的0.x协议');
   if (provider === 'opencode' && (major !== 1 || minor < 18 || (minor === 18 && patch < 31)))
     throw new Error('OpenCode需要1.18.31以上的1.x协议');
 }
@@ -283,6 +276,7 @@ export interface AgentContext {
  * 按任务固定CLI解析本机执行配置；匹配的专用设置优先，否则直接复用该CLI已有设置与登录，不要求启用文件。
  * @param home 私有设备根；显式停用标记优先于任何配置
  * @param id 任务指定claude、codex或opencode；legacy仅沿用已有配置，缺省供本机调用选择claude
+ * @param inventory 当前诊断轮已扫描的本机清单，执行任务时始终重新发现
  * @param context 本机测试上下文；生产省略，不接受平台注入目录或环境
  * @returns 已校验本机配置；CLI未发现或显式停用返回null，不自动换CLI
  * @throws {Error} 配置不安全、版本不兼容或依赖未适配的动态覆盖时拒绝，不回显身份
@@ -291,6 +285,7 @@ export async function resolveAgentProfile(
   home: string,
   id = 'claude',
   context?: AgentContext,
+  inventory?: DiscoveredAgent[],
 ): Promise<AgentProfile | null> {
   if (!['claude', 'codex', 'legacy'].includes(id)) throw new Error('不支持该CLI执行');
   const root = privateDirectory(home);
@@ -308,9 +303,9 @@ export async function resolveAgentProfile(
     return configured;
   const userHome = context?.userHome ?? homedir(),
     environment = context?.environment ?? process.env;
-  const discovered = (await discoverAgents(context?.path ?? process.env.PATH ?? '', userHome)).find(
-    (agent) => agent.id === id,
-  );
+  const discovered = (
+    inventory ?? (await discoverAgents(context?.path ?? process.env.PATH ?? '', userHome))
+  ).find((agent) => agent.id === id);
   if (!discovered || discovered.state !== 'FOUND') return null;
   const overlays =
     id === 'opencode'
