@@ -333,11 +333,12 @@
   font-size: 12px;
 }
 .mainbot-business {
+  margin: 0 0 22px 42px;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  height: 100%;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -360,7 +361,6 @@
   font-size: 14px;
 }
 .mainbot-panel-content {
-  flex: 1;
   min-height: 0;
   overflow: auto;
   padding: 18px 16px;
@@ -377,7 +377,6 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 18px;
 }
 .mainbot-action-state time {
   color: var(--faint);
@@ -548,10 +547,6 @@
   }
   .mainbot-panel-content {
     padding: 14px 12px;
-  }
-  .mainbot-business {
-    border-radius: 0;
-    border: none;
   }
   .mainbot-panel-heading,
   .mainbot-panel-footer {
@@ -810,7 +805,7 @@
   }
 }
 
-/* 对话沿用全站字体，工具内容通过系统抽屉覆盖展示，不改变会话列宽。 */
+/* 对话沿用全站字体，对话内处理业务，只有阅读产物时打开预览。 */
 .mainbot-page,
 .mainbot-business-drawer {
   font-family: inherit;
@@ -822,8 +817,120 @@
 .mainbot-message-continuation .mainbot-message-name {
   display: none;
 }
-.mainbot-business-drawer .mainbot-business {
+
+.mainbot-plan-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.mainbot-plan-row:first-child {
+  padding-top: 0;
+}
+.mainbot-plan-row:last-child {
+  padding-bottom: 0;
   border: 0;
-  border-radius: 0;
-  box-shadow: none;
+}
+.mainbot-plan-row details {
+  min-width: 0;
+  flex: 1;
+}
+.mainbot-plan-row summary {
+  cursor: pointer;
+  font-weight: 500;
+  line-height: 24px;
+}
+.mainbot-plan-row summary::marker {
+  color: var(--muted);
+}
+.mainbot-plan-row summary span {
+  float: right;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 400;
+  margin-left: 8px;
+}
+.mainbot-plan-row details[open] summary {
+  margin-bottom: 12px;
+  color: var(--accent);
+}
+.mainbot-created {
+  color: var(--muted);
+  margin: 12px 0;
+}
+.mainbot-tool-content {
+  padding: 12px 0;
+  overflow: auto;
+  max-height: 420px;
+}
+.mainbot-tool-button[aria-expanded='true'] {
+  background: var(--soft);
+  color: var(--accent);
+}
+.mainbot-business .ant-descriptions-view {
+  overflow: auto;
+}
+.mainbot-panel-heading {
+  flex-wrap: wrap;
+}
+.mainbot-action-state {
+  margin: 0;
+}
+.mainbot-panel-footer {
+  padding-block: 10px;
+}
+.mainbot-business .ant-table-wrapper {
+  min-width: 0;
+  width: 100%;
+}
+@media (max-width: 640px) {
+  .mainbot-business,
+  .mainbot-event {
+    margin-left: 0;
+  }
+  .mainbot-action-state time {
+    display: none;
+  }
+  .mainbot-panel-footer .ant-btn {
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+  .mainbot-business .ant-descriptions-item-label {
+    width: 76px;
+    white-space: normal;
+  }
+}
+
+.mainbot-execution {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  margin-top: 12px;
+}
+.mainbot-execution > div,
+.mainbot-execution > p {
+  grid-column: 1/-1;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.mainbot-preview-resize {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 1;
+}
+.mainbot-preview-resize:hover,
+.mainbot-preview-resize:focus-visible {
+  background: var(--line-strong);
+}
+@media (max-width: 800px) {
+  .mainbot-preview-resize {
+    display: none;
+  }
 }
