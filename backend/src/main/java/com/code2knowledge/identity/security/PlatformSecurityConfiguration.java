@@ -118,6 +118,21 @@ public class PlatformSecurityConfiguration {
                 .formLogin(
                         form ->
                                 form.loginProcessingUrl("/api/v1/auth/login")
+                                        .authenticationDetailsSource(
+                                                request -> {
+                                                    String[] methods =
+                                                            request.getParameterValues("method");
+                                                    // 旧版表单不传方式时，保留原有账号路由。
+                                                    if (methods == null) return "legacy";
+                                                    return methods.length == 1
+                                                                    && ("local".equals(methods[0])
+                                                                            || "ldap"
+                                                                                    .equals(
+                                                                                            methods[
+                                                                                                    0]))
+                                                            ? methods[0]
+                                                            : "invalid";
+                                                })
                                         .successHandler(
                                                 (request, response, authentication) -> {
                                                     response.setContentType(

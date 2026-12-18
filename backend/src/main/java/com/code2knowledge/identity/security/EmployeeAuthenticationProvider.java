@@ -42,6 +42,10 @@ public class EmployeeAuthenticationProvider implements AuthenticationProvider {
     @Override
     public Authentication authenticate(Authentication request) {
         var account = mapper.login(request.getName());
+        Object method = request.getDetails();
+        if (!"legacy".equals(method)
+                && !(account != null && account.getLdapUid() == null ? "local" : "ldap")
+                        .equals(method)) throw new BadCredentialsException("登录失败");
         String raw = (String) request.getCredentials();
         try {
             String uid = request.getName();

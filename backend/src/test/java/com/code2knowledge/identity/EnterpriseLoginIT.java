@@ -64,6 +64,7 @@ class EnterpriseLoginIT {
                                                     request.setRemoteAddr("10.95.0.1");
                                                     return request;
                                                 })
+                                        .param("method", "local")
                                         .param("username", username)
                                         .param("password", "Test-Only-Password-2026"))
                         .andExpect(status().isOk())
@@ -133,6 +134,21 @@ class EnterpriseLoginIT {
                                     .param("username", member)
                                     .param("password", "Test-Only-Password-2026"))
                     .andExpect(status().isUnauthorized());
+            for (String method : new String[] {"ldap", "invalid", "legacy"})
+                mvc.perform(
+                                post("/api/v1/auth/login")
+                                        .with(csrf())
+                                        .param("method", method)
+                                        .param("username", "admin")
+                                        .param("password", "Test-Only-Password-2026"))
+                        .andExpect(status().isUnauthorized());
+            mvc.perform(
+                            post("/api/v1/auth/login")
+                                    .with(csrf())
+                                    .param("method", "local")
+                                    .param("username", uid)
+                                    .param("password", "业务验证"))
+                    .andExpect(status().isUnauthorized());
             String password = "业务验证", fresh = uid + "2";
             java.util.concurrent.CompletableFuture<Void> binds =
                     java.util.concurrent.CompletableFuture.runAsync(
@@ -170,6 +186,7 @@ class EnterpriseLoginIT {
             mvc.perform(
                             post("/api/v1/auth/login")
                                     .with(csrf())
+                                    .param("method", "ldap")
                                     .param("username", fresh)
                                     .param("password", "wrong"))
                     .andExpect(status().isUnauthorized());
@@ -185,6 +202,7 @@ class EnterpriseLoginIT {
                                 mvc.perform(
                                                 post("/api/v1/auth/login")
                                                         .with(csrf())
+                                                        .param("method", "ldap")
                                                         .param("username", fresh)
                                                         .param("password", password))
                                         .andExpect(status().isOk())

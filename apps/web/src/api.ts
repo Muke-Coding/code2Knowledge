@@ -173,14 +173,19 @@ export async function getSession(): Promise<Session> {
   return parsePlatform('Session', await request('/api/v1/auth/session'));
 }
 /**
- * 本地身份登录，服务端轮换会话；密码不缓存且不记录。
+ * 按指定方式登录，服务端轮换会话；密码不缓存且不记录。
  * @param username 登录名，不为空。
  * @param password 本次密码，不为空。
+ * @param method 用户选择的认证方式。
  * @returns 登录后的公开会话，不为空。
  * @throws {ApiFailure} 密码错误、限速或网络失败时拒绝。
  */
-export async function login(username: string, password: string): Promise<Session> {
-  await write('/api/v1/auth/login', 'POST', new URLSearchParams({ username, password }));
+export async function login(
+  username: string,
+  password: string,
+  method: 'local' | 'ldap',
+): Promise<Session> {
+  await write('/api/v1/auth/login', 'POST', new URLSearchParams({ username, password, method }));
   return getSession();
 }
 /** @returns 退出完成，无返回数据。 @throws {ApiFailure} 会话或网络失败时拒绝。 */
