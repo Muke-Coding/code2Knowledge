@@ -15,6 +15,7 @@ import { MainbotRepositories, mainbotRepositoryTools } from './mainbot-repositor
 import { MainbotDocuments, mainbotDocumentTools } from './mainbot-documents.js';
 import { startMainbotBroker, type MainbotBroker } from './mainbot-broker.js';
 import { ConnectionFailure } from './connection.js';
+import { diagnosticMessages, configurationIssue } from './agent-diagnostics.js';
 import { AnalysisFailure } from './analysis-failure.js';
 import { SourceFetchFailure } from './source-fetch-failure.js';
 import { privateDirectory, type StoredDevice } from './store.js';
@@ -77,6 +78,7 @@ export async function executeMainbot(
   let events: Promise<void> = Promise.resolve();
   let transporting = false,
     lastRenewed = Date.now();
+  let stage: keyof typeof diagnosticMessages | undefined;
   let projector = new MainbotEvents([]);
   /** @returns 日志传输与模型独立；网络失败留待下一次或后台补传，明确撤权才停止 */
   function flushEvents(): void {
@@ -121,6 +123,7 @@ export async function executeMainbot(
   /** @param event ACP规范化事件，不包含原始协议 @returns 有序独立落盘；仅磁盘失败停止模型，短时日志断网可补传 */
   function onEvent(event: AgentSessionEvent): void {
     if (controller.signal.aborted) return;
+    if (event.kind === 'notice' && event.text === 'ACP 会话已就绪') stage = 'MODEL';
     for (const value of projector.project(event)) {
       events = events
         .then(async () => {
@@ -140,8 +143,10 @@ export async function executeMainbot(
   try {
     await renew();
     controller.signal.throwIfAborted();
+    stage = 'CONFIG';
     const profile = await resolveAgentProfile(home, lease.agentId);
     if (!profile) throw new AnalysisFailure('CLI_UNAVAILABLE');
+    stage = undefined;
     const tools = await mainbotCatalog(device, lease);
     const repositories = new MainbotRepositories(lease.sources, directory, controller.signal);
     const documents = new MainbotDocuments(
@@ -155,6 +160,7 @@ export async function executeMainbot(
       ? [...tools, ...mainbotRepositoryTools, ...mainbotDocumentTools]
       : [];
     projector = new MainbotEvents(allTools.map((tool) => tool.name));
+    stage = 'BRIDGE';
     broker = await startMainbotBroker(
       directory,
       allTools,
@@ -186,14 +192,17 @@ export async function executeMainbot(
         schema: {},
         prompt: mainbotPrompt(lease),
       };
+      stage = 'CONFIG';
       const command = await (lease.agentId === 'codex'
         ? prepareCodexAcp(request)
         : prepareClaudeAcp(request));
+      stage = 'ACP';
       await runAcpSession({ ...command, onEvent });
     });
     await events;
     if (eventFailure) throw eventFailure;
     controller.signal.throwIfAborted();
+    stage = undefined;
     await outbox.complete('IDLE', '');
   } catch (error) {
     await events;
@@ -202,7 +211,11 @@ export async function executeMainbot(
       try {
         await outbox.complete(
           state,
-          signal.aborted ? '本轮已停止。' : mainbotFailureMessage(eventFailure ?? error),
+          signal.aborted
+            ? '本轮已停止。'
+            : eventFailure || !stage || error instanceof ConnectionFailure
+              ? mainbotFailureMessage(eventFailure ?? error)
+              : diagnosticMessages[stage === 'CONFIG' ? configurationIssue(error) : stage],
         );
       } catch {
         /* 已撤权或失联不重新执行模型；平台租约到期给出失败。 */

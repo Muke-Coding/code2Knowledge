@@ -291,8 +291,12 @@ await test(
           resolve();
         });
       });
+      // 扫描独立于接管，不要求握手后 300ms 内完成 ACP 探测。
       await new Promise((resolve) => setTimeout(resolve, 300));
-      assert.deepEqual(paths, ['/runtime/v1/heartbeat', '/runtime/v1/inventory']);
+      assert.deepEqual(
+        paths.filter((path) => path !== '/runtime/v1/inventory'),
+        ['/runtime/v1/heartbeat'],
+      );
       child.disconnect();
       await exited;
       assert.equal(existsSync(join(home, 'running')), false);
@@ -301,8 +305,10 @@ await test(
       await start(home, false, { signal: controller.signal });
       // 握手后的独立Mainbot通道可并发领取；取消后不得出现重复领取或正式任务执行。
       assert.deepEqual(
-        paths.filter((path) => path !== '/runtime/v1/mainbot/claim'),
-        ['/runtime/v1/heartbeat', '/runtime/v1/inventory', '/runtime/v1/readiness/claim'],
+        paths.filter(
+          (path) => path !== '/runtime/v1/mainbot/claim' && path !== '/runtime/v1/inventory',
+        ),
+        ['/runtime/v1/heartbeat', '/runtime/v1/readiness/claim'],
       );
       assert.ok(paths.filter((path) => path === '/runtime/v1/mainbot/claim').length <= 1);
       assert.equal(existsSync(join(home, 'running')), false);

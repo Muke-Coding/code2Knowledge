@@ -820,6 +820,8 @@ export interface AgentProbe {
   state: "FOUND" | "NOT_FOUND" | "UNAVAILABLE";
   /** 安全数字版本；未成功为空。 */
   version: string;
+  /** 设备本地自检状态，不含路径、凭证或原始错误。 */
+  diagnostic?: "READY" | "DISABLED" | "VERSION" | "CONFIG" | "AUTH" | "ACP" | "ACL" | "ENDPOINT" | "JSON";
 }
 /** 本人设备最后一次CLI探测快照。 */
 export interface AgentInventory {

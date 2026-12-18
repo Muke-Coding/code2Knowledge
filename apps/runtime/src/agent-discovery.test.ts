@@ -113,7 +113,8 @@ await test('已有身份配置读取模型白名单，不继承hooks、任意环
       writeFileSync(file, JSON.stringify({ env }), { mode: 0o600 });
       assert.throws(() => existingModelEnvironment(profile));
     }
-    for (const version of ['1.9.0', '2.0.1', '2.1.247'])
+    assert.equal(validateAgentProfile({ ...profile, version: '2.1.140' }).version, '2.1.140');
+    for (const version of ['invalid', '2.1', '2.1.247-beta'])
       assert.throws(() => validateAgentProfile({ ...profile, version }));
     writeFileSync(file, JSON.stringify({ apiKeyHelper: 'do-not-execute' }), { mode: 0o600 });
     const device = join(root, 'device');

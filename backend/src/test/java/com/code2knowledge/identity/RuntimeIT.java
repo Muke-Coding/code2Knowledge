@@ -743,6 +743,17 @@ class RuntimeIT {
         java.util.List<java.util.Map<String, String>> agents = new java.util.ArrayList<>();
         for (String agent : java.util.Arrays.asList("claude", "codex", "opencode", "codebuddy"))
             agents.add(Map.of("id", agent, "state", "FOUND", "version", "2.1.270"));
+        agents.set(
+                0,
+                Map.of("id", "claude", "state", "UNAVAILABLE", "version", "", "diagnostic", "ACP"));
+        mvc.perform(
+                        post("/runtime/v1/inventory")
+                                .header("Authorization", "Bearer " + token)
+                                .contentType("application/json")
+                                .content(
+                                        json.writeValueAsString(Map.of("agents", agents))
+                                                .replace("ACP", "private-error")))
+                .andExpect(status().isBadRequest());
         String body = json.writeValueAsString(Map.of("agents", agents));
         mvc.perform(
                         post("/runtime/v1/inventory")
@@ -763,6 +774,7 @@ class RuntimeIT {
                         .getResponse()
                         .getContentAsString();
         assertTrue(json.readTree(view).get("agents").asText().contains("claude"));
+        assertTrue(json.readTree(view).get("agents").asText().contains("ACP"));
         assertFalse(json.readTree(view).get("scannedAt").asText().isEmpty());
         mvc.perform(get(route).session(other)).andExpect(status().isNotFound());
         mvc.perform(

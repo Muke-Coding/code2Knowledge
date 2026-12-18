@@ -1,4 +1,5 @@
 /** 本人设备CLI清单；只显示服务端安全探测事实，版本发现不冒充账号或模型连通验证。 */
+import { agentStatus } from './agent-status';
 import { useEffect, useState } from 'react';
 import { Alert, Button, Empty, Space, Table, Tag, Typography } from 'antd';
 import { RobotOutlined } from '@ant-design/icons';
@@ -83,7 +84,7 @@ export default function DeviceAgents(props: Props) {
     <section className="device-agents" aria-label="发现的运行时">
       <Space>
         <Typography.Text strong>运行时</Typography.Text>
-        <ContextInfo label="运行时发现说明">{`最后扫描：${new Date(snapshot.scannedAt).toLocaleString('zh-CN')}。默认使用所选 CLI 已有登录或模型设置。仅探测安装版本，不检查账号，不代表模型可用。`}</ContextInfo>
+        <ContextInfo label="运行时发现说明">{`最后扫描：${new Date(snapshot.scannedAt).toLocaleString('zh-CN')}。默认使用所选 CLI 已有登录或模型设置。“已发现”仅表示已安装；“ACP 已就绪”表示已建立测试会话，未验证模型回复。`}</ContextInfo>
         {!online && <Tag>最后扫描</Tag>}
       </Space>
       {!found.length ? (
@@ -120,14 +121,12 @@ export default function DeviceAgents(props: Props) {
             {
               title: '状态',
               key: 'state',
-              width: 110,
               render: (_: unknown, agent: AgentProbe) => (
-                <Tag color={agent.state === 'UNAVAILABLE' ? 'warning' : 'default'}>
-                  {agent.state === 'UNAVAILABLE'
-                    ? '探测失败'
-                    : ['opencode', 'codebuddy'].includes(agent.id)
-                      ? '待适配'
-                      : '已发现'}
+                <Tag
+                  style={{ whiteSpace: 'normal' }}
+                  color={agent.state === 'UNAVAILABLE' ? 'warning' : 'default'}
+                >
+                  {agentStatus(agent)}
                 </Tag>
               ),
             },

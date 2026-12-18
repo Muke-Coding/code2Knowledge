@@ -11,7 +11,7 @@ import { diagnose } from './doctor.js';
 import { pair, serverOrigin, ConnectionFailure } from './connection.js';
 import { runtimeHome, requireUnpaired, saveDevice, AlreadyPairedError } from './store.js';
 import { start, status, stop } from './daemon.js';
-import { discoverAgents } from './agent-discovery.js';
+import { diagnoseAgents } from './agent-diagnostics.js';
 import { hostname } from 'node:os';
 import { createInterface } from 'node:readline';
 import { Writable } from 'node:stream';
@@ -123,11 +123,7 @@ export async function main(args: string[]): Promise<void> {
       return;
     }
     if (args[0] === 'discover-agents' && args.length === 1) {
-      console.log(
-        JSON.stringify(
-          (await discoverAgents()).map(({ id, state, version }) => ({ id, state, version })),
-        ),
-      );
+      console.log(JSON.stringify(await diagnoseAgents(home, new AbortController().signal)));
       return;
     }
     if (
@@ -267,7 +263,7 @@ export async function main(args: string[]): Promise<void> {
               ? error instanceof Error &&
                 error.message === '现有CLI依赖临时配置覆盖，请改用configure-agent'
                 ? error.message
-                : '未启用已有身份；请检查CLI安装与目录权限；Claude需2.1.248+，Codex需0.162.1+的0.x，OpenCode需1.18.31+的1.x。'
+                : '未启用已有身份；请检查CLI安装与目录权限；请运行 discover-agents 检查配置与 ACP 会话。'
               : args[0] === 'configure-agent'
                 ? '模型配置未保存；请检查专用配置字段、绝对路径、内网TLS端点及文件0600权限。'
                 : args[0] === 'import-candidate'
