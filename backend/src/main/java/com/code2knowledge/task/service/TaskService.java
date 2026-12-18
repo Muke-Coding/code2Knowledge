@@ -278,7 +278,10 @@ public class TaskService {
                 "PREFLIGHT".equals(kind)
                         ? mapper.pending(device.getTenantId(), device.getOwnerId(), device.getId())
                         : mapper.pendingAnalysis(
-                                device.getTenantId(), device.getOwnerId(), device.getId());
+                                input.isIncremental(),
+                                device.getTenantId(),
+                                device.getOwnerId(),
+                                device.getId());
         for (TaskDO task : pending) {
             SourceVO source = eligibleSource(task);
             if (source == null) {

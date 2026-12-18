@@ -1,4 +1,5 @@
 /** 远程来源实测：隔离Git HTTP远端和自动拉取；验证设备凭证助手可用，不连接客户托管商或个人Git账号。 */
+import { diffScope, inspectChanges } from './incremental.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -239,6 +240,116 @@ await test('设备专用HTTP凭证拉取main固定提交，不修改原工作区
       ['flow.ts', 'src/detail.ts'],
     );
 
+    // 合成远端连续两次更新：检查返回的目标必须固定，正式拉取不随最新分支移动。
+    const environment = {
+      ...process.env,
+      HOME: gitHome,
+      GIT_CONFIG_GLOBAL: join(gitHome, '.gitconfig'),
+      GIT_CONFIG_NOSYSTEM: '1',
+    };
+    const source = {
+      sourceId,
+      alias: 'fixture',
+      directorySelectionId: '',
+      kind: 'REPOSITORY' as const,
+      locator: url,
+      branch: 'main',
+      paths: ['src'],
+      revision: 1,
+    };
+    const claim = {
+      available: true,
+      requestId: sourceId,
+      leaseId: sourceId,
+      base: { fixture: expected },
+      sources: [source],
+    };
+    const signal = new AbortController().signal;
+    assert.equal((await inspectChanges(home, claim, signal, environment)).state, 'CURRENT');
+    // 敏感路径沿用选材边界，不进入变化清单或Agent输入。
+    writeFileSync(join(repo, 'src/.env'), 'SYNTHETIC=fixture');
+    execFileSync('git', ['-C', repo, 'add', '-f', 'src/.env']);
+    execFileSync('git', ['-C', repo, 'mv', 'src/detail.ts', 'src/renamed.ts']);
+    execFileSync('git', ['-C', repo, 'mv', 'flow.ts', 'src/import.ts']);
+    execFileSync('git', [
+      '-C',
+      repo,
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.invalid',
+      'commit',
+      '-qm',
+      '移动文件',
+    ]);
+    const changed = await inspectChanges(home, claim, signal, environment);
+    assert.equal(changed.state, 'CHANGED');
+    assert.equal(changed.changedFiles, 2);
+    const pinned = changed.targets.fixture!;
+    writeFileSync(join(repo, 'src/renamed.ts'), 'newer');
+    execFileSync('git', ['-C', repo, 'rm', 'src/import.ts']);
+    execFileSync('git', [
+      '-C',
+      repo,
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.invalid',
+      'commit',
+      '-qam',
+      '修改并删除',
+    ]);
+    const next = await inspectChanges(
+      home,
+      { ...claim, base: { fixture: pinned } },
+      signal,
+      environment,
+    );
+    assert.equal(next.changedFiles, 2);
+    assert.notEqual(next.targets.fixture, pinned);
+    const pinnedRoot = join(root, 'pinned');
+    mkdirSync(pinnedRoot);
+    const pinnedRepo = await fetchSource(sourceId, url, 'main', pinnedRoot, signal, environment, {
+      base: expected,
+      target: pinned,
+    });
+    assert.equal(
+      execFileSync('git', ['-C', pinnedRepo, 'rev-parse', 'refs/heads/main'], {
+        encoding: 'utf8',
+      }).trim(),
+      pinned,
+    );
+    const changes = await diffScope(pinnedRepo, pinnedRoot, source, expected, pinned, signal);
+    assert.deepEqual(
+      changes.find((c) => c.kind === 'R'),
+      { kind: 'R', previous: 'fixture/src/detail.ts', path: 'fixture/src/renamed.ts' },
+    );
+    assert.deepEqual(
+      changes.find((c) => c.kind === 'A'),
+      { kind: 'A', path: 'fixture/src/import.ts' },
+    );
+    assert.equal(
+      (
+        await inspectChanges(
+          home,
+          { ...claim, base: { fixture: 'b'.repeat(40) } },
+          signal,
+          environment,
+        )
+      ).state,
+      'CALIBRATE',
+    );
+    assert.equal(
+      (
+        await inspectChanges(
+          home,
+          { ...claim, sources: [{ ...source, paths: ['outside'] }] },
+          signal,
+          environment,
+        )
+      ).state,
+      'CURRENT',
+    );
     // 真实Git通过合成HTTP服务验证分支与认证错误，凭证不得出现在异常中。
     const branchJob = join(root, 'missing-branch');
     mkdirSync(branchJob, { mode: 0o700 });

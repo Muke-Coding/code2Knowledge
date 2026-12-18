@@ -134,6 +134,12 @@ public class KnowledgeBuildService {
                                     : KnowledgeTextService.hash(entry.getEntryKey())));
             mapper.entry(entry);
         }
+        if (embeddings.configured() && mapper.incremental(row.getId()) == 1) {
+            if (mapper.stageIndex(row.getId(), row.getLeaseId()) != 1)
+                throw new KnowledgeBuildException("INDEX_CONFLICT", "", "增量索引租约失效");
+            indexes.enqueue(row.getTenantId(), row.getActorId(), row.getId());
+            return;
+        }
         if (mapper.finish(row.getId(), row.getLeaseId(), "READY", "知识、关系及映射构建完成") != 1
                 || mapper.activate(
                                 row.getTenantId(),

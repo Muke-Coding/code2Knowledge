@@ -1,4 +1,5 @@
 /** 任务级业务对象写入及派生映射；来源元数据由执行器冻结，引用仍由共享内核最终严格校验。 */
+import { staleObjects } from './incremental-merge.js';
 import { KnowledgeToolError } from './knowledge-tool-error.js';
 import { readFile, writeFile, rename, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -110,7 +111,20 @@ export async function writeObject(
     );
   const values = asset.value[collection] as Record<string, unknown>[];
   const index = values.findIndex((value) => value.id === item.id);
-  if (index < 0) values.push(item);
+  if (workspace.delta?.protectedIds.includes(item.id))
+    throw new KnowledgeToolError(
+      '该对象未命中变化范围，禁止替换或移除。需要扩大分析范围时请全量校准',
+    );
+  if ('remove' in item) {
+    if (
+      item.remove !== true ||
+      Object.keys(item).length !== 2 ||
+      index < 0 ||
+      !workspace.delta?.impacted.includes(item.id)
+    )
+      throw new KnowledgeToolError('仅可明确删除增量影响范围内的已存在对象');
+    values.splice(index, 1);
+  } else if (index < 0) values.push(item);
   else values[index] = item;
   await saveAsset(target, JSON.stringify(asset.value, null, 2) + '\n');
   return JSON.stringify({
@@ -236,7 +250,14 @@ function referenceIssues(assets: Map<string, ReturnType<typeof parseAsset>>): st
 export async function checkObjects(workspace: KnowledgeWorkspace): Promise<KnowledgeCheck> {
   await assembleMappings(workspace);
   const report = await validateContract(workspace.output);
-  const errors = [...report.errors, ...referenceIssues(await objectAssets(workspace))];
+  const assets = await objectAssets(workspace);
+  const errors = [...report.errors, ...referenceIssues(assets)];
+  if (workspace.delta) {
+    const targets = new Map(workspace.sources?.map((s) => [s.repository, s.commit]));
+    for (const [path, asset] of assets)
+      for (const id of staleObjects(asset.value, targets))
+        errors.push(`${path}#${id}：证据仍指向旧代码，请重新读取并更新该对象`);
+  }
   return {
     valid: errors.length === 0,
     issueCount: errors.length,

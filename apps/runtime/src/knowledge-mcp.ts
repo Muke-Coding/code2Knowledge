@@ -15,10 +15,15 @@ server.setRequestHandler(ListToolsRequestSchema, () => ({
   tools: [
     {
       name: 'list_files',
-      description: '分页列出本任务授权材料路径；nextOffset非空时继续读取。',
+      description:
+        '分页列出本任务授权材料路径；增量任务changesOnly=true返回Git变更。nextOffset非空时继续读取。',
       inputSchema: {
         type: 'object',
-        properties: { prefix: { type: 'string' }, offset: { type: 'integer' } },
+        properties: {
+          prefix: { type: 'string' },
+          offset: { type: 'integer' },
+          changesOnly: { type: 'boolean' },
+        },
       },
     },
     {

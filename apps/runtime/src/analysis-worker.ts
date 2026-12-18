@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 
 import { readFile, writeFile } from 'node:fs/promises';
 import { buildMaterials, type AnalysisPermit } from './analysis-materials.js';
+import { diffScope, type FileChange } from './incremental.js';
 import { analyzeWithAgent } from './analysis-agent.js';
 import { validateAgentProfile, type AgentProfile } from './agent-profile.js';
 import { parsePlatform, type AnalysisLease } from '@c2k/contracts';
@@ -39,11 +40,13 @@ async function main(): Promise<void> {
   let stage = 'SOURCES';
   try {
     if (process.argv.length !== 3 || !process.argv[2]) throw new Error('input');
-    // 输入许可清单可超过普通设备小文件8KiB，但仍限制128KiB且由父进程0600创建；只在本次私有目录读取。
+    // 父进程0600写入；许可清单仍限制128KiB，额外空间仅给经契约校验的旧包Base64。
     const raw = await readFile(process.argv[2]);
-    if (raw.length > 131072) throw new Error('input');
+    if (raw.length > 12 * 1024 * 1024) throw new Error('input');
     const input = JSON.parse(raw.toString('utf8')) as AnalysisWorkerInput;
     input.lease = parsePlatform('AnalysisLease', input.lease);
+    if (raw.length - (input.lease.incremental?.archive.length ?? 0) > 131072)
+      throw new Error('input');
     input.profile = validateAgentProfile(input.profile);
     if (
       !input.lease.available ||
@@ -54,6 +57,25 @@ async function main(): Promise<void> {
       throw new Error('input');
     const signal = cancellation.signal;
     publishExecutionLog('来源已就绪，正在固定代码版本并读取已选资料');
+    const delta = input.lease.incremental;
+    const changes: FileChange[] = [];
+    if (delta) {
+      for (const source of input.lease.sources) {
+        const repository = input.permits.find((p) => p.sourceId === source.sourceId)?.code
+          ?.repository;
+        const target = delta.targets[source.alias];
+        const base = delta.base[source.alias];
+        if (!base || !repository || !target) throw new Error('提交与检查结果不一致');
+        changes.push(
+          ...(await diffScope(repository, input.directory, source, base, target, signal)),
+        );
+      }
+      if (!changes.length) {
+        publishExecutionLog('选定范围无变化，已停止分析，请重新检查更新');
+        throw new AnalysisFailure('MATERIALS_FAILED');
+      }
+      publishExecutionLog(`已固定增量目标，共 ${changes.length} 个文件发生变化`);
+    }
     const materials = await buildMaterials(
       '',
       input.lease.sources,
@@ -66,7 +88,16 @@ async function main(): Promise<void> {
         publishExecutionLog('正在准备授权材料并进行安全检查');
       },
       true,
+      changes,
     );
+    if (delta) {
+      if (
+        materials.sources.some((s) => s.kind !== 'code' || s.commit !== delta.targets[s.repository])
+      )
+        throw new Error('提交与检查结果不一致');
+      materials.changes = changes;
+    }
+
     publishExecutionLog('原料已生成，正在准备分析范围与CLI调用');
     const fingerprint = createHash('sha256').update(
       JSON.stringify({

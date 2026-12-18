@@ -23,6 +23,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Profile("platform")
 @RequiredArgsConstructor
 public class AnalysisService {
+    /** 以可信任务关联固定增量版本。 */
+    private final com.code2knowledge.incremental.service.BaselineService bases;
+
     /** 就绪检查和正式任务共用的范围规范化。 */
     private final com.code2knowledge.task.service.AnalysisSelectionService selection;
 
@@ -246,13 +249,29 @@ public class AnalysisService {
      * @return 只含逆向固定输入的独立租约，不下发模型、命令或绝对路径
      * @throws ApiException 设备401/协议409
      */
-    @Transactional
     public AnalysisLeaseVO claim(String header, TaskClaimDTO input) {
         TaskLeaseVO lease = tasks.claimAnalysis(header, input);
         if (!lease.isAvailable())
             return new AnalysisLeaseVO(
-                    false, "", "", "", 0, "", 0, "", "", "", "", "", Collections.emptyList(), "");
+                    false,
+                    "",
+                    "",
+                    "",
+                    0,
+                    "",
+                    0,
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    Collections.emptyList(),
+                    "",
+                    null);
         AnalysisSpecDO spec = mapper.spec(lease.getTaskId());
+        var payload = bases.payload(lease.getTaskId());
+        if (payload != null && !bases.eligible(lease.getTaskId()))
+            throw new ApiException(409, "BASE_CHANGED", "增量授权或基线已变化");
         return new AnalysisLeaseVO(
                 true,
                 lease.getTaskId(),
@@ -267,7 +286,8 @@ public class AnalysisService {
                 spec.getScope(),
                 spec.getDocumentsChoice(),
                 mapper.sources(lease.getTaskId()),
-                spec.getAgentId());
+                spec.getAgentId(),
+                payload);
     }
 
     /** 全来源当前权限用于Agent输出读取；不让任务历史查看权扩大为来源内容权。 */

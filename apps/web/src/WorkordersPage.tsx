@@ -61,6 +61,7 @@ import {
   saveWorkorder,
   taskAttempts,
 } from './api';
+import KnowledgeChanges from './KnowledgeChanges';
 import CandidateAssets from './CandidateAssets';
 import ContextInfo from './ContextInfo';
 import DeleteAction from './DeleteAction';
@@ -181,7 +182,15 @@ export default function WorkordersPage(props: Props) {
   const systemId = Form.useWatch('systemId', form);
   const choice = Form.useWatch('documentsChoice', form),
     deviceId = Form.useWatch('deviceId', form);
+  const fixedDraft =
+    !createOpen &&
+    detail?.id === selected &&
+    detail?.updateMode === 'UPDATE' &&
+    !detail.currentTaskId
+      ? detail
+      : null;
   const editable =
+    !fixedDraft &&
     (createOpen || (!!detail && !detail.currentTaskId)) &&
     session.permissions.includes('analysis.create');
   useEffect(() => {
@@ -209,7 +218,7 @@ export default function WorkordersPage(props: Props) {
     };
   }, [selected, createOpen, page, keyword, refresh, scopeId, filters]);
   useEffect(() => {
-    if (selected || createOpen || !canReadCatalog) return;
+    if ((selected && !fixedDraft) || createOpen || !canReadCatalog) return;
     let current = true;
     listSystems()
       .then((rows) => {
@@ -221,7 +230,21 @@ export default function WorkordersPage(props: Props) {
     return () => {
       current = false;
     };
-  }, [selected, createOpen, refresh, canReadCatalog]);
+  }, [selected, createOpen, refresh, canReadCatalog, fixedDraft]);
+  useEffect(() => {
+    if (!fixedDraft || !session.permissions.includes('device.read')) return;
+    let live = true;
+    void listDevices()
+      .then((items) => {
+        if (live) setDevices(items);
+      })
+      .catch(() => {
+        if (live) setDevices([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [fixedDraft, session.permissions]);
   useEffect(() => {
     if (!selected) {
       setDetail(null);
@@ -528,6 +551,13 @@ export default function WorkordersPage(props: Props) {
     setNotice('');
     setOptionsError('');
     try {
+      // 自动更新草稿只提交服务端给出的完整定义，不能经过全量工单表单重建仓库或分析范围。
+      if (fixedDraft) {
+        if (!execute) return;
+        await executeWorkorder(fixedDraft.id, fixedDraft.revision, fixedDraft.definition);
+        if (submissionVersion === routeVersion.current) setRefresh((old) => old + 1);
+        return;
+      }
       const values = execute ? await form.validateFields() : form.getFieldsValue();
       if (
         execute &&
@@ -811,6 +841,7 @@ export default function WorkordersPage(props: Props) {
           session.permissions.includes('knowledge.publish') && (
             <PublishKnowledge
               reviewId={summary.reviewId}
+              fixedPackageId={detail?.packageId ?? ''}
               pending={publicationPending}
               onStateChange={(state) => {
                 publicationMutation.current++;
@@ -910,7 +941,7 @@ export default function WorkordersPage(props: Props) {
               rowKey="id"
               loading={loading}
               dataSource={data?.items ?? []}
-              scroll={{ x: 1060 }}
+              scroll={{ x: 1148 }}
               pagination={{
                 current: page,
                 pageSize: 20,
@@ -967,6 +998,11 @@ export default function WorkordersPage(props: Props) {
                   ellipsis: true,
                   render: (_: unknown, row: Workorder) =>
                     systems.find((item) => item.id === row.definition.systemId)?.name ?? '—',
+                },
+                {
+                  title: '类型',
+                  width: 88,
+                  render: (_: unknown, row: Workorder) => updateLabel(row),
                 },
                 {
                   title: '状态',
@@ -1045,6 +1081,12 @@ export default function WorkordersPage(props: Props) {
               </h1>
             )}
             <Space className="workorder-title-actions" wrap>
+              {!createOpen && detail?.packageId && <Tag color="blue">{updateLabel(detail)}</Tag>}
+              {fixedDraft && session.permissions.includes('analysis.create') && (
+                <Button type="primary" loading={busy} onClick={() => void save(true)}>
+                  开始增量逆向
+                </Button>
+              )}
               {editable && (
                 <>
                   <Button
@@ -1110,7 +1152,56 @@ export default function WorkordersPage(props: Props) {
                   <section
                     className={`workorder-primary${editable ? ' workorder-preparation' : ' workorder-execution'}`}
                   >
-                    {editable ? (
+                    {fixedDraft ? (
+                      <Descriptions
+                        column={1}
+                        items={[
+                          {
+                            key: 'system',
+                            label: '所属系统',
+                            children:
+                              systems.find((item) => item.id === fixedDraft.definition.systemId)
+                                ?.name || fixedDraft.definition.systemId,
+                          },
+                          {
+                            key: 'scope',
+                            label: '分析目标',
+                            children: fixedDraft.definition.scope,
+                          },
+                          {
+                            key: 'repos',
+                            label: '仓库与范围',
+                            children: (
+                              <Space direction="vertical">
+                                {fixedDraft.definition.sources?.map((row) => (
+                                  <span key={row.sourceId}>
+                                    {sourceNames[row.sourceId ?? '']?.name || row.alias} ·{' '}
+                                    {row.branch || '默认分支'} · {row.paths?.join('、') || '全仓库'}
+                                  </span>
+                                ))}
+                              </Space>
+                            ),
+                          },
+                          {
+                            key: 'device',
+                            label: '执行设备',
+                            children:
+                              devices.find((item) => item.id === fixedDraft.definition.deviceId)
+                                ?.name || fixedDraft.definition.deviceId,
+                          },
+                          {
+                            key: 'agent',
+                            label: '执行 CLI',
+                            children:
+                              fixedDraft.definition.agentId === 'claude'
+                                ? 'Claude Code'
+                                : fixedDraft.definition.agentId === 'codex'
+                                  ? 'Codex'
+                                  : fixedDraft.definition.agentId,
+                          },
+                        ]}
+                      />
+                    ) : editable ? (
                       <Form
                         form={form}
                         layout="vertical"
@@ -1502,6 +1593,7 @@ export default function WorkordersPage(props: Props) {
                                 执行详情
                               </Button>
                               {!completed &&
+                                !detail?.packageId &&
                                 !publicationPending &&
                                 ['FAILED', 'CANCELLED', 'EXPIRED', 'SUCCEEDED'].includes(
                                   displayedTask.state,
@@ -1692,11 +1784,20 @@ export default function WorkordersPage(props: Props) {
                                                   ]}
                                                 />
                                               )}
-                                            <CandidateAssets
-                                              key={summary.id}
-                                              id={summary.id}
-                                              report={report}
-                                            />
+                                            {detail?.packageId ? (
+                                              <KnowledgeChanges
+                                                key={summary.id}
+                                                candidateId={summary.id}
+                                              >
+                                                <CandidateAssets id={summary.id} report={report} />
+                                              </KnowledgeChanges>
+                                            ) : (
+                                              <CandidateAssets
+                                                key={summary.id}
+                                                id={summary.id}
+                                                report={report}
+                                              />
+                                            )}
                                           </>
                                         ),
                                       },
@@ -1819,4 +1920,15 @@ export default function WorkordersPage(props: Props) {
       )}
     </section>
   );
+}
+
+/** @param row 工单服务端记录 @returns 独立于任务进度的逆向方式，历史工单按全量显示。 */
+function updateLabel(row: Workorder) {
+  return row.updateMode === 'CHECK'
+    ? '变更检查'
+    : row.updateMode === 'CALIBRATE'
+      ? '全量校准'
+      : row.updateMode === 'UPDATE'
+        ? '增量'
+        : '全量';
 }

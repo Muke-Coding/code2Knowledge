@@ -27,6 +27,9 @@ export const mainbotToolNames: Record<string, string> = {
   cancel_execution: '取消执行',
   retry_execution: '重试执行',
   submit_review: '提交审核',
+  list_knowledge_updates: '知识更新状态',
+  check_knowledge_updates: '检查知识更新',
+  update_knowledge: '创建增量工单',
   publish_knowledge: '发布知识',
 };
 
@@ -71,6 +74,11 @@ export const mainbotFieldNames: Record<string, string> = {
   collectionId: '知识库',
   releaseId: '发布版本',
   packageId: '知识包',
+  originReleaseId: '基准版本',
+  changedFiles: '变更文件',
+  checkedAt: '检查时间',
+  canCalibrate: '可全量校准',
+  updateMode: '更新方式',
   packageName: '知识包名称',
   comment: '审核依据',
   method: '审核方式',
@@ -121,6 +129,14 @@ export const mainbotFieldNames: Record<string, string> = {
 
 /** 业务状态的中文投影；不把工具成功等同于工单成功。 */
 export const mainbotStateNames: Record<string, string> = {
+  UNCHECKED: '待检查',
+  CHECKING: '检查中',
+  CHANGED: '有更新',
+  CURRENT: '已是最新',
+  CALIBRATE: '需校准',
+  UPDATE: '增量',
+  FULL: '全量',
+  CHECK: '检查',
   IDLE: '已就绪',
   QUEUED: '等待设备',
   RUNNING: '处理中',

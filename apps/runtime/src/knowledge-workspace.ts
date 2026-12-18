@@ -9,6 +9,12 @@ import { parseAsset } from '@code2knowledge/kernel';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 /** 当前任务授权文件契约；由执行器创建，模型不能改变。 */
 export interface KnowledgeWorkspace {
+  /** 增量分析的授权路径变化和受保护对象，普通任务不提供。 */
+  delta?: {
+    /** Git变更按仓库别名区分。 */ changes: import('./incremental.js').FileChange[];
+    /** 未受影响的业务对象，禁止替换或删除。 */ protectedIds: string[];
+    /** 允许根据变化更新或明确删除的旧对象。 */ impacted: string[];
+  };
   /** 已过安全扫描的材料目录。 */
   materials: string;
   /** 相对材料路径白名单，不包含宿主绝对路径。 */
@@ -114,6 +120,14 @@ export async function knowledgeTool(
     const prefix = typeof input.prefix === 'string' ? input.prefix : '';
     const offset =
       Number.isSafeInteger(input.offset) && Number(input.offset) >= 0 ? Number(input.offset) : 0;
+    if (input.changesOnly === true && workspace.delta) {
+      const changes = workspace.delta.changes;
+      return JSON.stringify({
+        changes: changes.slice(offset, offset + 100),
+        total: changes.length,
+        nextOffset: offset + 100 < changes.length ? offset + 100 : null,
+      });
+    }
     const files = workspace.paths.filter((path) => path.startsWith(prefix));
     return JSON.stringify({
       paths: files.slice(offset, offset + 200),

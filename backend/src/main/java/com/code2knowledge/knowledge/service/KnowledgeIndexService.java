@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** 独立向量索引队列；知识发布不等待模型，批次可重放，完整索引成功后原子切换，失败保留原索引。 */
+/** 独立向量索引队列；全量发布独立建索引，增量发布等待索引完成，批次可重放，完整索引成功后原子切换，失败保留原索引。 */
 @Service
 @Profile("platform")
 public class KnowledgeIndexService {
@@ -223,6 +223,27 @@ public class KnowledgeIndexService {
                         if (snapshots.finishIndex(row) != 1)
                             throw new ApiException(409, "INDEX_LEASE_LOST", "索引租约失效");
                         snapshots.activateIndex(row.getReleaseId(), row.getId());
+                        var release = knowledge.release(row.getTenantId(), row.getReleaseId());
+                        if (release != null
+                                && "BUILDING".equals(release.getState())
+                                && (knowledge.eligible(
+                                                        row.getTenantId(),
+                                                        row.getActorId(),
+                                                        row.getReleaseId())
+                                                != 1
+                                        || knowledge.finish(
+                                                        release.getId(),
+                                                        release.getLeaseId(),
+                                                        "READY",
+                                                        "增量知识和向量索引已就绪")
+                                                != 1
+                                        || knowledge.activate(
+                                                        row.getTenantId(),
+                                                        release.getCollectionId(),
+                                                        release.getId(),
+                                                        release.getExpectedRevision())
+                                                != 1))
+                            throw new ApiException(409, "BASE_CHANGED", "发布版本或当前授权已变化");
                     });
         } catch (Exception failure) {
             row.setState("FAILED");
@@ -230,7 +251,23 @@ public class KnowledgeIndexService {
                     failure instanceof ApiException
                             ? ((ApiException) failure).getMessage()
                             : "向量构建失败，请检查部署配置与模型服务；知识检索仍可使用");
-            transactions.executeWithoutResult(status -> snapshots.finishIndex(row));
+            transactions.executeWithoutResult(
+                    status -> {
+                        authorization.lockTenant(row.getTenantId());
+                        if (snapshots.finishIndex(row) != 1) return;
+                        var release = knowledge.release(row.getTenantId(), row.getReleaseId());
+                        if (release != null
+                                && "BUILDING".equals(release.getState())
+                                && knowledge.finish(
+                                                release.getId(),
+                                                release.getLeaseId(),
+                                                "FAILED",
+                                                "增量索引失败，旧发布仍可用，请重试发布")
+                                        == 1) {
+                            knowledge.discardEntries(release.getId());
+                            knowledge.discardMembers(release.getId());
+                        }
+                    });
         }
     }
 

@@ -33,6 +33,7 @@ import {
   migrateReviewArtifact,
 } from './api';
 import DetailPage from './DetailPage';
+import KnowledgeChanges from './KnowledgeChanges';
 import CandidateAssets from './CandidateAssets';
 /** 审核状态中文文案；不与原包条目状态混用。 */
 const states = { PENDING: '待审核', CONFIRMED: '审核确认', REJECTED: '已驳回' };
@@ -460,14 +461,24 @@ export default function ReviewsPage(props: PageProps) {
                   确认覆盖本包全部业务条目，生成独立审核版本；原包保留，代码核验状态不变，不自动发布。
                 </ContextInfo>
               </Drawer>
-              {report && detail.id === selected && (
-                <CandidateAssets
-                  key={`${selected}:${refresh}`}
-                  id={selected}
-                  review
-                  report={report}
-                />
-              )}
+              {report &&
+                detail.id === selected &&
+                (report.mode === 'IMPORTED' ? (
+                  <CandidateAssets
+                    key={`${selected}:${refresh}`}
+                    id={selected}
+                    review
+                    report={report}
+                  />
+                ) : (
+                  <KnowledgeChanges
+                    key={`${selected}:${refresh}`}
+                    candidateId={detail.candidateId}
+                    reviewId={selected}
+                  >
+                    <CandidateAssets id={selected} review report={report} />
+                  </KnowledgeChanges>
+                ))}
             </>
           )}
         </DetailPage>

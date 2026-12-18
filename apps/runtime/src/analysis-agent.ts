@@ -1,4 +1,5 @@
 /** 共享逆向编排；上下文由本机锁定材料提供，模型只能输出五类知识资产，各CLI独立限制工具与配置，不允许任意宿主执行。 */
+import { seedIncremental } from './incremental-merge.js';
 import { checkObjects } from './knowledge-objects.js';
 import { sourceLines } from './knowledge-lines.js';
 import { restoreDraft } from './knowledge-resume.js';
@@ -199,16 +200,32 @@ async function analyzeTask(
         : {}),
     })),
   };
-  const resumed = await restoreDraft(
-    workspace,
-    JSON.stringify({
-      version: 1,
-      product: lease.product,
-      domain: lease.domain,
-      scope: lease.scope,
-      sources: materials.sources,
-    }),
-  );
+  let incrementalPrompt = '';
+  if (lease.incremental) {
+    if (!materials.changes?.length) throw new AnalysisFailure('MATERIALS_FAILED');
+    try {
+      incrementalPrompt = await seedIncremental(workspace, lease.incremental, materials.changes);
+      publishExecutionLog(
+        `已合并发布基线，识别 ${workspace.delta!.impacted.length} 个关联对象，保留 ${workspace.delta!.protectedIds.length} 个未受影响对象`,
+      );
+    } catch {
+      publishExecutionLog('无法校验增量基线或历史证据，请执行全量校准');
+      throw new AnalysisFailure('ASSET_VALIDATION_FAILED');
+    }
+  }
+  // 已发布基线仅在本次私有工作区展开，禁止增量内容进入跨尝试草稿。
+  const resumed =
+    !lease.incremental &&
+    (await restoreDraft(
+      workspace,
+      JSON.stringify({
+        version: 1,
+        product: lease.product,
+        domain: lease.domain,
+        scope: lease.scope,
+        sources: materials.sources,
+      }),
+    ));
   if (resumed) publishExecutionLog('已恢复同版本来源和模型身份的知识草稿；仍需完整校验');
   await writeFile(join(directory, 'knowledge-workspace.json'), JSON.stringify(workspace), {
     mode: 0o600,
@@ -224,6 +241,7 @@ async function analyzeTask(
       sourceContext: context,
       templates: business,
     }) +
+    incrementalPrompt +
     (resumed
       ? '\n已有草稿已恢复，先read_asset/check_assets检查，补齐未完成对象而非从头分析。'
       : '') +
@@ -242,6 +260,19 @@ async function analyzeTask(
     async (files) => {
       const paths = new Set(files.map((file) => file.path));
       progress?.('VALIDATION');
+      if (workspace.delta) {
+        // 基准重读只覆盖未变文件；禁止仅复制历史内容就把新代码标记为已分析。
+        const authorized = new Set(workspace.paths);
+        const readable = workspace.delta.changes.filter(
+          (change) => change.kind !== 'D' && authorized.has('code/' + change.path),
+        );
+        const visited = new Set(await readAccessedPaths(workspace.reads));
+        if (readable.length && !readable.some((change) => visited.has('code/' + change.path)))
+          throw new ValidationProblem(
+            'EVIDENCE_PATH',
+            '尚未读取本轮变化代码：请用list_files(changesOnly=true)核对变化，使用read_file或search_files检查相关实现再更新知识。',
+          );
+      }
       const checked = await checkObjects(workspace);
       if (!checked.valid) {
         const problem = new SkillContractFailure(checked.issues);

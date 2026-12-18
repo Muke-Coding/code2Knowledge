@@ -53,6 +53,36 @@ public class MainbotCatalogService {
                 fields("candidateId", string(), "keyword", string(), "page", number()),
                 "candidateId");
         add(tools, "get_review_status", "查询审核状态，不审核或驳回", fields("reviewId", string()), "reviewId");
+        add(
+                tools,
+                "list_knowledge_updates",
+                "列出当前系统已发布知识包的检查状态，读取真实 packageId、name、originReleaseId 及 checkedAt。未检查不等于无变化。",
+                Map.of());
+        add(
+                tools,
+                "check_knowledge_updates",
+                "提议在本会话设备对单个已发布知识包检查仓库变化，不调用逆向模型；Web 确认后才执行。参数来自 list_knowledge_updates。",
+                fields("packageId", string(), "packageName", string(), "originReleaseId", string()),
+                "packageId",
+                "packageName",
+                "originReleaseId");
+        add(
+                tools,
+                "update_knowledge",
+                "仅针对当前 CHANGED 的包提议创建并执行增量工单；须逐包确认，使用 list_knowledge_updates 返回的原始版本和检查时间，不自动审核或发布。",
+                fields(
+                        "packageId",
+                        string(),
+                        "packageName",
+                        string(),
+                        "originReleaseId",
+                        string(),
+                        "checkedAt",
+                        string()),
+                "packageId",
+                "packageName",
+                "originReleaseId",
+                "checkedAt");
         add(tools, "get_publish_status", "查询当前系统知识发布和索引状态", Map.of());
         add(
                 tools,

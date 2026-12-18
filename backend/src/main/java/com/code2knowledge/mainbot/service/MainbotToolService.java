@@ -43,6 +43,9 @@ public class MainbotToolService {
     /** 本人设备发现。 */
     private final RuntimeService runtime;
 
+    /** 手动、助手及策略使用同一版本和授权边界。 */
+    private final com.code2knowledge.incremental.service.IncrementalService incremental;
+
     /** 本人工单业务。 */
     private final WorkorderService workorders;
 
@@ -79,6 +82,10 @@ public class MainbotToolService {
     /** 固定写工具动作；模型调用只提出确认单。 */
     private static final Map<String, String> WRITES =
             Map.of(
+                    "check_knowledge_updates",
+                    "analysis.create",
+                    "update_knowledge",
+                    "analysis.create",
                     "create_workorders",
                     "analysis.create",
                     "start_workorder",
@@ -114,6 +121,10 @@ public class MainbotToolService {
     public String title(String name) {
         Map<String, String> names =
                 Map.of(
+                        "check_knowledge_updates",
+                        "检查知识更新",
+                        "update_knowledge",
+                        "创建并执行增量工单",
                         "create_workorders",
                         "创建逆向工单草稿",
                         "start_workorder",
@@ -137,6 +148,8 @@ public class MainbotToolService {
     public void access(MainbotSessionDO session, String name, Map<String, Object> args) {
         requireSystem(session, name);
         if (write(name)) identity.require(WRITES.get(name));
+        if (List.of("list_knowledge_updates", "check_knowledge_updates", "update_knowledge")
+                .contains(name)) incremental.status(collection(session).getId());
         if ("list_systems".equals(name) || "get_system_overview".equals(name))
             identity.require("catalog.read", "catalog.read.all");
         if ("list_repositories".equals(name)) identity.require("source.read");
@@ -191,7 +204,30 @@ public class MainbotToolService {
         requireSystem(session, name);
         if (!write(name)) throw new ApiException(400, "UNKNOWN_TOOL", "工具未开放");
         identity.require(WRITES.get(name));
-        if ("create_workorders".equals(name)) {
+        if ("check_knowledge_updates".equals(name) || "update_knowledge".equals(name)) {
+            boolean update = "update_knowledge".equals(name);
+            if (update) exact(args, "packageId", "originReleaseId", "packageName", "checkedAt");
+            else exact(args, "packageId", "originReleaseId", "packageName");
+            String pack = text(args, "packageId"),
+                    release = text(args, "originReleaseId"),
+                    display = text(args, "packageName");
+            Map<String, Object> item =
+                    incremental.status(collection(session).getId()).stream()
+                            .filter(
+                                    row ->
+                                            pack.equals(row.get("packageId"))
+                                                    && release.equals(row.get("originReleaseId"))
+                                                    && display.equals(row.get("name")))
+                            .findFirst()
+                            .orElseThrow(
+                                    () -> new ApiException(409, "BASE_CHANGED", "知识版本已变化，请重新查询"));
+            if (update
+                    && (!"CHANGED".equals(item.get("state"))
+                            || !text(args, "checkedAt").equals(item.get("checkedAt"))))
+                throw new ApiException(409, "CHECK_REQUIRED", "更新检查结果已变化，请重新查询并确认");
+            if (!update && List.of("CALIBRATE", "CHECKING", "RUNNING").contains(item.get("state")))
+                throw new ApiException(409, "CHECK_UNAVAILABLE", "需要校准或已有操作进行中，请核对知识包状态");
+        } else if ("create_workorders".equals(name)) {
             exact(args, "workorders");
             Object input = args.get("workorders");
             if (!(input instanceof List) || ((List<?>) input).isEmpty()) invalid();
@@ -256,6 +292,14 @@ public class MainbotToolService {
     public Map<String, Object> executeWrite(
             MainbotSessionDO session, String action, String name, Map<String, Object> args) {
         validateWrite(session, name, args);
+        if ("check_knowledge_updates".equals(name) || "update_knowledge".equals(name))
+            return incremental.run(
+                    collection(session).getId(),
+                    text(args, "packageId"),
+                    session.getDeviceId(),
+                    session.getAgentId(),
+                    "update_knowledge".equals(name) ? "UPDATE" : "CHECK",
+                    action);
         if ("create_workorders".equals(name)) {
             List<Object> items = new ArrayList<>();
             int index = 0;
@@ -392,6 +436,9 @@ public class MainbotToolService {
                 ReviewVO review = reviews.get(text(args, "reviewId"));
                 sameCandidate(session, review.getCandidateId());
                 return object(review);
+            case "list_knowledge_updates":
+                exact(args);
+                return Map.of("items", incremental.status(collection(session).getId()));
             case "get_publish_status":
                 exact(args);
                 return Map.of(

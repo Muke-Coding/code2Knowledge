@@ -32,6 +32,12 @@ public class WorkorderDO {
     /** 最近修改UTC时间，数据库生成。 */
     private String updatedAt;
 
+    /** 全量、增量更新或校准。 */
+    private String updateMode;
+
+    /** 关联包，新建时为空。 */
+    private String packageId;
+
     /** 查询时按当前尝试及可见成果即时推导，不写入工单。 */
     private String state;
 }

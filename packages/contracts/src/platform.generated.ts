@@ -410,6 +410,28 @@ export interface AnalysisPage {
   /** 当前成员任务数量。 */
   total: number;
 }
+/** 设备专用不可变增量输入，仅授权设备在本次租约中使用。 */
+export interface IncrementalInput {
+  /** 按仓库别名固定的完整提交，禁止分支表达式。 */
+  base: Record<string, string>;
+  /** 按仓库别名固定的完整提交，禁止分支表达式。 */
+  targets: Record<string, string>;
+  /** 上一版完整知识ZIP的Base64文本，使用前需纯内核校验。 */
+  archive: string;
+}
+/** 只读代码变化检查请求；无任务仅返回available=false。 */
+export interface IncrementalClaim {
+  /** 是否存在待执行的变更检查。 */
+  available: boolean;
+  /** 检查请求UUID。 */
+  requestId?: string;
+  /** 当前设备检查租约UUID。 */
+  leaseId?: string;
+  /** 全部固定来源快照 */
+  sources?: (AnalysisSource)[];
+  /** 按仓库别名固定的完整提交，禁止分支表达式。 */
+  base?: Record<string, string>;
+}
 /** 独立协议的逆向租约，空租约其余字段为空；模型仅在运行时配置。 */
 export interface AnalysisLease {
   /** 是否领取到任务；false时其余文本为空、fence和sourceRevision为0。 */
@@ -440,6 +462,8 @@ export interface AnalysisLease {
   sources: (AnalysisSource)[];
   /** 本次选定执行CLI；草稿未选择为null，空领取为空字符串，历史未指定任务为legacy，仅沿用设备原配置 */
   agentId: "" | "claude" | "codex" | "opencode" | "legacy";
+  /** 仅增量执行携带；凭证不进入知识归档。 */
+  incremental?: IncrementalInput;
 }
 /** 当前主体可见的不可变候选审核快照。 */
 export interface Review {
@@ -646,6 +670,10 @@ export interface WorkorderDefinition {
 }
 /** 本人持久化工单；执行引用不赋予内容读取权。 */
 export interface Workorder {
+  /** 工单更新方式；缺省为全量。 */
+  updateMode?: string;
+  /** 被更新的知识包UUID，首次创建可省略。 */
+  packageId?: string;
   /** 工单稳定UUID。 */
   id: string;
   /** 控制版本，从0递增。 */

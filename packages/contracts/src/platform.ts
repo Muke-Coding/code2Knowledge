@@ -52,6 +52,7 @@ import type {
   AnalysisTask,
   AnalysisPage,
   AnalysisLease,
+  IncrementalClaim,
   Review,
   ReviewPage,
   Reviewer,
@@ -131,6 +132,8 @@ export type {
   AnalysisTask,
   AnalysisPage,
   AnalysisLease,
+  IncrementalInput,
+  IncrementalClaim,
   Review,
   ReviewPage,
   Reviewer,
@@ -258,6 +261,8 @@ interface Payloads {
   AnalysisPage: AnalysisPage;
   /** AnalysisLease公开逆向契约，模型配置不进入平台。 */
   AnalysisLease: AnalysisLease;
+  /** 运行时只读变更检查，不授予正式逆向权限。 */
+  IncrementalClaim: IncrementalClaim;
 
   /** 本人私有候选摘要。 */
   Candidate: Candidate;

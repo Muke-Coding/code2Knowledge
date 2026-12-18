@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.code2knowledge.automation.mapper.UpdatePolicyMapper">
+    <sql id="fields">
+        system_id, tenant_id, owner_id, owner_version, revision, trigger_kind AS "trigger",
+        action_kind AS "action", check_time AS "time", device_id, agent_id, secret_digest, state, COALESCE(next_at &lt;= now(),false) AS triggered
+    </sql>
+
+    <select id="find" resultType="com.code2knowledge.automation.domain.entity.UpdatePolicyDO">
+        SELECT <include refid="fields"/> FROM c2k_update_policy WHERE system_id = #{id}
+        <if test="lock">FOR UPDATE</if>
+    </select>
+
+    <!-- 用数据库时钟计算下一个上海时刻，不依赖主机/数据库时区。 -->
+    <sql id="nextDaily">
+        ((now() AT TIME ZONE 'Asia/Shanghai')::date + check_time::time +
+            CASE WHEN (now() AT TIME ZONE 'Asia/Shanghai')::time &gt;= check_time::time
+                THEN interval '1 day' ELSE interval '0' END) AT TIME ZONE 'Asia/Shanghai'
+    </sql>
+
+    <insert id="save">
+        INSERT INTO c2k_update_policy (system_id,tenant_id,owner_id,owner_version,trigger_kind,
+            action_kind,check_time,device_id,agent_id,secret_digest,state,next_at)
+        SELECT #{systemId},#{tenantId},#{ownerId},#{ownerVersion},#{trigger},#{action},check_time,
+            #{deviceId},#{agentId},#{secretDigest},#{state},
+            CASE WHEN #{trigger}='DAILY' THEN <include refid="nextDaily"/> END
+        FROM (SELECT #{time}::text AS check_time) schedule
+        ON CONFLICT (system_id) DO UPDATE SET owner_id=excluded.owner_id,owner_version=excluded.owner_version,
+            trigger_kind=excluded.trigger_kind,action_kind=excluded.action_kind,check_time=excluded.check_time,
+            device_id=excluded.device_id,agent_id=excluded.agent_id,secret_digest=excluded.secret_digest,
+            next_at=excluded.next_at,state=excluded.state,suspended=false,retry_at=now(),revision=c2k_update_policy.revision+1
+    </insert>
+
+    <select id="repositories" resultType="string">
+        SELECT s.locator FROM c2k_source_system b
+        JOIN c2k_source s ON s.id=b.source_id AND s.tenant_id=b.tenant_id
+        JOIN c2k_system sys ON sys.id=b.system_id AND sys.tenant_id=b.tenant_id
+        WHERE b.system_id=#{id} AND sys.deleted_at IS NULL AND s.deleted_at IS NULL
+            AND s.enabled AND s.kind='REPOSITORY' AND s.branch=#{branch}
+    </select>
+
+    <insert id="recordSignal">
+        INSERT INTO c2k_update_signal (system_id,event_digest,source_id,branch)
+        SELECT b.system_id,#{hash},s.id,#{branch} FROM c2k_source_system b
+        JOIN c2k_source s ON s.id=b.source_id AND s.tenant_id=b.tenant_id
+        WHERE b.system_id=#{id} AND s.locator=#{repo} AND s.branch=#{branch}
+            AND s.enabled AND s.kind='REPOSITORY' AND s.deleted_at IS NULL
+        ON CONFLICT DO NOTHING
+    </insert>
+
+    <!-- 仅读取当前发布的取证关联；单仓库推送不应触发同系统其他仓库的工单。 -->
+    <select id="affected" resultType="string">
+        SELECT DISTINCT sp.package_id FROM c2k_update_signal n
+        JOIN c2k_knowledge_collection c ON c.system_id=n.system_id AND c.deleted_at IS NULL
+        JOIN c2k_knowledge_snapshot_package sp ON sp.release_id=c.active_release_id
+        JOIN c2k_knowledge_release r ON r.id=sp.origin_release_id AND r.tenant_id=c.tenant_id AND r.state='READY'
+        JOIN c2k_candidate a ON a.id=r.candidate_id AND a.tenant_id=r.tenant_id
+        JOIN c2k_task_source ts ON ts.task_id=a.task_id AND ts.source_id=n.source_id AND ts.branch=n.branch
+        WHERE n.system_id=#{id} AND n.pending
+    </select>
+
+    <update id="acknowledge">
+        UPDATE c2k_update_signal SET pending=false WHERE system_id=#{id} AND pending
+    </update>
+
+    <update id="signal">
+        UPDATE c2k_update_policy SET next_at=COALESCE(next_at,now()+interval '15 seconds'),
+            state=CASE WHEN suspended THEN state ELSE '已收到仓库更新' END
+        WHERE system_id=#{id}
+    </update>
+
+    <sql id="ready">
+        NOT suspended AND trigger_kind!='MANUAL' AND retry_at &lt;= now()
+        AND (next_at &lt;= now() OR EXISTS (SELECT 1 FROM c2k_update_queue q WHERE q.system_id=p.system_id))
+    </sql>
+
+    <select id="due" resultType="com.code2knowledge.automation.domain.entity.UpdatePolicyDO">
+        SELECT <include refid="fields"/> FROM c2k_update_policy p WHERE <include refid="ready"/> ORDER BY retry_at
+    </select>
+
+    <select id="claim" resultType="com.code2knowledge.automation.domain.entity.UpdatePolicyDO">
+        SELECT <include refid="fields"/> FROM c2k_update_policy p WHERE system_id=#{id} AND <include refid="ready"/>
+        FOR UPDATE SKIP LOCKED
+    </select>
+
+    <select id="busy" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM c2k_task t JOIN c2k_task_attempt a
+            ON t.id=a.task_id AND t.attempt_number=a.number
+            WHERE t.device_id=#{deviceId} AND t.tenant_id=#{tenantId} AND a.state IN ('QUEUED','RUNNING'))
+            OR EXISTS (SELECT 1 FROM c2k_incremental WHERE device_id=#{deviceId}
+                AND tenant_id=#{tenantId} AND state='CHECKING')
+    </select>
+
+    <delete id="clear">
+        DELETE FROM c2k_update_queue WHERE system_id=#{id}
+    </delete>
+
+    <insert id="enqueue">
+        INSERT INTO c2k_update_queue (system_id,package_id,origin_release_id,request_id) VALUES
+        <foreach collection="items" item="item" separator=",">
+            (#{id},#{item.packageId},#{item.originReleaseId},#{item.requestId})
+        </foreach>
+        ON CONFLICT (system_id,package_id) DO UPDATE SET origin_release_id=excluded.origin_release_id,
+            request_id=excluded.request_id,checking=false
+    </insert>
+
+    <select id="queue" resultType="com.code2knowledge.automation.domain.entity.UpdateQueueDO">
+        SELECT package_id,origin_release_id,request_id,checking FROM c2k_update_queue WHERE system_id=#{id}
+        ORDER BY checking DESC,package_id
+    </select>
+
+    <update id="checking">
+        UPDATE c2k_update_queue SET checking=true, request_id=#{request} WHERE system_id=#{id} AND package_id=#{pack}
+    </update>
+
+    <delete id="finish">
+        DELETE FROM c2k_update_queue WHERE system_id=#{id} AND package_id=#{pack}
+    </delete>
+
+    <update id="consume">
+        UPDATE c2k_update_policy SET next_at=CASE WHEN trigger_kind='DAILY' THEN <include refid="nextDaily"/> END
+        WHERE system_id=#{id}
+    </update>
+
+    <update id="progress">
+        UPDATE c2k_update_policy SET state=#{state},retry_at=now()+#{delay}*interval '1 second',suspended=#{suspend}
+        WHERE system_id=#{policy.systemId} AND revision=#{policy.revision}
+    </update>
+</mapper>

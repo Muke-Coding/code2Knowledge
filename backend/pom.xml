@@ -46,7 +46,10 @@
   <profiles><profile><id>platform-test</id><build><plugins><plugin>
     <groupId>org.apache.maven.plugins</groupId><artifactId>maven-failsafe-plugin</artifactId>
     <executions><execution><goals><goal>integration-test</goal><goal>verify</goal></goals></execution></executions>
-    <configuration><skipITs>false</skipITs><skipTests>false</skipTests><failIfNoTests>true</failIfNoTests></configuration>
+    <configuration>
+      <!-- 集成测试共用隔离数据库，释放旧上下文，防止不同配置的后台索引器争抢同一发布任务。 -->
+      <systemPropertyVariables><spring.test.context.cache.maxSize>1</spring.test.context.cache.maxSize></systemPropertyVariables>
+      <skipITs>false</skipITs><skipTests>false</skipTests><failIfNoTests>true</failIfNoTests></configuration>
   </plugin></plugins></build></profile><profile><id>coverage</id><build><plugins><plugin>
     <!-- 覆盖率仅在显式profile启用；同一轮单测与集成测试追加到同一文件，clean防止上轮命中污染。 -->
     <groupId>org.jacoco</groupId><artifactId>jacoco-maven-plugin</artifactId><version>0.8.13</version>

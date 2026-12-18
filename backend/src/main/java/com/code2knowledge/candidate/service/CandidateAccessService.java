@@ -30,6 +30,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Profile("platform")
 @RequiredArgsConstructor
 public class CandidateAccessService {
+    /** 以可信任务关联固定增量版本。 */
+    private final com.code2knowledge.incremental.mapper.IncrementalMapper updates;
+
     /** 系统归属统一校验。 */
     private final com.code2knowledge.knowledge.service.SystemKnowledgeService systemKnowledge;
 
@@ -358,6 +361,24 @@ public class CandidateAccessService {
         if (receipt != null) {
             com.code2knowledge.task.domain.entity.TaskDO task =
                     taskSources.execution(device, receipt);
+            var update = updates.task(receipt.getTaskId());
+            if (update != null && "UPDATE".equals(update.getMode())) {
+                try {
+                    var targets = json.readTree(update.getTargets());
+                    if (bindings.size() != targets.size()
+                            || bindings.stream()
+                                    .anyMatch(
+                                            b ->
+                                                    !Objects.equals(
+                                                            b.getCommit(),
+                                                            targets.path(b.getRepository())
+                                                                    .asText())))
+                        throw new ApiException(409, "TARGET_CHANGED", "候选提交与本次固定版本不一致");
+                } catch (com.fasterxml.jackson.core.JsonProcessingException bad) {
+                    throw new ApiException(409, "TARGET_CHANGED", "目标提交不可读取");
+                }
+            }
+
             String commit =
                     bindings.stream()
                             .filter(item -> "code".equals(item.getKind()))

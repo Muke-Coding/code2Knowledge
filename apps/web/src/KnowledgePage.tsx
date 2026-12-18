@@ -2,6 +2,7 @@
 import { useSystemScope } from './SystemScope';
 import './reading-workspace.css';
 import PublishedKnowledgeReader from './PublishedKnowledgeReader';
+import KnowledgeUpdates from './KnowledgeUpdates';
 import KnowledgeExport from './KnowledgeExport';
 import KnowledgeSystemBinding from './KnowledgeSystemBinding';
 import OperationNotice from './OperationNotice';
@@ -147,6 +148,16 @@ function readBusiness(body: string): unknown {
 /** @param props 当前会话 @returns 集合目录、结构化知识阅读及不可变发布历史，关键词检索明确不冒充语义RAG */
 export default function KnowledgePage(props: Props) {
   const { systemId: scopeId } = useSystemScope();
+  const [updates, setUpdates] = useState<KnowledgeCollection | null>(null);
+  const updateTrigger = useRef<HTMLElement | null>(null);
+  const canUpdate = [
+    'analysis.create',
+    'analysis.read',
+    'source.analyze',
+    'device.read',
+    'knowledge.read',
+    'knowledge.evidence.read',
+  ].every((permission) => props.session.permissions.includes(permission));
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [params, setParams] = useSearchParams(),
     selected = params.get('collection') ?? '';
@@ -430,6 +441,16 @@ export default function KnowledgePage(props: Props) {
   }
   return (
     <section className="knowledge-page">
+      {canUpdate && updates && (
+        <KnowledgeUpdates
+          key={updates.id}
+          collection={updates}
+          onClose={() => {
+            setUpdates(null);
+            requestAnimationFrame(() => updateTrigger.current?.focus());
+          }}
+        />
+      )}
       {importing && <KnowledgeImport onClose={closeImport} />}
       <header className={`page-heading${selected ? ' has-record-heading' : ''}`}>
         {selected ? (
@@ -684,13 +705,24 @@ export default function KnowledgePage(props: Props) {
                 title: <span className="table-action-heading">操作</span>,
                 className: 'table-action-cell',
                 key: 'actions',
-                width: 160,
+                width: canUpdate ? 182 : 160,
                 fixed: 'right',
                 render: (_: unknown, row: KnowledgeCollection) => (
                   <Space size={0}>
                     <Button type="link" onClick={() => open(row)}>
                       打开
                     </Button>
+                    {canUpdate && row.systemId && row.activeReleaseId && (
+                      <Button
+                        type="link"
+                        onClick={(e) => {
+                          updateTrigger.current = e.currentTarget;
+                          setUpdates(row);
+                        }}
+                      >
+                        更新知识
+                      </Button>
+                    )}
                     {!row.systemId &&
                       props.session.permissions.includes('knowledge.grant') &&
                       props.session.permissions.includes('catalog.update') && (

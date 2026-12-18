@@ -46,4 +46,10 @@ public class AnalysisLeaseVO {
 
     /** 固定执行CLI；无领取为空字符串，历史任务为legacy，不携带模型或身份。 */
     String agentId;
+
+    /** 固定提交及审核副本，普通任务省略。 */
+    @com.fasterxml.jackson.annotation.JsonInclude(
+            com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    @lombok.ToString.Exclude
+    java.util.Map<String, Object> incremental;
 }

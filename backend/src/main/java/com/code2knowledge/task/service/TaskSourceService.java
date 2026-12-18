@@ -19,6 +19,9 @@ import org.springframework.stereotype.Service;
 @Profile("platform")
 @RequiredArgsConstructor
 public class TaskSourceService {
+    /** 以可信任务关联固定增量版本。 */
+    private final com.code2knowledge.incremental.service.BaselineService bases;
+
     /** 不可变逆向来源。 */
     private final AnalysisMapper analyses;
 
@@ -37,6 +40,7 @@ public class TaskSourceService {
      */
     public boolean eligible(TaskDO task) {
         if ("PREFLIGHT".equals(task.getKind())) return true;
+        if (!bases.eligible(task.getId())) return false;
         for (AnalysisSourceVO expected : analyses.sources(task.getId())) {
             SourceVO current =
                     sources.visible(

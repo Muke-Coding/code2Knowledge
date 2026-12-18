@@ -95,6 +95,8 @@ export function MainbotValue(props: {
       'description',
       'state',
       'status',
+      'changedFiles',
+      'checkedAt',
       'reviewState',
       'publicationState',
       'branch',

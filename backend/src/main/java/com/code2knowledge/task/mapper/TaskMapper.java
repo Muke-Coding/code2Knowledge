@@ -101,9 +101,12 @@ public interface TaskMapper {
      * @param tenantId 当前企业
      * @param ownerId 本人成员
      * @param deviceId 私有设备
+     * @param incremental 运行时支持增量协议
      * @return 仅逆向的待领尝试，容量与预检共用
      */
     List<TaskDO> pendingAnalysis(
+            /** 是否支持增量知识包。 */
+            @Param("incremental") boolean incremental,
             @Param("tenantId") String tenantId,
             @Param("ownerId") String ownerId,
             @Param("deviceId") String deviceId);

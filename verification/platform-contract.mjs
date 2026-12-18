@@ -22,6 +22,8 @@ function fieldType(field) {
   }
   if (field.enum) return field.enum.map((value) => JSON.stringify(value)).join(' | ');
   if (field.type === 'array') return `(${fieldType(field.items)})[]`;
+  if (field.type === 'object' && field.additionalProperties?.type === 'string')
+    return 'Record<string, string>';
   if (field.type === 'object' && field.additionalProperties === true)
     return 'Record<string, unknown>';
   if (field.type === 'integer') return 'number';

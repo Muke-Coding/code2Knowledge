@@ -1,8 +1,9 @@
 /** 结构化知识执行回归；隔离原文、真实MCP和共享内核验证证据、对象、派生映射及同输入恢复，不调用外部模型。 */
 import type { GeneratedAsset } from './agent-execution.js';
+import { once } from 'node:events';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, rm, cp, readdir } from 'node:fs/promises';
+import { realpath, mkdtemp, mkdir, readFile, writeFile, rm, cp, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { parseAsset } from '@code2knowledge/kernel';
@@ -433,6 +434,231 @@ await test('多仓库与转换资料的证据独立登记，保留各自固定�
     assert.equal(resolved[2]!.document_id, 'spec');
     assert.equal(resolved[2]!.sha256, 'c'.repeat(64));
     assert.equal(resolved[2]!.locator, '转换文本第1-2行');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+await test('已审核包增量合并：未改的证据在新提交重读，旧审核不沿用，未受影响对象不能覆盖，旧证据阻断发布', async () => {
+  const { seedIncremental } = await import('./incremental-merge.js');
+  const { confirmAsset } = await import('./review-assets.js');
+  const root = await mkdtemp(join(tmpdir(), 'c2k-delta-'));
+  try {
+    const ws = await workspaceAt(root);
+    const previous = [];
+    for (const path of [...ws.outputs, 'rules/maintenance.yaml', 'ontology/types.yaml']) {
+      const content = await readFile(join(ws.output, path), 'utf8');
+      previous.push({
+        path,
+        content: ws.outputs.includes(path)
+          ? confirmAsset(
+              { path, content, sha256: '' },
+              { reviewer: 'human', reviewed_at: '2026-12-01T00:00:00Z', basis: '测试审核' },
+            )
+          : content,
+      });
+      await writeFile(join(ws.output, path), content.replaceAll('a'.repeat(40), 'b'.repeat(40)));
+    }
+    const delta = {
+      archive: (await knowledgeZip(previous)).toString('base64'),
+      base: { 'fixture-core': 'a'.repeat(40) },
+      targets: { 'fixture-core': 'b'.repeat(40) },
+    };
+    ws.sources![0]!.commit = 'b'.repeat(40);
+    await seedIncremental(ws, delta, [{ kind: 'A', path: 'fixture-core/new.ts' }]);
+    assert.equal((await checkObjects(ws)).valid, true);
+    const content = await readFile(join(ws.output, 'domains/rules.yaml'), 'utf8');
+    assert.ok(
+      content.includes('金额为正') &&
+        content.includes('b'.repeat(40)) &&
+        !content.includes('confirmed'),
+    );
+    assert.equal((await evidenceRegistry(ws)).size, 1);
+    await assert.rejects(
+      knowledgeTool(ws, 'write_object', {
+        path: 'domains/rules.yaml',
+        collection: 'rules',
+        object: { id: 'RULE:refund:positive', remove: true },
+      }),
+      /未命中/,
+    );
+    await seedIncremental(ws, delta, [{ kind: 'M', path: 'fixture-core/refund.js' }]);
+    assert.ok(ws.delta?.impacted.includes('RULE:refund:positive'));
+    assert.equal((await checkObjects(ws)).valid, false);
+    await knowledgeTool(ws, 'write_object', {
+      path: 'domains/rules.yaml',
+      collection: 'rules',
+      object: { id: 'RULE:refund:positive', remove: true },
+    });
+    assert.deepEqual(
+      parseAsset(
+        'domains/rules.yaml',
+        await readFile(join(ws.output, 'domains/rules.yaml'), 'utf8'),
+      ).value.rules,
+      [],
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+await test('设备工作进程用真实Git差异更新已审核包：模拟Agent读取新增文件、追加对象并保留原规则', async () => {
+  const { confirmAsset } = await import('./review-assets.js');
+  const { claudeSdkFixture } = await import('./claude-sdk-fixture.test.js');
+  const { execFileSync, fork } = await import('node:child_process');
+  const { randomUUID } = await import('node:crypto');
+  const root = await mkdtemp(join(tmpdir(), 'c2k-delta-worker-'));
+  try {
+    const ws = await workspaceAt(root);
+    const alias = 'fixture-core',
+      repository = await realpath(join(ws.materials, 'code', alias));
+    /** @param args 测试仓库操作参数 @returns 本机隔离Git输出 */
+    function git(...args: string[]): string {
+      return execFileSync(
+        'git',
+        [
+          '-C',
+          repository,
+          '-c',
+          'user.name=Test',
+          '-c',
+          'user.email=test@example.invalid',
+          '-c',
+          'commit.gpgsign=false',
+          ...args,
+        ],
+        { encoding: 'utf8' },
+      ).trim();
+    }
+    git('init', '-q', '-b', 'main');
+    git('add', '.');
+    git('commit', '-qm', 'initial');
+    const base = git('rev-parse', 'HEAD');
+    await writeFile(join(repository, 'new.ts'), 'export const added = true;\n');
+    git('add', '.');
+    git('commit', '-qm', 'add');
+    const target = git('rev-parse', 'HEAD');
+    const previous = [];
+    for (const path of [...ws.outputs, 'rules/maintenance.yaml', 'ontology/types.yaml']) {
+      const content = (await readFile(join(ws.output, path), 'utf8')).replaceAll(
+        'a'.repeat(40),
+        base,
+      );
+      previous.push({
+        path,
+        content: ws.outputs.includes(path)
+          ? confirmAsset(
+              { path, content, sha256: '' },
+              { reviewer: 'human', reviewed_at: '2026-12-01T00:00:00Z', basis: '历史审核依据' },
+            )
+          : content,
+      });
+    }
+    const archive = await knowledgeZip(previous);
+    assert.ok((await readSkillBytes(archive)).files.some((f) => f.content.includes('confirmed')));
+    const directory = join(root, 'job'),
+      executable = join(root, 'claude-fixture'),
+      secretFile = join(root, 'key');
+    await mkdir(directory);
+    await writeFile(secretFile, 'synthetic-dedicated-key', { mode: 0o600 });
+    await writeFile(
+      executable,
+      claudeSdkFixture(`#!${process.execPath}
+if(process.argv.includes('--version')){console.log('2.1.270 (Claude Code)');process.exit(0)}
+process.stdin.on('end',async()=>{
+ const fs=require('node:fs'),{knowledgeTool}=await import(${JSON.stringify(new URL('./knowledge-workspace.js', import.meta.url).href)});
+ const ws=JSON.parse(fs.readFileSync(process.env.C2K_KNOWLEDGE_WORKSPACE,'utf8'));
+ if(ws.resumePath || !(await knowledgeTool(ws,'list_files',{changesOnly:true})).includes('new.ts'))process.exit(4);
+ await knowledgeTool(ws,'read_file',{path:'code/fixture-core/new.ts'});
+ const path='domains/claims.yaml';const claim=JSON.parse(JSON.parse(await knowledgeTool(ws,'read_asset',{path})).content).claims[0];
+ await knowledgeTool(ws,'write_object',{path,collection:'claims',object:{...claim,id:'CLAIM:refund:added',name:'新增开关的生产使用情况待确认'}});
+ console.log('已完成增量分析');
+});`),
+      { mode: 0o700 },
+    );
+    const sourceId = randomUUID(),
+      input = join(directory, 'analysis.json');
+    await writeFile(
+      input,
+      JSON.stringify({
+        directory,
+        profile: {
+          executable,
+          version: '2.1.270',
+          endpoint: 'http://127.0.0.1:1',
+          model: 'synthetic-only',
+          secretFile,
+        },
+        permits: [
+          {
+            sourceId,
+            code: {
+              sourceId,
+              deviceId: randomUUID(),
+              server: 'http://127.0.0.1:1',
+              revision: 0,
+              repository,
+            },
+          },
+        ],
+        lease: {
+          available: true,
+          agentId: 'claude',
+          taskId: randomUUID(),
+          attemptId: randomUUID(),
+          leaseId: randomUUID(),
+          fence: 1,
+          sourceId,
+          sourceRevision: 0,
+          branch: 'main',
+          product: 'fixture',
+          domain: 'refund',
+          scope: '增量回归',
+          documentsChoice: 'NONE',
+          sources: [
+            {
+              sourceId,
+              revision: 0,
+              alias,
+              kind: 'REPOSITORY',
+              branch: 'main',
+              locator: 'https://example.invalid/repo.git',
+              directorySelectionId: '',
+              paths: [],
+            },
+          ],
+          incremental: {
+            base: { [alias]: base },
+            targets: { [alias]: target },
+            archive: archive.toString('base64'),
+          },
+        },
+      }),
+      { mode: 0o600 },
+    );
+    const child = fork(new URL('./analysis-worker.js', import.meta.url), [input], {
+      silent: true,
+      execArgv: [],
+    });
+    const messages: unknown[] = [];
+    child.on('message', (message) =>
+      messages.push(
+        typeof message === 'object' &&
+          message &&
+          'data' in message &&
+          typeof message.data === 'string'
+          ? Buffer.from(message.data, 'base64').toString()
+          : message,
+      ),
+    );
+    const [code] = await once(child, 'close');
+    assert.equal(code, 0, JSON.stringify(messages).slice(-1800));
+    const result = await readSkillBytes(await readFile(join(directory, 'result.zip')));
+    const text = result.files.map((f) => f.content).join('\n');
+    for (const value of ['金额为正', 'CLAIM:refund:risk', 'CLAIM:refund:added', target, 'pending'])
+      assert.ok(text.includes(value), value);
+    for (const value of [base, 'confirmed', '历史审核依据'])
+      assert.ok(!text.includes(value), value);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

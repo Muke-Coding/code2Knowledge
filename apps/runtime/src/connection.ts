@@ -42,7 +42,7 @@ export function serverOrigin(value: string): string {
   return url.origin;
 }
 /**
- * 发送专用协议请求，禁止重定向并限制响应32KiB；设备端不接受Cookie身份。
+ * 发送专用协议请求，禁止重定向并限制普通响应32KiB；仅逆向租约可携带8MiB基准包的Base64；设备端不接受Cookie身份。
  * @param origin 已验证的平台origin，不为空。
  * @param path 固定设备协议路径，不为空。
  * @param options 请求体/头，不在日志打印。
@@ -50,12 +50,13 @@ export function serverOrigin(value: string): string {
  * @throws {ConnectionFailure} 网络、超时、状态、正文或格式不合法时失败。
  */
 async function request(origin: string, path: string, options: RequestInit): Promise<unknown> {
+  const analysis = path === '/runtime/v1/analyses/claim';
   try {
     const response = await fetch(new URL(path, origin), {
       ...options,
       method: 'POST',
       redirect: 'error',
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(analysis ? 90000 : 5000),
       credentials: 'omit',
     });
     if (!response.ok) {
@@ -71,7 +72,7 @@ async function request(origin: string, path: string, options: RequestInit): Prom
         const part = await reader.read();
         if (part.done) break;
         length += part.value.length;
-        if (length > 32768) throw new ConnectionFailure(0);
+        if (length > (analysis ? 12 * 1024 * 1024 : 32768)) throw new ConnectionFailure(0);
         chunks.push(part.value);
       }
     } finally {
@@ -179,7 +180,7 @@ export async function claimAnalysis(origin: string, token: string) {
     'AnalysisLease',
     await request(serverOrigin(origin), '/runtime/v1/analyses/claim', {
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ version: '4' }),
+      body: JSON.stringify({ version: '4', incremental: true }),
     }),
   );
 }
@@ -277,4 +278,33 @@ export async function reportAgentInventory(
       body: JSON.stringify({ agents }),
     }),
   );
+}
+
+/** @param origin 平台地址 @param token 设备专用身份 @returns 低优先级的变更检查；旧服务无端点时按空请求处理 @throws {ConnectionFailure} 授权或协议失败 */
+export async function claimIncremental(origin: string, token: string) {
+  try {
+    return parsePlatform(
+      'IncrementalClaim',
+      await request(serverOrigin(origin), '/runtime/v1/incremental/claim', {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+    );
+  } catch (error) {
+    if (error instanceof ConnectionFailure && error.status === 404) return null;
+    if (error instanceof ConnectionFailure) throw error;
+    throw new ConnectionFailure(0);
+  }
+}
+/** @param origin 平台地址 @param token 设备专用身份 @param result 本轮聚合变化，不含源码、路径或Git差异 @returns 平台接受时完成 @throws {ConnectionFailure} 身份或检查租约失效 */
+export async function reportIncremental(
+  origin: string,
+  token: string,
+  result: import('./incremental.js').ChangeResult,
+): Promise<void> {
+  const response = await request(serverOrigin(origin), '/runtime/v1/incremental/result', {
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(result),
+  });
+  if (!response || typeof response !== 'object' || !('ok' in response) || response.ok !== true)
+    throw new ConnectionFailure(0);
 }

@@ -46,6 +46,7 @@ public class PlatformSecurityConfiguration {
                                                 "/api/v1/mcp-endpoints/*/rotate",
                                                 "/api/v1/mcp-endpoints/*/removal",
                                                 "/api/v1/knowledge",
+                                                "/api/v1/incremental/**",
                                                 "/api/v1/knowledge/**",
                                                 "/api/v1/workorders",
                                                 "/api/v1/workorders/*",
