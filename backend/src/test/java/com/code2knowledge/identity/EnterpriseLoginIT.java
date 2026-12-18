@@ -133,12 +133,12 @@ class EnterpriseLoginIT {
                                     .param("username", member)
                                     .param("password", "Test-Only-Password-2026"))
                     .andExpect(status().isUnauthorized());
-            String password = "业务验证";
+            String password = "业务验证", fresh = uid + "2";
             java.util.concurrent.CompletableFuture<Void> binds =
                     java.util.concurrent.CompletableFuture.runAsync(
                             () -> {
                                 try {
-                                    for (int i = 0; i < 7; i++)
+                                    for (int i = 0; i < 10; i++)
                                         try (java.net.Socket peer = server.accept()) {
                                             peer.setSoTimeout(4000);
                                             java.io.InputStream stream = peer.getInputStream();
@@ -152,7 +152,7 @@ class EnterpriseLoginIT {
                                             assertTrue(
                                                     value.contains(
                                                             "uid="
-                                                                    + uid
+                                                                    + (i < 3 ? fresh : uid)
                                                                     + ",ou=employees,ou=users,DC=LYF,DC=COM"));
                                             byte status =
                                                     (byte) (value.endsWith(password) ? 0 : 49);
@@ -167,6 +167,55 @@ class EnterpriseLoginIT {
                                     throw new IllegalStateException(ex);
                                 }
                             });
+            mvc.perform(
+                            post("/api/v1/auth/login")
+                                    .with(csrf())
+                                    .param("username", fresh)
+                                    .param("password", "wrong"))
+                    .andExpect(status().isUnauthorized());
+            assertEquals(
+                    0,
+                    db.queryForObject(
+                            "SELECT count(*) FROM c2k_account WHERE ldap_uid=?",
+                            Integer.class,
+                            fresh));
+            for (int round = 0; round < 2; round++) {
+                MockHttpSession created =
+                        (MockHttpSession)
+                                mvc.perform(
+                                                post("/api/v1/auth/login")
+                                                        .with(csrf())
+                                                        .param("username", fresh)
+                                                        .param("password", password))
+                                        .andExpect(status().isOk())
+                                        .andReturn()
+                                        .getRequest()
+                                        .getSession(false);
+                String key =
+                        call(created, get("/api/v1/auth/session"), Map.of(), 200)
+                                .get("id")
+                                .asText();
+                assertEquals(
+                        1,
+                        db.queryForObject(
+                                "SELECT count(*) FROM c2k_account WHERE ldap_uid=? AND id=? AND role='MEMBER'",
+                                Integer.class,
+                                fresh,
+                                key));
+                assertEquals(
+                        1 - round,
+                        db.queryForObject(
+                                "SELECT count(*) FROM c2k_member_role m JOIN c2k_role r ON m.role_id=r.id WHERE m.member_id=? AND r.builtin_key='OPERATOR'",
+                                Integer.class,
+                                key));
+                assertEquals(
+                        0,
+                        db.queryForObject(
+                                "SELECT count(*) FROM c2k_member_department WHERE member_id=?",
+                                Integer.class,
+                                key));
+                db.update("DELETE FROM c2k_member_role WHERE member_id=?", key);
+            }
             MockHttpSession employee =
                     (MockHttpSession)
                             mvc.perform(

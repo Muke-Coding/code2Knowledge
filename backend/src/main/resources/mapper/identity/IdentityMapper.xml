@@ -113,4 +113,9 @@
         UPDATE c2k_account SET ldap_uid = #{uid}, password_hash = '!'
         WHERE id = #{id} AND ldap_uid IS NULL AND enabled AND role = 'MEMBER' AND deleted_at IS NULL
     </update>
+
+    <!-- 不按可编辑的角色名称匹配，也不使用全局模板。 -->
+    <select id="operatorRole" resultType="string">
+        SELECT id FROM c2k_role WHERE tenant_id = #{tenantId} AND built_in AND builtin_key = 'OPERATOR'
+    </select>
 </mapper>

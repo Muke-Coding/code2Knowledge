@@ -11,6 +11,11 @@ import org.apache.ibatis.annotations.Param;
 @Mapper
 public interface IdentityMapper {
     /**
+     * @param tenantId 受信任的引导企业标识 @return 企业内置操作员角色标识，缺失为null
+     */
+    String operatorRole(@Param("tenantId") String tenantId);
+
+    /**
      * @param login 工号或未绑定的本地登录名 @return 可认证账户，不存在为null
      */
     AccountDO login(@Param("login") String login);

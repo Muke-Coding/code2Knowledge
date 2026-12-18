@@ -2,6 +2,7 @@ package com.code2knowledge.identity.security;
 
 import com.code2knowledge.common.exception.ApiException;
 import com.code2knowledge.identity.mapper.IdentityMapper;
+import com.code2knowledge.identity.service.EmployeeEnrollmentService;
 import com.code2knowledge.identity.service.EnterpriseDirectory;
 import org.springframework.context.annotation.Profile;
 import org.springframework.security.authentication.*;
@@ -23,6 +24,9 @@ public class EmployeeAuthenticationProvider implements AuthenticationProvider {
     /** 企业认证与解锁共用限流。 */
     private final EnterpriseDirectory directory;
 
+    /** 仅在未登记工号首次通过企业认证时调用。 */
+    private final EmployeeEnrollmentService enrollment;
+
     /**
      * @param type 认证请求类型 @return 仅处理表单登录
      */
@@ -40,6 +44,18 @@ public class EmployeeAuthenticationProvider implements AuthenticationProvider {
         var account = mapper.login(request.getName());
         String raw = (String) request.getCredentials();
         try {
+            String uid = request.getName();
+            if (account == null
+                    && uid.matches("[0-9]{3,32}")
+                    && !mapper.occupied(uid, "")
+                    && directory.verify(uid, raw)) {
+                account = enrollment.enroll(uid);
+                if (account != null) {
+                    LocalPrincipal principal = new LocalPrincipal(account);
+                    return UsernamePasswordAuthenticationToken.authenticated(
+                            principal, null, principal.getAuthorities());
+                }
+            }
             if (account != null
                     && account.isEnabled()
                     && raw != null
