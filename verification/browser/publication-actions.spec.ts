@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 async function mount(page: Page): Promise<void> {
   await page.goto('/diagnostics');
   await page.evaluate(async () => {
-    const path = '/src/PublishKnowledge.tsx';
+    const path = '/src/features/knowledge/PublishKnowledge.tsx';
     const source = await (await fetch(path)).text();
     const reactPath = source.match(/"([^"]*\/react\.js\?[^"]*)"/)?.[1];
     const routerPath = source.match(/"([^"]*\/react-router-dom\.js\?[^"]*)"/)?.[1];
@@ -15,7 +15,7 @@ async function mount(page: Page): Promise<void> {
     const ReactDOM = (await import(domPath)).default;
     const { BrowserRouter } = await import(routerPath);
     const Publish = (await import(path)).default;
-    const themePath = '/src/AppearanceProvider.tsx';
+    const themePath = '/src/app/AppearanceProvider.tsx';
     const Theme = (await import(themePath)).default;
     const old = document.getElementById('root');
     if (old) old.hidden = true;

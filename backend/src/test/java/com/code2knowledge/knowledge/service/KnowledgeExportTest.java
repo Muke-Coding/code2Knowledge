@@ -33,10 +33,13 @@ class KnowledgeExportTest {
             new com.code2knowledge.candidate.domain.entity.CandidateDO();
 
     /** 真实导出方法使用临时ZIP，不访问真实对象存储。 */
-    private final KnowledgeService service =
-            new KnowledgeService(
-                    null, null, null, snapshots, null, null, reader, null, identity, mapper, null,
-                    null, null, null);
+    private final KnowledgeContentService service =
+            new KnowledgeContentService(
+                    snapshots,
+                    reader,
+                    null,
+                    identity,
+                    new KnowledgeAccessService(identity, mapper));
 
     /**
      * 初始化可读集合；两个同名包仍按稳定ID分别导出。

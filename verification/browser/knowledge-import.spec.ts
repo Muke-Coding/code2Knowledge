@@ -158,7 +158,7 @@ async function mount(
   await page.goto('/diagnostics');
   await page.evaluate(
     async ({ permissions, initial }) => {
-      const path = '/src/KnowledgePage.tsx';
+      const path = '/src/features/knowledge/KnowledgePage.tsx';
       const code = await (await fetch(path)).text();
       const reactPath = code.match(/"([^"]*\/react\.js\?[^"]*)"/)?.[1];
       const routerPath = code.match(/"([^"]*\/react-router-dom\.js\?[^"]*)"/)?.[1];
@@ -167,7 +167,7 @@ async function mount(
       const domPath = `/node_modules/.vite/deps/react-dom_client.js${new URL(reactPath, location.origin).search}`;
       const ReactDOM = (await import(domPath)).default;
       const { BrowserRouter } = await import(routerPath);
-      const appearancePath = '/src/AppearanceProvider.tsx';
+      const appearancePath = '/src/app/AppearanceProvider.tsx';
       const AppearanceProvider = (await import(appearancePath)).default;
       const KnowledgePage = (await import(path)).default;
       document.getElementById('root')?.remove();
@@ -367,6 +367,7 @@ test('知识条目链接保留搜索上下文，后退忽略迟到证据', async
     .filter({ hasText: '规则B' })
     .getByRole('button', { name: '阅读', exact: true })
     .click();
+  await expect(page.getByRole('heading', { name: '规则B', exact: true })).toBeVisible();
   let finish: (() => void) | undefined;
   const waiting = new Promise<void>((resolve) => {
     finish = resolve;

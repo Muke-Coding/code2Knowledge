@@ -41,7 +41,7 @@ async function project(page: Page, samples: Sample[], split = false) {
 /** @param page 已加载同源环境的页面 @param running 是否模拟执行中 @returns 挂载实际日志组件，不替换生产路由或会话权限 */
 async function mount(page: Page, running = false): Promise<void> {
   await page.evaluate(async (running) => {
-    const path = '/src/ExecutionOutput.tsx';
+    const path = '/src/features/workorders/ExecutionOutput.tsx';
     const source = await (await fetch(path)).text();
     const reactPath = source.match(/"([^"]*\/react\.js\?[^"]*)"/)?.[1];
     if (!reactPath) throw new Error('Vite React入口不可用');
@@ -49,7 +49,7 @@ async function mount(page: Page, running = false): Promise<void> {
     const domPath = `/node_modules/.vite/deps/react-dom_client.js${new URL(reactPath, location.origin).search}`;
     const ReactDOM = (await import(domPath)).default;
     const Output = (await import(path)).default;
-    const themePath = '/src/AppearanceProvider.tsx';
+    const themePath = '/src/app/AppearanceProvider.tsx';
     const AppearanceProvider = (await import(themePath)).default;
     const existing = document.getElementById('root');
     if (existing) existing.hidden = true;

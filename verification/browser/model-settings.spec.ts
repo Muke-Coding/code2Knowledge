@@ -5,14 +5,14 @@ async function mount(page: Page, width: number): Promise<void> {
   await page.setViewportSize({ width, height: 900 });
   await page.goto('/diagnostics');
   await page.evaluate(async () => {
-    const path = '/src/ModelsPage.tsx';
+    const path = '/src/features/identity/ModelsPage.tsx';
     const source = await (await fetch(path)).text();
     const reactPath = source.match(/"([^"]*\/react\.js\?[^"]*)"/)?.[1];
     if (!reactPath) throw new Error('缺少组件依赖');
     const React = (await import(reactPath)).default;
     const domPath = `/node_modules/.vite/deps/react-dom_client.js${new URL(reactPath, location.origin).search}`;
     const ReactDOM = (await import(domPath)).default;
-    const themePath = '/src/AppearanceProvider.tsx';
+    const themePath = '/src/app/AppearanceProvider.tsx';
     const Theme = (await import(themePath)).default;
     const View = (await import(path)).default;
     const old = document.getElementById('root');

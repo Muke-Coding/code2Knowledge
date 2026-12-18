@@ -21,7 +21,17 @@ execFileSync('docker', ['exec', containerName, 'createdb', '-U', 'code2knowledge
   stdio: 'ignore',
 });
 try {
-  const build = await run('mvn', ['-B', '-f', 'backend/pom.xml', 'verify'], env);
+  const build = await run(
+    process.platform === 'win32' ? 'cmd.exe' : './mvnw',
+    [
+      ...(process.platform === 'win32' ? ['/d', '/s', '/c', 'mvnw.cmd'] : []),
+      '-B',
+      '-f',
+      'backend/pom.xml',
+      'verify',
+    ],
+    env,
+  );
   // 运行进程使用本轮不可变Jar副本，后续构建不能改写Java尚未懒加载的类。
   if (build === 0) copyFileSync('backend/target/platform-backend-0.1.0-SNAPSHOT.jar', backendJar);
   const types =

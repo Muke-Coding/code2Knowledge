@@ -7,7 +7,7 @@ async function mount(page: Page, width: number, release = 'release'): Promise<vo
   await page.setViewportSize({ width, height: 620 });
   await page.goto('/diagnostics');
   await page.evaluate(async (releaseId) => {
-    const path = '/src/KnowledgeExport.tsx';
+    const path = '/src/features/knowledge/KnowledgeExport.tsx';
     const source = await (await fetch(path)).text();
     const reactPath = source.match(/"([^"]*\/react\.js\?[^"]*)"/)?.[1];
     if (!reactPath) throw new Error('缺少React入口');
@@ -18,9 +18,9 @@ async function mount(page: Page, width: number, release = 'release'): Promise<vo
       )
     ).default;
     const View = (await import(path)).default;
-    const themePath = '/src/AppearanceProvider.tsx';
+    const themePath = '/src/app/AppearanceProvider.tsx';
     const Theme = (await import(themePath)).default;
-    const noticePath = '/src/OperationNotice.tsx';
+    const noticePath = '/src/shared/ui/OperationNotice.tsx';
     const Notice = (await import(noticePath)).OperationNoticeProvider;
     const root = document.createElement('div');
     root.style.cssText = 'padding:16px;';

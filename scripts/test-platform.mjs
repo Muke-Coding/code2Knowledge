@@ -12,8 +12,9 @@ execFileSync('docker', ['exec', containerName, 'createdb', '-U', 'code2knowledge
 });
 try {
   process.exitCode = await run(
-    'mvn',
+    process.platform === 'win32' ? 'cmd.exe' : './mvnw',
     [
+      ...(process.platform === 'win32' ? ['/d', '/s', '/c', 'mvnw.cmd'] : []),
       '-B',
       '-f',
       'backend/pom.xml',

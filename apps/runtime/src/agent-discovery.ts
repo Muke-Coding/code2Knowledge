@@ -1,14 +1,9 @@
 /** 设备CLI发现；仅探测固定白名单命令的版本，不扫描仓库、不读取账号密钥、不执行模型请求。 */
-import { spawn } from 'node:child_process';
 import { accessSync, constants, realpathSync, statSync, mkdtempSync, rmSync } from 'node:fs';
 import { delimiter, join, isAbsolute } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
-import {
-  processBudget,
-  terminateProcess,
-  programInvocation,
-  platformEnvironment,
-} from './platform-process.js';
+import { agentVersion } from './agent-version.js';
+export { agentVersion };
 /** 固定CLI目录；发现不代表适配器已支持执行或账号已获许可。 */
 export const agentCatalog = [
   { id: 'claude', name: 'Claude Code', command: 'claude' },
@@ -57,57 +52,6 @@ export function findAgentCommand(
       }
     }
   return '';
-}
-/** @param executable 已解析本机CLI路径 @param directory 临时空HOME @param path 版本命令所需PATH @returns 有界数字版本，失败为空；三秒超时且stderr不上传 */
-export async function agentVersion(
-  executable: string,
-  directory: string,
-  path = process.env.PATH ?? '',
-): Promise<string> {
-  let program;
-  try {
-    program = programInvocation(executable);
-  } catch {
-    return '';
-  }
-  return new Promise((done) => {
-    const child = spawn(program.executable, [...program.prefix, '--version'], {
-      cwd: directory,
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'ignore'],
-      env: {
-        ...platformEnvironment(directory),
-        PATH: path,
-        HOME: directory,
-        TMPDIR: directory,
-        LANG: 'C.UTF-8',
-        DISABLE_TELEMETRY: '1',
-        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-      },
-    });
-    const cleanup = processBudget(child, 3000);
-    let output = '';
-    let exceeded = false;
-    child.stdout.on('data', (bytes) => {
-      if (Buffer.byteLength(output) + bytes.length > 4096) {
-        exceeded = true;
-        terminateProcess(child);
-      } else output += bytes.toString('utf8');
-    });
-    child.once('error', () => {
-      cleanup();
-      done('');
-    });
-    child.once('close', (code) => {
-      cleanup();
-      const match = output
-        .trim()
-        .match(
-          /^(?:(?:Claude Code|codex-cli|opencode|CodeBuddy|codebuddy)\s+)?v?(\d{1,4}\.\d{1,4}\.\d{1,4})(?:\s+\(Claude Code\))?$/i,
-        );
-      done(code === 0 && !exceeded ? (match?.[1] ?? '') : '');
-    });
-  });
 }
 /** @param path 测试可注入PATH；生产使用当前服务PATH @param userHome 测试可注入用户根；生产使用OS用户目录 @returns 四项安全探测结果；并行有界，无模型调用或登录探测 */
 export async function discoverAgents(

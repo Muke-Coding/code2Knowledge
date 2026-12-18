@@ -1,6 +1,6 @@
 /** Web平台入口；浏览器会话控制受保护路由，客户端隐藏仅为体验，真正权限由每个Java接口实施。 */
-import { SystemScopeProvider } from './SystemScope';
-import OperationNotice from './OperationNotice';
+import { SystemScopeProvider } from './features/systems/SystemScope';
+import OperationNotice from './shared/ui/OperationNotice';
 import {
   HomeOutlined,
   AppstoreOutlined,
@@ -33,35 +33,35 @@ import {
   useLocation,
   useNavigate,
 } from 'react-router-dom';
-import AppearanceProvider from './AppearanceProvider';
-import WorkspaceTools from './WorkspaceTools';
+import AppearanceProvider from './app/AppearanceProvider';
+import WorkspaceTools from './app/WorkspaceTools';
 import { ApiFailure, failureMessage, getSession, lockSession, logout } from './api';
 import { pagePurposes } from './page-purposes';
 import './styles.css';
 import './workspace.css';
 /** 锁屏独立按需加载；锁定后先卸载业务树，加载期间只显示无业务数据占位。 */
-const ScopePicker = lazy(() => import('./ScopePicker'));
-const LockScreen = lazy(() => import('./LockScreen'));
+const ScopePicker = lazy(() => import('./features/systems/ScopePicker'));
+const LockScreen = lazy(() => import('./features/identity/LockScreen'));
 /** 登录表单独立按需加载；未认证时由无业务数据占位承接，避免表单依赖进入工作壳首包。 */
-const LoginPage = lazy(() => import('./LoginPage'));
-const MainbotPage = lazy(() => import('./MainbotPage'));
+const LoginPage = lazy(() => import('./features/identity/LoginPage'));
+const MainbotPage = lazy(() => import('./features/mainbot/MainbotPage'));
 /** 首页侧栏独立加载，仅在已授权首页展示会话入口。 */
-const MainbotNavigation = lazy(() => import('./MainbotNavigation'));
-const ModelsPage = lazy(() => import('./ModelsPage'));
-const KnowledgePage = lazy(() => import('./KnowledgePage'));
-const WorkordersPage = lazy(() => import('./WorkordersPage'));
-const ProfilePage = lazy(() => import('./ProfilePage'));
-const MenusPage = lazy(() => import('./MenusPage'));
-const SystemsPage = lazy(() => import('./SystemsPage'));
-const DevicesPage = lazy(() => import('./DevicesPage'));
-const MembersPage = lazy(() => import('./MembersPage'));
-const ReviewsPage = lazy(() => import('./ReviewsPage'));
-const CandidatesPage = lazy(() => import('./CandidatesPage'));
-const AnalysesPage = lazy(() => import('./AnalysesPage'));
-const TasksPage = lazy(() => import('./TasksPage'));
-const SourcesPage = lazy(() => import('./SourcesPage'));
-const RolesPage = lazy(() => import('./RolesPage'));
-const DiagnosticPage = lazy(() => import('./DiagnosticPage'));
+const MainbotNavigation = lazy(() => import('./features/mainbot/MainbotNavigation'));
+const ModelsPage = lazy(() => import('./features/identity/ModelsPage'));
+const KnowledgePage = lazy(() => import('./features/knowledge/KnowledgePage'));
+const WorkordersPage = lazy(() => import('./features/workorders/WorkordersPage'));
+const ProfilePage = lazy(() => import('./features/identity/ProfilePage'));
+const MenusPage = lazy(() => import('./features/identity/MenusPage'));
+const SystemsPage = lazy(() => import('./features/systems/SystemsPage'));
+const DevicesPage = lazy(() => import('./features/devices/DevicesPage'));
+const MembersPage = lazy(() => import('./features/identity/MembersPage'));
+const ReviewsPage = lazy(() => import('./features/reviews/ReviewsPage'));
+const CandidatesPage = lazy(() => import('./features/reviews/CandidatesPage'));
+const AnalysesPage = lazy(() => import('./features/workorders/AnalysesPage'));
+const TasksPage = lazy(() => import('./features/workorders/TasksPage'));
+const SourcesPage = lazy(() => import('./features/systems/SourcesPage'));
+const RolesPage = lazy(() => import('./features/identity/RolesPage'));
+const DiagnosticPage = lazy(() => import('./features/devices/DiagnosticPage'));
 
 /** 已注册页面的语义图标；按稳定路由绑定，菜单改名、排序或换分组不会丢失图标，尺寸与间距由Ant Design统一管理。 */
 const navigationIcons: Record<string, ReactNode> = {

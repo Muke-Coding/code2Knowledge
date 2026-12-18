@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 async function mount(page: Page, allowed = true): Promise<void> {
   await page.goto('/diagnostics');
   await page.evaluate(async (allowed) => {
-    const source = await (await fetch('/src/DeleteAction.tsx')).text();
+    const source = await (await fetch('/src/shared/ui/DeleteAction.tsx')).text();
     const reactPath = source.match(/"([^"]*\/react\.js\?[^"]*)"/)?.[1];
     if (!reactPath) throw new Error('缺少React入口');
     const React = (await import(reactPath)).default;
@@ -14,9 +14,9 @@ async function mount(page: Page, allowed = true): Promise<void> {
         `/node_modules/.vite/deps/react-dom_client.js${new URL(reactPath, location.origin).search}`
       )
     ).default;
-    const componentPath = '/src/DeleteAction.tsx';
+    const componentPath = '/src/shared/ui/DeleteAction.tsx';
     const DeleteAction = (await import(componentPath)).default;
-    const themePath = '/src/AppearanceProvider.tsx';
+    const themePath = '/src/app/AppearanceProvider.tsx';
     const Theme = (await import(themePath)).default;
     const old = document.getElementById('root');
     if (old) old.hidden = true;

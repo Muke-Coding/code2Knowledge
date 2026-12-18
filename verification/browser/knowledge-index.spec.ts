@@ -15,7 +15,7 @@ async function mount(
   );
   await page.evaluate(
     async ({ publish }) => {
-      const path = '/src/KnowledgePage.tsx';
+      const path = '/src/features/knowledge/KnowledgePage.tsx';
       const source = await (await fetch(path)).text();
       const reactPath = source.match(/"([^"]*\/react\.js\?[^"]*)"/)?.[1];
       const routerPath = source.match(/"([^"]*\/react-router-dom\.js\?[^"]*)"/)?.[1];
@@ -25,7 +25,7 @@ async function mount(
       const ReactDOM = (await import(domPath)).default;
       const { BrowserRouter } = await import(routerPath);
       const View = (await import(path)).default;
-      const themePath = '/src/AppearanceProvider.tsx';
+      const themePath = '/src/app/AppearanceProvider.tsx';
       const Theme = (await import(themePath)).default;
       const old = document.getElementById('root');
       if (old) old.hidden = true;

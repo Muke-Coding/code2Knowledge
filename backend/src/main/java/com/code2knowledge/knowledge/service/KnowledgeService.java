@@ -27,6 +27,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Profile("platform")
 @RequiredArgsConstructor
 public class KnowledgeService {
+    /** 读取和导出固定发布版本，完成后复核权限。 */
+    private final KnowledgeContentService contentReader;
+
+    /** 集合归属、元数据和独立阅读权限校验。 */
+    private final KnowledgeAccessService acl;
+
     /** 以可信任务关联固定增量版本。 */
     private final com.code2knowledge.incremental.mapper.IncrementalMapper updates;
 
@@ -44,12 +50,6 @@ public class KnowledgeService {
 
     /** 专用嵌入能力状态，不暴露配置细节。 */
     private final EmbeddingService embeddings;
-
-    /** 发布文件知识投影；不开放原包和证据字段。 */
-    private final KnowledgePackageService packageReader;
-
-    /** 不可变文件清单解析器，不接收调用者提供的对象位置。 */
-    private final com.fasterxml.jackson.databind.ObjectMapper json;
 
     /** 当前启用会话与动作，写事务持企业锁。 */
     private final IdentityService identity;
@@ -122,28 +122,7 @@ public class KnowledgeService {
      * @throws ApiException 无动作403、无知识授权404、未发布409、损坏清单503
      */
     public List<KnowledgeFileVO> files(String id) {
-        AccountDO actor = identity.require("knowledge.read");
-        KnowledgeCollectionVO current = readable(actor, id, "KNOWLEDGE");
-        String release = published(current, "");
-        List<KnowledgeFileVO> result = new ArrayList<>();
-        try {
-            for (KnowledgePackageDO pack : snapshots.packages(actor.getTenantId(), id)) {
-                CandidateDO candidate = snapshots.publishedCandidate(release, pack.getId());
-                if (pack.getOriginReleaseId().isEmpty()) continue;
-                if (candidate == null) throw new IllegalStateException("发布成员不完整");
-                for (com.fasterxml.jackson.databind.JsonNode asset :
-                        json.readTree(candidate.getReport()).path("assets")) {
-                    String path = asset.path("path").asText();
-                    if (packageReader.readableFile(path))
-                        result.add(
-                                new KnowledgeFileVO(release, pack.getId(), pack.getName(), path));
-                }
-            }
-        } catch (Exception failure) {
-            throw new ApiException(503, "ARTIFACT_UNAVAILABLE", "发布目录暂不可读取");
-        }
-        published(readable(identity.require("knowledge.read"), id, "KNOWLEDGE"), release);
-        return result;
+        return contentReader.files(id);
     }
 
     /**
@@ -155,23 +134,7 @@ public class KnowledgeService {
      * @throws ApiException 无权404、版本变化409、对象读取或投影失败503
      */
     public KnowledgeFileContentVO file(String id, String pack, String path, String expected) {
-        AccountDO actor = identity.require("knowledge.read");
-        String release = published(readable(actor, id, "KNOWLEDGE"), expected);
-        if (expected == null || expected.isEmpty())
-            throw new ApiException(400, "RELEASE_REQUIRED", "请提供目录版本");
-        CandidateDO candidate = snapshots.publishedCandidate(release, pack);
-        if (candidate == null || !packageReader.readableFile(path))
-            throw new ApiException(404, "NOT_FOUND", "知识文件不存在");
-        String content;
-        try {
-            content = packageReader.publishedFile(candidate, path);
-        } catch (ApiException failure) {
-            throw failure;
-        } catch (Exception failure) {
-            throw new ApiException(503, "ARTIFACT_UNAVAILABLE", "知识文件暂不可读取或无法安全投影");
-        }
-        published(readable(identity.require("knowledge.read"), id, "KNOWLEDGE"), release);
-        return new KnowledgeFileContentVO(release, pack, path, content);
+        return contentReader.file(id, pack, path, expected);
     }
 
     /**
@@ -181,95 +144,7 @@ public class KnowledgeService {
      * @throws ApiException 无动作403、无集合范围404、未发布或版本变化409、对象损坏503；无写事务，结束前重查会话和ACL
      */
     public org.springframework.core.io.InputStreamResource export(String id, String expected) {
-        AccountDO actor = identity.require("knowledge.read");
-        if (expected == null || expected.isEmpty())
-            throw new ApiException(400, "RELEASE_REQUIRED", "请提供发布版本");
-        String release = published(readable(actor, id, "KNOWLEDGE"), expected);
-        List<KnowledgePackageDO> packs =
-                snapshots.snapshotPackages(actor.getTenantId(), id, release);
-        java.nio.file.Path archive = null;
-        boolean handedOff = false;
-        try {
-            // 集合可以包含大量包，ZIP在临时文件中构建，不把整份知识库复制到Java堆；默认临时文件权限不扩大。
-            archive = java.nio.file.Files.createTempFile("c2k-knowledge-", ".zip");
-            try (java.util.zip.ZipOutputStream zip =
-                    new java.util.zip.ZipOutputStream(
-                            java.nio.file.Files.newOutputStream(archive))) {
-                for (KnowledgePackageDO pack : packs) {
-                    published(
-                            readable(identity.require("knowledge.read"), id, "KNOWLEDGE"), release);
-                    CandidateDO candidate = snapshots.publishedCandidate(release, pack.getId());
-                    if (candidate == null) throw new IllegalArgumentException("发布成员不完整");
-                    for (java.util.Map.Entry<String, String> asset :
-                            packageReader.publishedFiles(candidate).entrySet()) {
-                        String path = asset.getKey();
-                        // 名称可能重名或含路径符，以稳定包UUID隔离；拒绝特殊路径，避免解压越界。
-                        if (!pack.getId().matches("[a-zA-Z0-9-]+")
-                                || path.startsWith("/")
-                                || path.contains("\\")
-                                || path.contains(":")
-                                || path.chars().anyMatch(c -> c < 32 || c == 127)
-                                || java.util.Arrays.stream(path.split("/", -1))
-                                        .anyMatch(
-                                                part ->
-                                                        part.isEmpty()
-                                                                || part.equals(".")
-                                                                || part.equals("..")))
-                            throw new IllegalArgumentException("发布文件路径无效");
-                        String content = asset.getValue();
-                        zip.putNextEntry(new java.util.zip.ZipEntry(pack.getId() + "/" + path));
-                        zip.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                        zip.closeEntry();
-                    }
-                }
-            }
-            published(readable(identity.require("knowledge.read"), id, "KNOWLEDGE"), release);
-            final java.nio.file.Path completed = archive;
-            java.io.InputStream input =
-                    new java.io.FilterInputStream(java.nio.file.Files.newInputStream(completed)) {
-                        /**
-                         * @throws java.io.IOException 关闭下载流或删除临时ZIP失败；包括浏览器中断连接的清理路径
-                         */
-                        @Override
-                        public void close() throws java.io.IOException {
-                            try {
-                                super.close();
-                            } finally {
-                                java.nio.file.Files.deleteIfExists(completed);
-                            }
-                        }
-                    };
-            handedOff = true;
-            return new org.springframework.core.io.InputStreamResource(input);
-        } catch (ApiException failure) {
-            throw failure;
-        } catch (Exception failure) {
-            throw new ApiException(503, "ARTIFACT_UNAVAILABLE", "发布知识暂不可导出，请稍后重试");
-        } finally {
-            if (!handedOff && archive != null) {
-                try {
-                    java.nio.file.Files.deleteIfExists(archive);
-                } catch (java.io.IOException cleanupFailure) {
-                    archive.toFile().deleteOnExit();
-                }
-            }
-        }
-    }
-
-    /**
-     * @param current 已授权集合公开元数据
-     * @param expected 可选客户端完整快照，空串取当前
-     * @return 非空当前发布UUID
-     * @throws ApiException 未发布或版本变化409，不读取旧版本
-     */
-    private String published(KnowledgeCollectionVO current, String expected) {
-        if (current.getActiveReleaseId().isEmpty())
-            throw new ApiException(409, "NOT_PUBLISHED", "该集合尚未发布");
-        if (expected != null
-                && !expected.isEmpty()
-                && !expected.equals(current.getActiveReleaseId()))
-            throw new ApiException(409, "KNOWLEDGE_CHANGED", "知识版本已变化，请刷新目录");
-        return current.getActiveReleaseId();
+        return contentReader.export(id, expected);
     }
 
     /**
@@ -281,7 +156,7 @@ public class KnowledgeService {
     @Transactional(readOnly = true)
     public List<KnowledgeGrantVO> grants(String id, int page) {
         AccountDO actor = identity.require("knowledge.grant");
-        collection(actor, id);
+        acl.collection(actor, id);
         page(page);
         return mapper.grants(actor.getTenantId(), id, (page - 1) * 20);
     }
@@ -294,8 +169,8 @@ public class KnowledgeService {
     @Transactional(readOnly = true)
     public KnowledgeCollectionVO get(String id) {
         AccountDO actor = identity.require("knowledge.read");
-        metadata(actor, id);
-        return collection(actor, id);
+        acl.metadata(actor, id);
+        return acl.collection(actor, id);
     }
 
     /**
@@ -352,7 +227,7 @@ public class KnowledgeService {
     @Transactional
     public void grant(String id, KnowledgeGrantDTO input) {
         AccountDO actor = identity.require("knowledge.grant");
-        collection(actor, id);
+        acl.collection(actor, id);
         if (input == null
                 || input.getRevision() == null
                 || !Arrays.asList("MEMBER", "ROLE").contains(input.getSubjectKind())
@@ -376,7 +251,7 @@ public class KnowledgeService {
     @Transactional
     public KnowledgeReleaseVO publish(String id, KnowledgePublishDTO input) {
         AccountDO actor = identity.require("knowledge.publish");
-        KnowledgeCollectionVO collection = collection(actor, id);
+        KnowledgeCollectionVO collection = acl.collection(actor, id);
         if (input == null || input.getRevision() == null || input.getReviewId() == null)
             throw new ApiException(400, "INVALID_PUBLICATION", "请选择确认的审核和集合版本");
         ReviewVO review = reviews.get(input.getReviewId());
@@ -511,7 +386,7 @@ public class KnowledgeService {
     @Transactional(readOnly = true)
     public List<KnowledgePackageVO> packages(String id) {
         AccountDO actor = identity.require("knowledge.read");
-        metadata(actor, id);
+        acl.metadata(actor, id);
         List<KnowledgePackageVO> result = new ArrayList<>();
         for (KnowledgePackageDO pack : snapshots.packages(actor.getTenantId(), id))
             result.add(
@@ -528,7 +403,7 @@ public class KnowledgeService {
     @Transactional(readOnly = true)
     public java.util.Map<String, Object> indexStatus(String id) {
         AccountDO actor = identity.require("knowledge.read");
-        readable(actor, id, "KNOWLEDGE");
+        acl.readable(actor, id, "KNOWLEDGE");
         return indexes.status(actor.getTenantId(), id);
     }
 
@@ -540,7 +415,7 @@ public class KnowledgeService {
     @Transactional
     public java.util.Map<String, Object> rebuild(String id) {
         AccountDO actor = identity.require("knowledge.publish");
-        KnowledgeCollectionVO current = readable(actor, id, "KNOWLEDGE");
+        KnowledgeCollectionVO current = acl.readable(actor, id, "KNOWLEDGE");
         if (!embeddings.configured())
             throw new ApiException(503, "SEMANTIC_UNAVAILABLE", "嵌入服务未配置或未授权外发");
         if (current.getActiveReleaseId().isEmpty())
@@ -558,7 +433,7 @@ public class KnowledgeService {
     @Transactional(readOnly = true)
     public List<KnowledgeReleaseVO> releases(String id) {
         AccountDO actor = identity.require("knowledge.read");
-        metadata(actor, id);
+        acl.metadata(actor, id);
         List<KnowledgeReleaseVO> result = new ArrayList<>();
         for (KnowledgeReleaseDO row : mapper.releases(actor.getTenantId(), id))
             result.add(releaseView(row));
@@ -575,7 +450,7 @@ public class KnowledgeService {
     @Transactional
     public KnowledgeCollectionVO activate(String id, String release, int revision) {
         AccountDO actor = identity.require("knowledge.publish");
-        collection(actor, id);
+        acl.collection(actor, id);
         if (release != null && !release.isEmpty()) {
             KnowledgeReleaseDO target = mapper.release(actor.getTenantId(), release);
             if (target == null
@@ -590,7 +465,7 @@ public class KnowledgeService {
                         revision)
                 != 1) conflict();
         audit.audit(actor.getTenantId(), actor.getId(), "knowledge.active.changed", id);
-        return collection(actor, id);
+        return acl.collection(actor, id);
     }
 
     /**
@@ -637,7 +512,7 @@ public class KnowledgeService {
             String id, int page, String query, String kind, String mode, String pack) {
         AccountDO actor = identity.require("knowledge.read");
         page(page);
-        readable(actor, id, "KNOWLEDGE");
+        acl.readable(actor, id, "KNOWLEDGE");
         if ("hybrid".equals(mode))
             return queries.hybrid(actor.getTenantId(), id, page, query, kind, pack);
         if ("semantic".equals(mode))
@@ -659,7 +534,7 @@ public class KnowledgeService {
     public List<KnowledgeEntryVO> hybrid(
             String id, int page, String query, String kind, String pack) {
         AccountDO actor = identity.require("knowledge.read");
-        readable(actor, id, "KNOWLEDGE");
+        acl.readable(actor, id, "KNOWLEDGE");
         return queries.hybrid(actor.getTenantId(), id, page, query, kind, pack);
     }
 
@@ -672,7 +547,7 @@ public class KnowledgeService {
     @Transactional(readOnly = true)
     public List<KnowledgeEntryVO> related(String id, String key) {
         AccountDO actor = identity.require("knowledge.read");
-        readable(actor, id, "KNOWLEDGE");
+        acl.readable(actor, id, "KNOWLEDGE");
         return queries.related(actor.getTenantId(), id, key);
     }
 
@@ -685,7 +560,7 @@ public class KnowledgeService {
     @Transactional(readOnly = true)
     public KnowledgeEntryVO entry(String id, String key) {
         AccountDO actor = identity.require("knowledge.read");
-        readable(actor, id, "KNOWLEDGE");
+        acl.readable(actor, id, "KNOWLEDGE");
         return queries.get(actor.getTenantId(), id, key);
     }
 
@@ -700,8 +575,8 @@ public class KnowledgeService {
     @Transactional(readOnly = true)
     public String read(String id, String key, boolean evidence, String expectedRelease) {
         AccountDO actor = identity.require(evidence ? "knowledge.evidence.read" : "knowledge.read");
-        KnowledgeCollectionVO collection = readable(actor, id, "KNOWLEDGE");
-        if (evidence) readable(actor, id, "EVIDENCE");
+        KnowledgeCollectionVO collection = acl.readable(actor, id, "KNOWLEDGE");
+        if (evidence) acl.readable(actor, id, "EVIDENCE");
         if (collection.getActiveReleaseId().isEmpty())
             throw new ApiException(409, "NOT_PUBLISHED", "该集合尚未发布");
         if (expectedRelease != null
@@ -711,44 +586,6 @@ public class KnowledgeService {
         KnowledgeEntryDO row = mapper.one(collection.getActiveReleaseId(), key, evidence);
         if (row == null) throw new ApiException(404, "NOT_FOUND", "知识条目不存在");
         return evidence ? row.getEvidence() : row.getBody();
-    }
-
-    /**
-     * @param actor 当前启用成员
-     * @param id 集合UUID
-     * @return 同企业元数据
-     * @throws ApiException 无同企业集合404
-     */
-    private KnowledgeCollectionVO collection(AccountDO actor, String id) {
-        KnowledgeCollectionVO row = mapper.collection(actor.getTenantId(), id);
-        if (row == null) throw new ApiException(404, "NOT_FOUND", "知识集合不存在或不可访问");
-        return row;
-    }
-
-    /**
-     * @param actor 当前成员
-     * @param id 集合UUID
-     * @param capability 独立资源能力
-     * @return 已授权集合快照
-     * @throws ApiException 无授权404，不泄露集合存在性
-     */
-    private KnowledgeCollectionVO readable(AccountDO actor, String id, String capability) {
-        KnowledgeCollectionVO row = collection(actor, id);
-        if (mapper.allowed(actor.getTenantId(), actor.getId(), id, capability) != 1)
-            throw new ApiException(404, "NOT_FOUND", "知识集合不存在或不可访问");
-        return row;
-    }
-
-    /**
-     * @param actor 当前成员
-     * @param id 集合UUID
-     * @throws ApiException 无管理动作且无知识阅读范围404；仅元数据门禁
-     */
-    private void metadata(AccountDO actor, String id) {
-        List<String> permissions = identity.permissions(actor);
-        if (permissions.contains("knowledge.publish") || permissions.contains("knowledge.grant"))
-            collection(actor, id);
-        else readable(actor, id, "KNOWLEDGE");
     }
 
     /**
@@ -822,11 +659,11 @@ public class KnowledgeService {
     @Transactional
     public void delete(String id, int revision) {
         AccountDO currentActor = identity.require("knowledge.delete");
-        if (!collection(currentActor, id).getSystemId().isEmpty())
+        if (!acl.collection(currentActor, id).getSystemId().isEmpty())
             throw new ApiException(409, "SYSTEM_KNOWLEDGE_MANAGED", "系统知识库不能独立删除，请管理发布内容或系统生命周期");
         AccountDO actor = identity.require("knowledge.delete");
-        metadata(actor, id);
-        KnowledgeCollectionVO row = collection(actor, id);
+        acl.metadata(actor, id);
+        KnowledgeCollectionVO row = acl.collection(actor, id);
         if (row.getRevision() != revision) conflict();
         if (mapper.deletionBlockers(actor.getTenantId(), id) > 0)
             throw new ApiException(409, "RESOURCE_IN_USE", "请先停止发布，并等待发布构建完成后删除");

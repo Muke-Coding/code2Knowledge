@@ -73,7 +73,7 @@ async function mount(
   await page.goto('/diagnostics');
   await page.evaluate(
     async ({ actor, allowed }) => {
-      const path = '/src/ReviewsPage.tsx';
+      const path = '/src/features/reviews/ReviewsPage.tsx';
       const code = await (await fetch(path)).text();
       const reactPath = code.match(/"([^"]*\/react\.js\?[^"]*)"/)?.[1];
       const routerPath = code.match(/"([^"]*\/react-router-dom\.js\?[^"]*)"/)?.[1];
@@ -85,7 +85,7 @@ async function mount(
         )
       ).default;
       const { BrowserRouter } = await import(routerPath);
-      const appearancePath = '/src/AppearanceProvider.tsx';
+      const appearancePath = '/src/app/AppearanceProvider.tsx';
       const AppearanceProvider = (await import(appearancePath)).default;
       const Component = (await import(path)).default;
       document.getElementById('root')?.remove();

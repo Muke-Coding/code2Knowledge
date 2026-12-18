@@ -40,7 +40,7 @@ async function mount(page: Page, width: number, canDelete: boolean): Promise<Del
   await page.setViewportSize({ width, height: width === 380 ? 620 : 945 });
   await page.goto('/diagnostics');
   await page.evaluate(async (allowed) => {
-    const path = '/src/McpAccess.tsx';
+    const path = '/src/features/knowledge/McpAccess.tsx';
     const source = await (await fetch(path)).text();
     const reactPath = source.match(/"([^"]*\/react\.js\?[^"]*)"/)?.[1];
     if (!reactPath) throw new Error('缺少React依赖');
@@ -51,7 +51,7 @@ async function mount(page: Page, width: number, canDelete: boolean): Promise<Del
       )
     ).default;
     const View = (await import(path)).default;
-    const themePath = '/src/AppearanceProvider.tsx';
+    const themePath = '/src/app/AppearanceProvider.tsx';
     const Theme = (await import(themePath)).default;
     const root = document.createElement('div');
     document.body.append(root);
