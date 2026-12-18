@@ -169,7 +169,7 @@ public class MainbotService {
         row.setTitle(title);
         authorize(actor, row, true);
         List<AnalysisSourceVO> selected = snapshot(row);
-        mapper.insert(row, encode(selected));
+        if (mapper.insert(row, encode(selected)) != 1) conflict();
         accounts.audit(actor.getTenantId(), actor.getId(), "mainbot.created", row.getId());
         return view(mapper.find(actor.getTenantId(), actor.getId(), row.getId()), true);
     }
@@ -224,6 +224,23 @@ public class MainbotService {
                         input.getId(), "user", "message", content, "", "", "", "done"));
         mapper.state(id, "QUEUED", "");
         return view(owned(actor, id), true);
+    }
+
+    /**
+     * @param id 本人会话；持企业写锁，逻辑删除、作废未确认操作和审计同事务提交，不撤回已执行的业务。 @throws ApiException 无权或执行中拒绝。
+     */
+    @Transactional
+    public void delete(String id) {
+        AccountDO actor = actor();
+        mapper.expire(actor.getTenantId(), actor.getId());
+        authorize(actor, owned(actor, id), false);
+        if (mapper.removeHistory(actor.getTenantId(), actor.getId(), id) != 1)
+            throw new ApiException(409, "MAINBOT_BUSY", "请先停止当前回复，再删除会话");
+        for (MainbotActionDO action : mapper.actions(id)) {
+            if ("PENDING".equals(action.getStatus()))
+                mapper.actionFinish(action.getId(), "REJECTED", "{}");
+        }
+        accounts.audit(actor.getTenantId(), actor.getId(), "mainbot.deleted", id);
     }
 
     /**

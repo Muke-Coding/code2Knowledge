@@ -24,6 +24,12 @@ public interface MainbotMapper {
             @Param("tenant") String tenant, @Param("owner") String owner, @Param("id") String id);
 
     /**
+     * @param tenant 企业 @param owner 当前成员 @param id 本人会话 @return 逻辑删除行数，运行中或不可见返回零。
+     */
+    int removeHistory(
+            @Param("tenant") String tenant, @Param("owner") String owner, @Param("id") String id);
+
+    /**
      * @param row 会话 @param sources 来源快照JSON @return 插入数。
      */
     int insert(@Param("row") MainbotSessionDO row, @Param("sources") String sources);
