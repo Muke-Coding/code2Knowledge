@@ -21,6 +21,7 @@ const gitFailureReasons = {
   ASKPASS: '凭证应答程序启动或读取失败',
   REDIRECT: 'Git服务返回重定向，请核对登记的仓库地址',
   OWNERSHIP: 'Git仓库属主校验未通过',
+  PATH_TOO_LONG: '设备工作路径过长，请升级运行时；自定义设备数据目录请使用较短路径',
   FILESYSTEM: '设备目录或文件访问失败',
   PROTOCOL: 'Git协议被配置禁止',
   CONFIG: 'Git配置无效',
@@ -30,8 +31,9 @@ export function gitFailureReason(stderr: string): keyof typeof gitFailureReasons
   if (/askpass|could not read.*ask|unable to read.*ask/i.test(stderr)) return 'ASKPASS';
   if (/redirect/i.test(stderr)) return 'REDIRECT';
   if (/dubious ownership|unsafe repository|safe\.directory/i.test(stderr)) return 'OWNERSHIP';
+  if (/filename too long|file name too long|path too long/i.test(stderr)) return 'PATH_TOO_LONG';
   if (
-    /permission denied|access is denied|cannot mkdir|could not create|unable to create|no space left|filename too long|cannot lock|unable to unlink/i.test(
+    /permission denied|access is denied|cannot mkdir|could not create|unable to create|no space left|cannot lock|unable to unlink/i.test(
       stderr,
     )
   )

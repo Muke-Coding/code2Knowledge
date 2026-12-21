@@ -73,3 +73,16 @@ await test('命令诊断仅保留固定命令、退出码和分类，拒绝对�
   assert.equal(gitFailureReason('fatal: detected dubious ownership private-secret'), 'OWNERSHIP');
   assert.equal(gitFailureReason('fatal: unable to update url base from redirection'), 'REDIRECT');
 });
+
+await test('Windows长路径错误独立分类并保留退出码，不泄漏设备路径', () => {
+  const error = new SourceFetchFailure().withCommand(
+    'fetch',
+    128,
+    "fatal: cannot write keep file 'C:/private-fixture/.git/objects/pack/a.keep': Filename too long\nfatal: fetch-pack: invalid index-pack output",
+  );
+  assert.equal(error.diagnostic?.reason, 'PATH_TOO_LONG');
+  assert.equal(error.diagnostic?.exitCode, 128);
+  assert.match(error.message, /工作路径过长/);
+  assert.doesNotMatch(error.message, /private-fixture|a\.keep|index-pack/);
+  assert.equal(gitFailureReason('fatal: cannot mkdir: Permission denied'), 'FILESYSTEM');
+});

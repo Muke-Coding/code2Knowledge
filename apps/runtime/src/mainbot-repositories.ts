@@ -1,7 +1,7 @@
 /** Mainbot本机只读仓库工具；按领取快照懒拉取固定提交，禁止Shell、符号链接与授权范围外路径。 */
 import type { AnalysisSource } from '@c2k/contracts';
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { MainbotToolFailure } from './mainbot-tool-failure.js';
 import { localTool } from './analysis-materials.js';
@@ -170,8 +170,8 @@ export class MainbotRepositories {
   ) {}
   /** @param source 本轮固定仓库 @returns 固定提交和文件清单，不含宿主或凭证 @throws {Error} Git拉取、文件类型或对象读取失败 */
   private async load(source: AnalysisSource): Promise<RepositorySnapshot> {
-    const attempt = join(this.directory, 'repository-' + randomUUID());
-    await mkdir(attempt, { mode: 0o700 });
+    // 标识保留在内存快照中；文件夹使用原子随机短名，避免Windows多层UUID超过路径限制。
+    const attempt = await mkdtemp(join(this.directory, 'r-'));
     try {
       const directory = await fetchSource(
         source.sourceId,

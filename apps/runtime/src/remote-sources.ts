@@ -6,7 +6,7 @@ import {
   terminateProcess,
 } from './platform-process.js';
 import { existsSync, writeFileSync, renameSync, unlinkSync, realpathSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import { join, isAbsolute } from 'node:path';
 import { SourceFetchFailure, classifySourceFetch } from './source-fetch-failure.js';
 import { randomUUID } from 'node:crypto';
@@ -259,8 +259,8 @@ export async function resolveSnapshot(
   if (!isUuid(sourceId)) throw new Error('来源标识不合法');
   const url = sourceLocator(locator);
   safeBranch(branch);
-  const root = join(directory, 'remote-' + sourceId);
-  await mkdir(root, { mode: 0o700 });
+  // 来源UUID只用于授权，不重复拼入临时路径；mkdtemp保持并发隔离与私有目录权限。
+  const root = await mkdtemp(join(directory, 'g-'));
   const repository = realpathSync(root);
   const scheme = url.startsWith('git@') ? 'ssh' : new URL(url).protocol.slice(0, -1);
   let credential: GitCredential | null;
@@ -316,6 +316,9 @@ export async function resolveSnapshot(
         `core.hooksPath=${nullDevice}`,
         '-c',
         'core.fsmonitor=false',
+        // 仅本次Git进程启用Windows长路径，不修改设备全局或仓库配置。
+        '-c',
+        'core.longpaths=true',
         '-c',
         'credential.helper=',
         '-c',
@@ -574,8 +577,7 @@ export async function fetchRemote(
 ): Promise<string> {
   if (binding.url !== remoteUrl(expectedUrl)) throw new Error('远程来源或许可未匹配');
   safeBranch(branch);
-  const root = join(directory, 'remote-' + binding.sourceId);
-  await mkdir(root, { mode: 0o700 });
+  const root = await mkdtemp(join(directory, 'g-'));
   const credential = gitCredential(binding.credentialFile);
   const secret = join(root, 'git-credential.json'),
     helper = join(root, 'askpass.cjs'),
@@ -620,6 +622,9 @@ export async function fetchRemote(
         `core.hooksPath=${nullDevice}`,
         '-c',
         'core.fsmonitor=false',
+        // 仅本次Git进程启用Windows长路径，不修改设备全局或仓库配置。
+        '-c',
+        'core.longpaths=true',
         '-c',
         'credential.helper=',
         '-c',

@@ -12,6 +12,7 @@ import {
   rmSync,
   existsSync,
   chmodSync,
+  readdirSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -314,6 +315,12 @@ await test('设备专用HTTP凭证拉取main固定提交，不修改原工作区
     const listing = await repositories.call('inspect_repository', { sourceId });
     assert.deepEqual(listing.files, ['flow.ts', 'src/detail.ts']);
     assert.equal(listing.commit, expected);
+    // 两层随机目录合计不超过18字符，避免再次用多层UUID耗尽Windows路径空间。
+    const attempts = readdirSync(botJob);
+    assert.equal(attempts.length, 1);
+    const snapshots = readdirSync(join(botJob, attempts[0]!));
+    assert.equal(snapshots.length, 1);
+    assert.ok(join(attempts[0]!, snapshots[0]!).length <= 18);
     assert.deepEqual(
       (await repositories.call('inspect_repository', { sourceId, prefix: 'src/' })).files,
       ['src/detail.ts'],

@@ -75,7 +75,7 @@ export async function executeMainbot(
   signal.addEventListener('abort', abort, { once: true });
   if (signal.aborted) abort();
   const root = privateDirectory(join(home, 'mainbot-jobs'));
-  const directory = await mkdtemp(join(root, lease.turnId + '-'));
+  const directory = await mkdtemp(join(root, 't-'));
   const outbox = await MainbotOutbox.create(home, device, lease);
   let renewing = false,
     authorizationLost = false,
