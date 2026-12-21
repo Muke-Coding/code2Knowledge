@@ -544,7 +544,9 @@ export default function MainbotPage(props: {
           <div className="mainbot-conversation-heading">
             {current ? (
               <>
-                <span className="mainbot-conversation-title">{current.title}</span>
+                <span className="mainbot-conversation-title" title={current.title}>
+                  {current.title}
+                </span>
                 <Tag
                   color={running ? 'processing' : current.state === 'FAILED' ? 'error' : 'default'}
                 >
@@ -555,6 +557,17 @@ export default function MainbotPage(props: {
               <span className="mainbot-empty-heading" aria-hidden />
             )}
           </div>
+          {current && (
+            <div className="mainbot-context">
+              <span>{currentSystem?.name ?? (current.systemId ? '所选系统' : '普通对话')}</span>
+              <span>{currentDevice?.name ?? '所选设备'}</span>
+              <span className="mainbot-cli">
+                <img src={`/agents/${current.agentId}.svg`} alt="" className="agent-brand" />
+                {current.agentId === 'claude' ? 'Claude Code' : 'Codex'}
+              </span>
+              {currentDevice?.status === 'OFFLINE' && <Tag>设备离线</Tag>}
+            </div>
+          )}
           <Space size={4}>
             <Button
               className="mainbot-session-actions"
@@ -566,17 +579,7 @@ export default function MainbotPage(props: {
             </Button>
           </Space>
         </header>
-        {current && (
-          <div className="mainbot-context">
-            <span>{currentSystem?.name ?? (current.systemId ? '所选系统' : '普通对话')}</span>
-            <span>{currentDevice?.name ?? '所选设备'}</span>
-            <span className="mainbot-cli">
-              <img src={`/agents/${current.agentId}.svg`} alt="" className="agent-brand" />
-              {current.agentId === 'claude' ? 'Claude Code' : 'Codex'}
-            </span>
-            {currentDevice?.status === 'OFFLINE' && <Tag>设备离线</Tag>}
-          </div>
-        )}
+
         {error && (
           <Alert
             className="mainbot-error"

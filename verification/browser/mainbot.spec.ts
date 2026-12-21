@@ -295,6 +295,23 @@ for (const width of [380, 900, 1440]) {
     expect(state.sends).toBe(1);
     expect(state.confirms).toBe(0);
     await expect(page.getByRole('button', { name: '确认创建工单草稿', exact: true })).toBeVisible();
+    const layout = await page.evaluate(() => {
+      const header = document.querySelector('.mainbot-toolbar')!.getBoundingClientRect();
+      const composer = document.querySelector('.mainbot-compose-area')!.getBoundingClientRect();
+      const messages = document.querySelector('.mainbot-messages')!.getBoundingClientRect();
+      return {
+        header: header.height,
+        bottom: innerHeight - composer.bottom,
+        messages: messages.height,
+        overflow: document.documentElement.scrollHeight > innerHeight + 1,
+      };
+    });
+    expect(layout.header).toBeLessThan(width === 1440 ? 65 : 100);
+    expect(layout.bottom).toBeGreaterThanOrEqual(0);
+    expect(layout.bottom).toBeLessThanOrEqual(10);
+    expect(layout.messages).toBeGreaterThan(width === 380 ? 300 : 550);
+    expect(layout.overflow).toBe(false);
+
     await page.screenshot({
       path: `.local/mainbot-proposal-${width}.png`,
       fullPage: true,

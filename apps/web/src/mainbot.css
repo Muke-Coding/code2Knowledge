@@ -2,8 +2,8 @@
 .mainbot-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  min-height: calc(100svh - 112px);
-  height: calc(100svh - 112px);
+  min-height: 0;
+  height: 100%;
   min-width: 0;
   gap: 16px;
 }
@@ -90,11 +90,6 @@
 }
 .mainbot-page:not(.mainbot-active) .mainbot-compose-area {
   margin-bottom: auto;
-}
-.mainbot-configuration-fields {
-  display: grid;
-  grid-template-columns: minmax(100px, 1fr) minmax(100px, 1fr) minmax(170px, 1.25fr);
-  gap: 12px;
 }
 .mainbot-configuration .ant-form-item {
   margin-bottom: 14px;
@@ -467,8 +462,8 @@
 }
 @media (max-width: 1050px) {
   .mainbot-page {
-    height: calc(100svh - 104px);
-    min-height: 420px;
+    height: 100%;
+    min-height: 0;
   }
   .mainbot-toolbar {
     gap: 6px;
@@ -479,8 +474,8 @@
 }
 @media (max-width: 600px) {
   .mainbot-page {
-    height: calc(100svh - 96px);
-    min-height: 400px;
+    height: 100%;
+    min-height: 0;
   }
   .mainbot-configuration-fields {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -495,15 +490,6 @@
   .mainbot-welcome {
     padding-bottom: 18px;
     gap: 12px;
-  }
-  .mainbot-welcome-mark {
-    width: 48px;
-    height: 48px;
-    border-radius: 14px;
-  }
-  .mainbot-welcome-mark img {
-    width: 28px;
-    height: 28px;
   }
   .mainbot-welcome h2 {
     font-size: 20px;
@@ -1044,4 +1030,128 @@
   max-height: 75vh;
   margin: auto;
   object-fit: contain;
+}
+
+/* 对话优先占满工作区：标题与环境共享一栏，消息独立滚动，输入贴近底边。 */
+.workspace-home .workspace-body {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.workspace-home .workspace-topbar {
+  flex: 0 0 56px;
+}
+.workspace-home .workspace-main {
+  flex: 1;
+  min-height: 0;
+  padding: 0 16px 8px;
+}
+.mainbot-toolbar {
+  flex: 0 0 auto;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.mainbot-conversation-heading {
+  flex: 1;
+  overflow: hidden;
+}
+.mainbot-context {
+  flex: 0 1 auto;
+  justify-content: flex-end;
+  gap: 6px 12px;
+  padding: 0;
+  border: 0;
+}
+.mainbot-context > span {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mainbot-context .mainbot-cli {
+  flex-shrink: 0;
+}
+.mainbot-messages {
+  padding-top: 16px;
+}
+.mainbot-active .mainbot-compose-area {
+  padding: 8px 0 0;
+}
+.mainbot-active .mainbot-composer {
+  padding: 10px 14px;
+}
+.mainbot-active .mainbot-composer-footer {
+  margin-top: 4px;
+}
+.mainbot-page:not(.mainbot-active) .mainbot-toolbar:has(.mainbot-empty-heading) {
+  display: none;
+}
+.mainbot-input-card-new {
+  border-radius: 14px;
+  box-shadow: none;
+}
+.mainbot-input-card-new .mainbot-configuration {
+  padding: 8px 14px;
+}
+.mainbot-input-card-new .mainbot-system-picker .ant-select {
+  border-style: solid;
+}
+.mainbot-input-card-new .mainbot-composer {
+  padding: 14px 18px;
+}
+.mainbot-input-card-new .mainbot-composer textarea {
+  min-height: 56px;
+}
+.mainbot-intent {
+  margin-bottom: 8px;
+}
+.mainbot-page:not(.mainbot-active) .mainbot-starters {
+  margin-top: 12px;
+  gap: 10px;
+}
+.mainbot-page:not(.mainbot-active) .mainbot-starters .mainbot-shortcut {
+  height: 56px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  gap: 10px;
+}
+.mainbot-shortcut > .ant-btn-icon {
+  width: 24px;
+  height: 24px;
+  flex-basis: 24px;
+  background: transparent;
+  border-radius: 0;
+}
+@media (max-width: 1050px) {
+  .mainbot-toolbar {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+  .mainbot-conversation-heading {
+    flex-basis: calc(100% - 120px);
+  }
+  .mainbot-context {
+    justify-content: flex-start;
+    order: 3;
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 600px) {
+  .workspace-home .workspace-main {
+    padding: 0 10px 6px;
+  }
+  .mainbot-context > span {
+    max-width: 120px;
+  }
+  .mainbot-input-card-new .mainbot-composer {
+    padding: 12px;
+  }
+  .mainbot-page:not(.mainbot-active) .mainbot-starters .mainbot-shortcut {
+    height: 64px;
+    padding: 8px 4px;
+    gap: 4px;
+  }
 }
