@@ -195,6 +195,14 @@
         "lastSeen": {
           "type": "string",
           "description": "最近心跳ISO时间；未发送心跳为空字符串。"
+        },
+        "buildId": {
+          "type": "string",
+          "description": "当前运行进程自报构建摘要；旧设备可缺失或为空。"
+        },
+        "buildAt": {
+          "type": "string",
+          "description": "自报构建Unix毫秒字符串；旧设备可缺失或为空。"
         }
       }
     },
@@ -1813,8 +1821,14 @@
         "updatedAt"
       ],
       "properties": {
-        "updateMode": { "type": "string", "description": "工单更新方式；缺省为全量。" },
-        "packageId": { "type": "string", "description": "被更新的知识包UUID，首次创建可省略。" },
+        "updateMode": {
+          "type": "string",
+          "description": "工单更新方式；缺省为全量。"
+        },
+        "packageId": {
+          "type": "string",
+          "description": "被更新的知识包UUID，首次创建可省略。"
+        },
         "id": {
           "type": "string",
           "description": "工单稳定UUID。"

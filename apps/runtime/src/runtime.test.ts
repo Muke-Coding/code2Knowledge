@@ -1,7 +1,8 @@
 /** 设备本地边界与协议回归；仅隔离临时目录/合成HTTP，不读取用户凭证或真实仓库。 */
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
+import { syncBuiltinESMExports } from 'node:module';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, chmodSync, symlinkSync, mkdirSync, readFileSync } from 'node:fs';
+import fs, { mkdtempSync, rmSync, chmodSync, symlinkSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
@@ -131,5 +132,50 @@ await test('重复配对无需输入即返回明确恢复说明，原凭证保�
     assert.deepEqual(readDevice(directory), device);
   } finally {
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+/** 心跳读取当前执行模块的构建文件；缺失或异常不伪造版本且保持旧设备接入。 */
+await test('心跳上报执行包构建身份且不冒用原安装目录', async () => {
+  const original = fs.readFileSync;
+  let mode = 'valid';
+  const reader = mock.method(fs, 'readFileSync', (...args: Parameters<typeof fs.readFileSync>) => {
+    if (args[0] instanceof URL && args[0].href.endsWith('/build.json')) {
+      assert.equal(args[0].href, new URL('../build.json', import.meta.url).href);
+      if (mode === 'missing') throw Error('missing');
+      return JSON.stringify({
+        id: mode === 'valid' ? 'a'.repeat(64) : 'invalid',
+        builtAt: 1797823597410,
+      });
+    }
+    return Reflect.apply(original, fs, args);
+  });
+  syncBuiltinESMExports();
+  const headers: Headers[] = [];
+  const request = mock.method(globalThis, 'fetch', (_url: unknown, options: RequestInit) => {
+    headers.push(new Headers(options.headers));
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          id: '11111111-1111-4111-8111-111111111111',
+          status: 'ONLINE',
+          serverTime: new Date().toISOString(),
+        }),
+        { headers: { 'content-type': 'application/json' } },
+      ),
+    );
+  });
+  try {
+    for (const value of ['valid', 'missing', 'invalid']) {
+      mode = value;
+      await heartbeat('https://platform.example.test', 'T'.repeat(43));
+    }
+    assert.equal(headers[0]!.get('X-C2K-Build'), 'a'.repeat(64));
+    assert.equal(headers[0]!.get('X-C2K-Built-At'), '1797823597410');
+    for (const value of headers.slice(1)) assert.equal(value.has('X-C2K-Build'), false);
+  } finally {
+    request.mock.restore();
+    reader.mock.restore();
+    syncBuiltinESMExports();
   }
 });

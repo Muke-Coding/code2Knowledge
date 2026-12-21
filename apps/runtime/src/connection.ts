@@ -2,9 +2,25 @@
 import { parsePlatform } from '@c2k/contracts';
 import type { DiscoveredAgent } from './agent-discovery.js';
 import type { DeviceCredential, Heartbeat } from '@c2k/contracts';
+import { readFileSync } from 'node:fs';
 import { platform, arch } from 'node:os';
 /** 设备接入协议版本；任务领取使用独立协议版本，不代表 Agent 或操作系统沙箱能力。 */
 export const runtimeVersion = '1';
+/** 当前执行模块所在分发包的构建身份；开发环境不伪造版本，不读取原安装目录。 */
+function runningBuild(): Record<string, string> {
+  try {
+    const build = JSON.parse(readFileSync(new URL('../build.json', import.meta.url), 'utf8'));
+    if (
+      !/^[a-f0-9]{64}$/.test(build.id) ||
+      !Number.isSafeInteger(build.builtAt) ||
+      build.builtAt <= 0
+    )
+      return {};
+    return { 'X-C2K-Build': build.id, 'X-C2K-Built-At': String(build.builtAt) };
+  } catch {
+    return {};
+  }
+}
 /** 设备请求受控失败，不携带响应正文、凭证或底层网络错误。 */
 export class ConnectionFailure extends Error {
   /** HTTP错误状态，0表示网络/契约错误。 */
@@ -129,7 +145,7 @@ export async function heartbeat(origin: string, token: string): Promise<Heartbea
   const result = parsePlatform(
     'Heartbeat',
     await request(serverOrigin(origin), '/runtime/v1/heartbeat', {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${token}`, ...runningBuild() },
     }),
   );
   if (!/^[a-f0-9-]{36}$/.test(result.id) || !Number.isFinite(Date.parse(result.serverTime)))

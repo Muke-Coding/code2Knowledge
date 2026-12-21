@@ -41,6 +41,7 @@ import {
   failureMessage,
 } from '../../api';
 import { runtimeInstallAllowed } from '../../runtime-install';
+import RuntimeBuild from './RuntimeBuild';
 import DeviceAgents from './DeviceAgents';
 import ContextInfo from '../../shared/ui/ContextInfo';
 import SettingsFilters from '../../shared/ui/SettingsFilters';
@@ -96,6 +97,7 @@ export default function DevicesPage(props: PageProps) {
   );
   const [open, setOpen] = useState(false);
   const [maintenance, setMaintenance] = useState(false);
+  const [maintenanceDevice, setMaintenanceDevice] = useState<Device>();
   const [installSystem, setInstallSystem] = useState<'unix' | 'windows'>(
     /Windows/i.test(navigator.userAgent) ? 'windows' : 'unix',
   );
@@ -436,10 +438,9 @@ export default function DevicesPage(props: PageProps) {
             },
             {
               title: '运行时版本',
-              dataIndex: 'version',
-              width: 130,
-              ellipsis: true,
-              render: (version: string) => version || '—',
+              key: 'build',
+              width: 210,
+              render: (_: unknown, device: Device) => <RuntimeBuild device={device} />,
             },
             {
               title: '最近心跳',
@@ -459,7 +460,13 @@ export default function DevicesPage(props: PageProps) {
                   <Button type="link" onClick={() => setAgentDevice(device)}>
                     CLI
                   </Button>
-                  <Button type="link" onClick={() => setMaintenance(true)}>
+                  <Button
+                    type="link"
+                    onClick={() => {
+                      setMaintenanceDevice(device);
+                      setMaintenance(true);
+                    }}
+                  >
                     维护
                   </Button>
                   {device.status !== 'REVOKED' && session.permissions.includes('device.revoke') && (
@@ -594,7 +601,10 @@ export default function DevicesPage(props: PageProps) {
                     <Button
                       type="link"
                       className="device-manual-link"
-                      onClick={() => setMaintenance(true)}
+                      onClick={() => {
+                        setMaintenanceDevice(undefined);
+                        setMaintenance(true);
+                      }}
                     >
                       手动安装
                     </Button>
@@ -690,6 +700,27 @@ export default function DevicesPage(props: PageProps) {
         destroyOnHidden
       >
         <div className="device-maintenance">
+          {maintenanceDevice && (
+            <Descriptions
+              size="small"
+              column={1}
+              items={[
+                { key: 'name', label: '设备', children: maintenanceDevice.name },
+                {
+                  key: 'build',
+                  label: '运行时版本',
+                  children: (
+                    <RuntimeBuild
+                      device={
+                        items.find((item) => item.id === maintenanceDevice.id) || maintenanceDevice
+                      }
+                    />
+                  ),
+                },
+                { key: 'protocol', label: '接入协议版本', children: maintenanceDevice.version },
+              ]}
+            />
+          )}
           <section
             className="device-maintenance-section"
             aria-labelledby="device-manual-install-title"

@@ -52,6 +52,12 @@ public interface RuntimeMapper {
     void heartbeat(@Param("id") String id);
 
     /**
+     * @param id 已认证设备 @param build 自报构建摘要 @param builtAt 已校验数字时间戳；仅更新本设备构建身份
+     */
+    void build(
+            @Param("id") String id, @Param("build") String build, @Param("builtAt") String builtAt);
+
+    /**
      * @param tenantId 可信企业UUID，不为空
      * @param ownerId 当前身份UUID，不为空
      * @return 私有设备列表，不含摘要，空列表表示无设备

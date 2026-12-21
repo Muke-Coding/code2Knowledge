@@ -813,4 +813,47 @@ class TaskIT {
             assertFalse(result.get("message").asText().contains("专用模型配置及产物契约"));
         }
     }
+
+    /** 新版心跳记录执行构建，旧版心跳清空构建标识；非法或未认证请求不能覆盖版本事实。 */
+    @Test
+    void runtimeBuildHeartbeatIsAuthenticatedAndBackwardCompatible() throws Exception {
+        MockHttpSession admin = login("admin");
+        JsonNode device = device(admin);
+        String token = device.get("token").asText();
+        String id = device.get("id").asText();
+        String build = "a".repeat(64);
+        mvc.perform(
+                        post("/runtime/v1/heartbeat")
+                                .header("Authorization", "Bearer " + token)
+                                .header("X-C2K-Build", build)
+                                .header("X-C2K-Built-At", "1797823597410"))
+                .andExpect(status().isOk());
+        JsonNode list = call(admin, get("/api/v1/devices"), Map.of(), 200);
+        JsonNode found = null;
+        for (JsonNode row : list) if (id.equals(row.get("id").asText())) found = row;
+        assertNotNull(found);
+        assertEquals(build, found.get("buildId").asText());
+        assertEquals("1797823597410", found.get("buildAt").asText());
+        assertEquals("1", found.get("version").asText());
+
+        mvc.perform(
+                        post("/runtime/v1/heartbeat")
+                                .header("Authorization", "Bearer " + token)
+                                .header("X-C2K-Build", "private-invalid")
+                                .header("X-C2K-Built-At", "not-time"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(
+                        post("/runtime/v1/heartbeat")
+                                .header("X-C2K-Build", "b".repeat(64))
+                                .header("X-C2K-Built-At", "1797823597411"))
+                .andExpect(status().isUnauthorized());
+        JsonNode after = call(admin, get("/api/v1/devices"), Map.of(), 200);
+        for (JsonNode row : after)
+            if (id.equals(row.get("id").asText())) assertEquals(build, row.get("buildId").asText());
+        mvc.perform(post("/runtime/v1/heartbeat").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        JsonNode old = call(admin, get("/api/v1/devices"), Map.of(), 200);
+        for (JsonNode row : old)
+            if (id.equals(row.get("id").asText())) assertEquals("", row.get("buildId").asText());
+    }
 }

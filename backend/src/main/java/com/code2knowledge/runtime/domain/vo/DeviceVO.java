@@ -20,6 +20,12 @@ public class DeviceVO {
     /** 协议版本，不为空。 */
     String version;
 
+    /** 当前执行进程自报构建摘要；旧设备为空，不代表软件可信认证。 */
+    String buildId;
+
+    /** 构建时间Unix毫秒数字字符串；未知为空。 */
+    String buildAt;
+
     /** ONLINE/OFFLINE/REVOKED，禁用和撤销优先。 */
     String status;
 

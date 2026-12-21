@@ -119,6 +119,19 @@ public class RuntimeService {
      */
     @Transactional
     public HeartbeatVO heartbeat(String authorization) {
+        return heartbeat(authorization, null, null);
+    }
+
+    /**
+     * 更新经认证设备心跳和自报构建信息；真实旧设备心跳以空串清除构建信息；内部清单更新传null保留身份。
+     *
+     * @param authorization 专用设备Bearer，不记录
+     * @param build 64位构建摘要，非可信软件证明
+     * @param builtAt 构建时间戳，非设备时间
+     * @return 心跳确认；身份无效401，构建字段异常400
+     */
+    @Transactional
+    public HeartbeatVO heartbeat(String authorization, String build, String builtAt) {
         if (authorization == null || !authorization.startsWith("Bearer ")) throw invalid();
         String digest = hashChecked(authorization.substring(7));
         DeviceDO observed = mapper.findCredential(digest);
@@ -126,6 +139,15 @@ public class RuntimeService {
         activeOwner(observed.getOwnerId(), observed.getOwnerVersion());
         DeviceDO device = mapper.lockCredential(digest);
         if (device == null) throw invalid();
+        if (build != null || builtAt != null) {
+            if (build == null
+                    || !build.matches("(?:[a-f0-9]{64})?")
+                    || builtAt == null
+                    || !builtAt.matches("(?:[0-9]{1,15})?")
+                    || (build.isEmpty() != builtAt.isEmpty()))
+                throw new ApiException(400, "INVALID_BUILD", "构建信息无效");
+            mapper.build(device.getId(), build, builtAt);
+        }
         mapper.heartbeat(device.getId());
         return new HeartbeatVO(device.getId(), "ONLINE", Instant.now().toString());
     }

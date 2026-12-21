@@ -79,6 +79,10 @@ export interface Device {
   status: "ONLINE" | "OFFLINE" | "REVOKED";
   /** 最近心跳ISO时间；未发送心跳为空字符串。 */
   lastSeen: string;
+  /** 当前运行进程自报构建摘要；旧设备可缺失或为空。 */
+  buildId?: string;
+  /** 自报构建Unix毫秒字符串；旧设备可缺失或为空。 */
+  buildAt?: string;
 }
 /** 短时单次配对资料，仅创建时返回原码，禁止日志记录。 */
 export interface Pairing {

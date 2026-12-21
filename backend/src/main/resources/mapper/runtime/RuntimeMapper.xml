@@ -45,9 +45,14 @@
         UPDATE c2k_device SET last_seen = clock_timestamp() WHERE id = #{id} AND revoked = false AND deleted = false
     </update>
 
+    <!-- 构建身份独立于接入协议，真实无构建头心跳清空身份，内部清单刷新不调用此语句。 -->
+    <update id="build">
+        UPDATE c2k_device SET build_id = #{build}, build_at = #{builtAt} WHERE id = #{id} AND revoked = false AND deleted = false
+    </update>
+
     <!-- 所有者及企业在SQL中双重过滤；过期、禁用及认证版本失效优先显示撤销。 -->
     <select id="list" resultType="com.code2knowledge.runtime.domain.vo.DeviceVO">
-        SELECT d.id, d.name, d.os, d.arch, d.version,
+        SELECT d.id, d.name, d.os, d.arch, d.version, d.build_id, d.build_at,
                CASE WHEN d.revoked OR d.expires_at &lt;= current_timestamp OR NOT a.enabled OR a.auth_version != d.owner_version THEN 'REVOKED'
                     WHEN d.last_seen > current_timestamp - interval '30 seconds' THEN 'ONLINE'
                     ELSE 'OFFLINE' END AS status,

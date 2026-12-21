@@ -33,12 +33,19 @@ public class RuntimeController {
      * 设备主动心跳；只接受Authorization Bearer，无Cookie认证，不需CSRF；200确认、401失效。
      *
      * @param authorization 设备专用Bearer，缺失为null且被拒绝，不记录
+     * @param build 可选自报构建摘要，不作为认证依据
+     * @param builtAt 可选构建时间数字字符串
      * @return 当前设备心跳确认，不为空
      */
     @PostMapping("/heartbeat")
     public HeartbeatVO heartbeat(
-            @RequestHeader(value = "Authorization", required = false) String authorization) {
-        return runtime.heartbeat(authorization);
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestHeader(value = "X-C2K-Build", required = false) String build,
+            @RequestHeader(value = "X-C2K-Built-At", required = false) String builtAt) {
+        return runtime.heartbeat(
+                authorization,
+                build == null && builtAt == null ? "" : build,
+                build == null && builtAt == null ? "" : builtAt);
     }
 
     /**
