@@ -1,6 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.code2knowledge.mainbot.mapper.MainbotMapper">
+    <!-- 附件只能绑定当前事务刚插入的用户消息。 -->
+    <insert id="attachmentInsert">
+        INSERT INTO c2k_mainbot_attachment(id,session_id,message_id,name,mime_type,size,content)
+        VALUES(#{row.id},#{row.sessionId},#{row.messageId},#{row.name},#{row.mimeType},#{row.size},#{row.content})
+    </insert>
+
+    <!-- 历史消息仅返回元数据，不读取二进制。 -->
+    <select id="attachments" resultType="com.code2knowledge.mainbot.domain.vo.MainbotAttachmentVO">
+        SELECT id,name,mime_type,size FROM c2k_mainbot_attachment WHERE session_id=#{session} AND message_id=#{message} ORDER BY seq
+    </select>
+
+    <!-- 调用方已复核本人会话或设备有效租约。 -->
+    <select id="attachment" resultType="com.code2knowledge.mainbot.domain.entity.MainbotAttachmentDO">
+        SELECT id,session_id,message_id,name,mime_type,size,content FROM c2k_mainbot_attachment WHERE session_id=#{session} AND id=#{id}
+    </select>
+
     <!-- 统一UTC时间序列化，不从JDBC时区推断浏览器时区。 -->
     <sql id="sessionFields">
         id,tenant_id,owner_id,owner_version,system_id,device_id,agent_id,title,state,error,

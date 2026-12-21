@@ -1,5 +1,5 @@
 /** 首页会话侧栏；只读取本人会话，入口不改变业务权限，刷新与浏览器历史沿用会话URL。 */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert, Button, Input, Empty, Spin, theme } from 'antd';
 import DeleteConfirm from '../../shared/ui/DeleteConfirm';
@@ -21,6 +21,7 @@ export default function MainbotNavigation(props: {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState('');
+  const restoredInitialSession = useRef(false);
   /** @param id 已确认的本人会话 @returns 成功后刷新侧栏，仅删除仍在浏览的会话时重置对话。 */
   async function remove(id: string) {
     if (deleting) return;
@@ -52,6 +53,18 @@ export default function MainbotNavigation(props: {
         if (active) {
           setSessions(value);
           setError('');
+          // 首页首次打开时恢复最近一次会话；显式点击“新建对话”时保留空白上下文。
+          if (
+            !restoredInitialSession.current &&
+            !params.get('session') &&
+            !location.state?.mainbotNew &&
+            value.length > 0
+          ) {
+            restoredInitialSession.current = true;
+            void navigate(`/home?session=${encodeURIComponent(value[0]!.id)}`, { replace: true });
+          } else if (!restoredInitialSession.current) {
+            restoredInitialSession.current = true;
+          }
         }
       } catch (reason) {
         if (active) {
@@ -68,7 +81,7 @@ export default function MainbotNavigation(props: {
       active = false;
       window.clearInterval(timer);
     };
-  }, [location.search, revision]);
+  }, [location.search, location.state?.mainbotNew, navigate, params, revision]);
   return (
     <div
       className="mainbot-navigation"

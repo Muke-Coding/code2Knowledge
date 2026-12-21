@@ -13,6 +13,24 @@ import org.apache.ibatis.annotations.Param;
 @Mapper
 public interface MainbotMapper {
     /**
+     * @param row 已校验且绑定本人消息的附件 @return 写入行数。
+     */
+    int attachmentInsert(
+            @Param("row") com.code2knowledge.mainbot.domain.entity.MainbotAttachmentDO row);
+
+    /**
+     * @param session 已授权会话 @param message 消息UUID @return 不含正文的附件元数据。
+     */
+    List<com.code2knowledge.mainbot.domain.vo.MainbotAttachmentVO> attachments(
+            @Param("session") String session, @Param("message") String message);
+
+    /**
+     * @param session 已授权会话 @param id 附件UUID @return 附件原文或null。
+     */
+    com.code2knowledge.mainbot.domain.entity.MainbotAttachmentDO attachment(
+            @Param("session") String session, @Param("id") String id);
+
+    /**
      * @param tenant 企业 @param owner 成员 @return 本人会话。
      */
     List<MainbotSessionDO> list(@Param("tenant") String tenant, @Param("owner") String owner);

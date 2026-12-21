@@ -27,7 +27,11 @@ export async function mainbotRequest(
   suffix: string,
   payload: object,
 ): Promise<unknown> {
-  if (!/^\/(?:claim|turns\/[a-f0-9-]{36}\/(?:renew|events|tools|complete|catalog))$/.test(suffix))
+  if (
+    !/^\/(?:claim|turns\/[a-f0-9-]{36}\/(?:renew|events|tools|complete|catalog|attachments\/[a-f0-9-]{36}))$/.test(
+      suffix,
+    )
+  )
     throw new ConnectionFailure(0);
   try {
     const response = await fetch(
@@ -37,7 +41,7 @@ export async function mainbotRequest(
         headers: {
           Authorization: `Bearer ${device.token}`,
           'Content-Type': 'application/json',
-          'X-C2K-Mainbot-Version': '1',
+          'X-C2K-Mainbot-Version': '2',
         },
         redirect: 'error',
         credentials: 'omit',

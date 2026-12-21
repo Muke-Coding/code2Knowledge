@@ -8,14 +8,14 @@
 
 ## 技术架构
 
-| 层级 | 技术与职责 |
-| --- | --- |
-| Web | React、TypeScript、Ant Design；任务操作、审核和知识检索 |
-| 后端 | Java 21、Spring Boot 3、MyBatis XML、Flyway；权限、任务调度、版本与发布管理 |
-| 设备运行时 | TypeScript、内置 Node.js 22；拉取代码、处理资料、调用 CLI、校验与回传产物 |
-| 共享逆向内核 | `@code2knowledge/kernel@0.1.0`；与独立 Skill 共用知识契约和产物校验能力 |
-| 数据存储 | PostgreSQL 17、可选 pgvector；知识原包使用本地目录或 S3 兼容存储 |
-| 对外服务 | Web 检索、MCP Streamable HTTP；按发布版本和消费权限访问 |
+| 层级         | 技术与职责                                                                  |
+| ------------ | --------------------------------------------------------------------------- |
+| Web          | React、TypeScript、Ant Design；任务操作、审核和知识检索                     |
+| 后端         | Java 21、Spring Boot 3、MyBatis XML、Flyway；权限、任务调度、版本与发布管理 |
+| 设备运行时   | TypeScript、内置 Node.js 22；拉取代码、处理资料、调用 CLI、校验与回传产物   |
+| 共享逆向内核 | `@code2knowledge/kernel@0.1.0`；与独立 Skill 共用知识契约和产物校验能力     |
+| 数据存储     | PostgreSQL 17、可选 pgvector；知识原包使用本地目录或 S3 兼容存储            |
+| 对外服务     | Web 检索、MCP Streamable HTTP；按发布版本和消费权限访问                     |
 
 设备通过任务领取、心跳和租约与平台交互。Git 凭证和模型配置留在设备，浏览器刷新不影响后台任务；平台按权限展示可读的 Agent 流式事件并支持刷新恢复；原始协议诊断保留在设备。
 
@@ -47,6 +47,7 @@ SECURITY.md         安全说明
 - **设备执行**：使用本机 Git 权限拉取代码，选择本机资料目录；支持 Claude Code、Codex 通过 ACP 执行，OpenCode、CodeBuddy 目前仅支持发现。
 - **Agent 会话**：选择设备与 Claude/Codex 后统一使用 ACP v1，无需选择协议；旧驱动已移除，失败不自动切换。ACP 实现覆盖 macOS/Linux/Windows，Windows/Linux 实机待验；Keychain-only 身份需配置受支持的文件身份或专用模型配置。
 - **知识治理**：候选查看与导入、自己审核或指定审核人、多包快照发布、包内更新、回滚及停止提供；已发布知识按目录导出 ZIP。
+- **对话附件**：Main Bot 支持图片、文本、PDF 和 Office 文件；图片走 ACP 视觉输入，文档在设备按需读取，PDF/Office 需设备配置 MarkItDown。
 - **[增量逆向](deploy/platform/incremental.md)**：按已发布知识包检查分支变化，支持批量更新、定时检查、GitLab 推送和 Main Bot 确认。新成果经人工审核后发布至原包。
 - **GitLab 知识协作**：从固定提交导入 Skill 知识并进入审核发布；已发布包回写独立分支，按包隔离目录，凭证由部署端管理。
 - **检索服务**：关键词与向量混合检索、跨库搜索、结构化关联；向量索引独立构建，支持内网兼容端点及主流官方适配。MCP 支持范围内跨库搜索、知识读取、业务流程与包内代码映射查询。

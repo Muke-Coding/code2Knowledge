@@ -90,7 +90,7 @@ class MainbotFlowIT {
                 mvc.perform(
                                 post(path)
                                         .header("Authorization", "Bearer " + token)
-                                        .header("X-C2K-Mainbot-Version", "1")
+                                        .header("X-C2K-Mainbot-Version", "2")
                                         .contentType("application/json")
                                         .content(json.writeValueAsString(body)))
                         .andExpect(status().isOk())

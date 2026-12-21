@@ -82,7 +82,11 @@ export async function startMainbotBroker(
     })().catch((error: unknown) => {
       if (!response.headersSent) response.writeHead(400);
       const failure = mainbotToolFailure(error, signal.aborted);
-      response.end(JSON.stringify({ error: { code: failure.code, message: failure.message } }));
+      response.end(
+        JSON.stringify({
+          error: { code: failure.code, message: failure.message, diagnostic: failure.diagnostic },
+        }),
+      );
     });
   });
   await new Promise<void>((resolve, reject) => {

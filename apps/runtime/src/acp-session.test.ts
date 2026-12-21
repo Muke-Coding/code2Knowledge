@@ -315,3 +315,28 @@ await test('ACP跨轮迟到工具更新复用首次日志ID', async () => {
     assert.equal(tools[1]?.input, 'code/late.ts');
   });
 });
+
+await test('ACP附件图片在任务队列中作为独立图片块发送，不进入文本或日志', async () => {
+  await fixture('images', async (root, command) => {
+    await withAgentTask(async () => {
+      await runAcpSession({
+        ...command,
+        images: [{ mimeType: 'image/png', data: 'cGljdHVyZQ==' }],
+        onEvent: () => undefined,
+      });
+      assert.equal(readFileSync(join(root, 'image-received'), 'utf8'), 'yes');
+    });
+  });
+});
+await test('ACP未声明视觉能力时明确拒绝图片，不降级成仅文本的成功回复', async () => {
+  await fixture('success', async (_root, command) => {
+    await assert.rejects(
+      runAcpSession({
+        ...command,
+        images: [{ mimeType: 'image/png', data: 'cGljdHVyZQ==' }],
+        onEvent: () => undefined,
+      }),
+      /未声明图片输入能力/,
+    );
+  });
+});

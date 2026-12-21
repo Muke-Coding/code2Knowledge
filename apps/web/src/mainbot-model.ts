@@ -3,6 +3,7 @@ import type { MainbotMessage } from '@c2k/contracts';
 
 /** 固定工具的中文动作；未知工具保留名称供追溯，不授予调用能力。 */
 export const mainbotToolNames: Record<string, string> = {
+  read_uploaded_attachment: '读取附件',
   list_systems: '系统',
   list_repositories: '仓库',
   get_system_overview: '系统概况',

@@ -105,7 +105,7 @@ class MainbotIT {
                 mvc.perform(
                                 post(path)
                                         .header("Authorization", "Bearer " + token)
-                                        .header("X-C2K-Mainbot-Version", "1")
+                                        .header("X-C2K-Mainbot-Version", "2")
                                         .contentType("application/json")
                                         .content(json.writeValueAsString(input)))
                         .andExpect(status().is(status))
@@ -857,5 +857,137 @@ class MainbotIT {
                         "error",
                         ""),
                 200);
+    }
+
+    /**
+     * @throws Exception 附件与消息原子保存，重试幂等，浏览器与设备读取逐次鉴权；非所有者、失租和已删会话不能读取。
+     */
+    @Test
+    void attachmentsAreAtomicPrivateAndLeaseBound() throws Exception {
+        MockHttpSession admin = login("admin");
+        String owner =
+                db.queryForObject(
+                        "SELECT id FROM c2k_account WHERE username='admin'", String.class);
+        String token =
+                Base64.getUrlEncoder()
+                        .withoutPadding()
+                        .encodeToString(
+                                java.security.MessageDigest.getInstance("SHA-256")
+                                        .digest(id().getBytes()));
+        String device = provisionDevice(owner, token),
+                session = session(admin, system(admin), device),
+                message = id();
+        byte[] content = "合成附件正文".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        org.springframework.mock.web.MockMultipartFile file =
+                new org.springframework.mock.web.MockMultipartFile(
+                        "files", "需求.md", "text/markdown", content);
+        String path = "/api/v1/mainbot/sessions/" + session + "/messages";
+        JsonNode result =
+                json.readTree(
+                        mvc.perform(
+                                        multipart(path)
+                                                .file(file)
+                                                .param("message", message)
+                                                .param("content", "请阅读附件")
+                                                .session(admin)
+                                                .with(csrf()))
+                                .andExpect(status().isOk())
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsString());
+        String attachment =
+                result.path("messages").get(0).path("attachments").get(0).path("id").asText();
+        assertFalse(attachment.isEmpty());
+        mvc.perform(
+                        multipart(path)
+                                .file(file)
+                                .param("message", message)
+                                .param("content", "请阅读附件")
+                                .session(admin)
+                                .with(csrf()))
+                .andExpect(status().isOk());
+        org.springframework.mock.web.MockMultipartFile changed =
+                new org.springframework.mock.web.MockMultipartFile(
+                        "files", "需求.md", "text/markdown", "different".getBytes());
+        mvc.perform(
+                        multipart(path)
+                                .file(changed)
+                                .param("message", message)
+                                .param("content", "请阅读附件")
+                                .session(admin)
+                                .with(csrf()))
+                .andExpect(status().isConflict());
+        assertEquals(
+                1,
+                db.queryForObject(
+                        "SELECT count(*) FROM c2k_mainbot_attachment WHERE session_id=?",
+                        Integer.class,
+                        session));
+        String download = "/api/v1/mainbot/sessions/" + session + "/attachments/" + attachment;
+        mvc.perform(get(download).session(admin))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().bytes(content));
+        String other = member(List.of("mainbot.use"));
+        mvc.perform(get(download).session(login(other))).andExpect(status().isNotFound());
+        JsonNode lease = device(token, "/runtime/v1/mainbot/claim", Map.of(), 200);
+        assertEquals(
+                attachment,
+                lease.path("messages").get(0).path("attachments").get(0).path("id").asText());
+        String runtime =
+                "/runtime/v1/mainbot/turns/"
+                        + lease.path("turnId").asText()
+                        + "/attachments/"
+                        + attachment;
+        JsonNode payload =
+                device(
+                        token,
+                        runtime,
+                        Map.of("claimToken", lease.path("claimToken").asText()),
+                        200);
+        assertArrayEquals(content, Base64.getDecoder().decode(payload.path("data").asText()));
+        device(token, runtime, Map.of("claimToken", "wrong"), 404);
+        call(admin, post("/api/v1/mainbot/sessions/" + session + "/cancel"), Map.of(), 200);
+        device(token, runtime, Map.of("claimToken", lease.path("claimToken").asText()), 409);
+        call(admin, delete("/api/v1/mainbot/sessions/" + session), Map.of(), 204);
+        mvc.perform(get(download).session(admin)).andExpect(status().isNotFound());
+    }
+
+    /**
+     * @throws Exception 无效附件不留下用户消息或在途轮次，不可伪造图片类型。
+     */
+    @Test
+    void invalidAttachmentDoesNotQueueMessage() throws Exception {
+        MockHttpSession admin = login("admin");
+        String owner =
+                db.queryForObject(
+                        "SELECT id FROM c2k_account WHERE username='admin'", String.class);
+        String device = provisionDevice(owner, UUID.randomUUID().toString() + UUID.randomUUID());
+        String session = session(admin, system(admin), device);
+        mvc.perform(
+                        multipart("/api/v1/mainbot/sessions/" + session + "/messages")
+                                .file(
+                                        new org.springframework.mock.web.MockMultipartFile(
+                                                "files",
+                                                "fake.png",
+                                                "image/png",
+                                                "not an image".getBytes()))
+                                .param("message", id())
+                                .param("content", "read")
+                                .session(admin)
+                                .with(csrf()))
+                .andExpect(status().isBadRequest());
+        assertEquals(
+                0,
+                db.queryForObject(
+                        "SELECT count(*) FROM c2k_mainbot_message WHERE session_id=?",
+                        Integer.class,
+                        session));
+        assertEquals(
+                0,
+                db.queryForObject(
+                        "SELECT count(*) FROM c2k_mainbot_turn WHERE session_id=?",
+                        Integer.class,
+                        session));
     }
 }

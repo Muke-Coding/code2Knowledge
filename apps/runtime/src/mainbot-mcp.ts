@@ -42,16 +42,20 @@ async function request(payload: object): Promise<Record<string, unknown>> {
   });
   if (!response.ok) {
     let code: unknown;
+    let diagnostic: unknown;
     try {
       const value: unknown = await response.json();
       if (value && typeof value === 'object' && 'error' in value) {
         const error = value.error;
-        if (error && typeof error === 'object' && 'code' in error) code = error.code;
+        if (error && typeof error === 'object' && 'code' in error) {
+          code = error.code;
+          if ('diagnostic' in error) diagnostic = error.diagnostic;
+        }
       }
     } catch {
       /* 非契约响应不透传正文。 */
     }
-    throw new MainbotToolFailure(mainbotToolFailureCode(code));
+    throw new MainbotToolFailure(mainbotToolFailureCode(code), diagnostic);
   }
   return (await response.json()) as Record<string, unknown>;
 }
@@ -71,6 +75,24 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
       name: params.name,
       arguments: params.arguments ?? {},
     });
+    if (
+      params.name === 'read_uploaded_attachment' &&
+      result.result &&
+      typeof result.result === 'object' &&
+      '_c2kImage' in result.result
+    ) {
+      const image = result.result._c2kImage;
+      if (
+        !image ||
+        typeof image !== 'object' ||
+        !('mimeType' in image) ||
+        !['image/png', 'image/jpeg', 'image/webp'].includes(String(image.mimeType)) ||
+        !('data' in image) ||
+        typeof image.data !== 'string'
+      )
+        throw new Error('Invalid attachment image');
+      return { content: [{ type: 'image', mimeType: String(image.mimeType), data: image.data }] };
+    }
     return { content: [{ type: 'text', text: JSON.stringify(result.result) }] };
   } catch (error) {
     const failure = mainbotToolFailure(error);

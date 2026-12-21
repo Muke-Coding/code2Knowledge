@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   classifySourceFetch,
+  gitCommandDiagnostic,
+  gitFailureReason,
   SourceFetchFailure,
   type SourceFetchCode,
 } from './source-fetch-failure.js';
@@ -42,4 +44,32 @@ await test('Git网络、认证、分支、证书和仓库不可见错误分类�
     assert.ok(error.message.includes('请'));
   }
   assert.equal(classifySourceFetch('Permission denied', true), 'SOURCE_FETCH_TIMEOUT');
+});
+
+await test('命令诊断仅保留固定命令、退出码和分类，拒绝对象伪装与原文注入', () => {
+  assert.equal(gitCommandDiagnostic({ operation: ['fetch'], exitCode: 128 }), undefined);
+  assert.equal(gitCommandDiagnostic({ operation: 'secret', exitCode: 128 }), undefined);
+  assert.equal(gitCommandDiagnostic({ operation: 'fetch', exitCode: -1 }), undefined);
+  assert.equal(gitCommandDiagnostic({ operation: 'fetch', exitCode: 4294967296 }), undefined);
+  assert.deepEqual(
+    gitCommandDiagnostic({
+      operation: 'fetch',
+      exitCode: 3221225781,
+      reason: 'private-secret',
+      stderr: 'private-secret',
+    }),
+    { operation: 'fetch', exitCode: 3221225781, reason: 'UNKNOWN' },
+  );
+  const error = new SourceFetchFailure().withCommand(
+    'fetch',
+    128,
+    'fatal: cannot run askpass at /private/secret',
+  );
+  assert.match(error.message, /git fetch/);
+  assert.match(error.message, /128/);
+  assert.match(error.message, /凭证应答/);
+  assert.doesNotMatch(JSON.stringify(error), /private|secret/);
+  assert.equal(gitFailureReason('fatal: transport https not allowed'), 'PROTOCOL');
+  assert.equal(gitFailureReason('fatal: detected dubious ownership private-secret'), 'OWNERSHIP');
+  assert.equal(gitFailureReason('fatal: unable to update url base from redirection'), 'REDIRECT');
 });

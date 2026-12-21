@@ -173,8 +173,10 @@ async function deviceHttpCredential(
   try {
     const code = await completion;
     signal.throwIfAborted();
-    if (credentialTimedOut) throw new SourceFetchFailure('SOURCE_FETCH_TIMEOUT');
-    if (toolFailed) throw new SourceFetchFailure('SOURCE_FETCH_TOOL');
+    if (credentialTimedOut)
+      throw new SourceFetchFailure('SOURCE_FETCH_TIMEOUT').withCommand('credential', code);
+    if (toolFailed)
+      throw new SourceFetchFailure('SOURCE_FETCH_TOOL').withCommand('credential', code);
     if (overflow) throw new SourceFetchFailure();
     if (code !== 0) return null;
     const fields: Record<string, string> = {};
@@ -351,11 +353,24 @@ export async function resolveSnapshot(
     });
     try {
       await new Promise<void>((resolve, reject) => {
-        child.once('error', () => reject(new SourceFetchFailure('SOURCE_FETCH_TOOL')));
+        child.once('error', () =>
+          reject(
+            new SourceFetchFailure('SOURCE_FETCH_TOOL').withCommand(
+              args[0] as import('./source-fetch-failure.js').GitCommandDiagnostic['operation'],
+              null,
+            ),
+          ),
+        );
         child.once('close', (code) =>
           code === 0
             ? resolve()
-            : reject(new SourceFetchFailure(classifySourceFetch(stderr, timedOut))),
+            : reject(
+                new SourceFetchFailure(classifySourceFetch(stderr, timedOut)).withCommand(
+                  args[0] as import('./source-fetch-failure.js').GitCommandDiagnostic['operation'],
+                  code,
+                  stderr,
+                ),
+              ),
         );
       });
       return stdout;

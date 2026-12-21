@@ -31,8 +31,27 @@ export async function createMainbotSession(input: {
 }) {
   return parsePlatform('MainbotSession', await write('/api/v1/mainbot/sessions', 'POST', input));
 }
-/** @param sessionId 本人会话UUID @param id 消息幂等UUID，网络失败后复用 @param content 用户本次明确输入 @returns 排队后的持久化会话 @throws {ApiFailure} 在途冲突、权限或网络失败。 */
-export async function sendMainbotMessage(sessionId: string, id: string, content: string) {
+/** @param sessionId 本人会话UUID @param id 消息幂等UUID，网络失败后复用 @param content 用户本次明确输入 @param files 用户显式选择的附件；重试复用原文件与消息ID @returns 排队后的持久化会话 @throws {ApiFailure} 在途冲突、权限或网络失败。 */
+export async function sendMainbotMessage(
+  sessionId: string,
+  id: string,
+  content: string,
+  files: File[] = [],
+) {
+  if (files.length) {
+    const data = new FormData();
+    data.append('message', id);
+    data.append('content', content);
+    for (const file of files) data.append('files', file);
+    return parsePlatform(
+      'MainbotSession',
+      await write(
+        `/api/v1/mainbot/sessions/${encodeURIComponent(sessionId)}/messages`,
+        'POST',
+        data,
+      ),
+    );
+  }
   return parsePlatform(
     'MainbotSession',
     await write(`/api/v1/mainbot/sessions/${encodeURIComponent(sessionId)}/messages`, 'POST', {

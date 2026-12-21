@@ -99,7 +99,7 @@ function offsetValue(value: unknown): number {
   return value;
 }
 /** @param path Git树路径 @param source 领取时固定的系统仓库范围 @returns 路径处于明确授权范围且非工程或敏感文件 */
-function included(path: string, source: AnalysisSource): boolean {
+function included(path: string, source: Pick<AnalysisSource, 'paths'>): boolean {
   try {
     repositoryPath(path);
   } catch {
@@ -112,6 +112,50 @@ function included(path: string, source: AnalysisSource): boolean {
         (prefix) => path === prefix || path.startsWith(prefix.replace(/\/$/, '') + '/'),
       ))
   );
+}
+/** @param directory 已拉取的私有仓库 @param source 本轮授权来源 @param signal 当前取消信号 @returns Main Bot实际使用的提交及授权文件树；本地自检复用同一路径 @throws {MainbotToolFailure} 提交或文件树读取失败，禁止错误冒充拉取失败 */
+export async function inspectRepositorySnapshot(
+  directory: string,
+  source: Pick<AnalysisSource, 'branch' | 'paths'>,
+  signal: AbortSignal,
+): Promise<RepositorySnapshot> {
+  let commit: string;
+  try {
+    commit = (
+      await localTool(
+        'git',
+        ['-C', directory, 'rev-parse', '--verify', 'refs/heads/' + source.branch],
+        directory,
+        1024,
+        signal,
+      )
+    )
+      .toString('utf8')
+      .trim();
+  } catch {
+    signal.throwIfAborted();
+    throw new MainbotToolFailure('REPOSITORY_VERSION');
+  }
+  if (!/^[a-f0-9]{40,64}$/.test(commit)) throw new MainbotToolFailure('REPOSITORY_VERSION');
+  let tree: Buffer;
+  try {
+    tree = await localTool(
+      'git',
+      ['-C', directory, 'ls-tree', '-r', '-z', '--full-tree', commit],
+      directory,
+      64 * 1024 * 1024,
+      signal,
+    );
+  } catch {
+    signal.throwIfAborted();
+    throw new MainbotToolFailure('REPOSITORY_INDEX');
+  }
+  const files: RepositoryFile[] = [];
+  for (const entry of tree.toString('utf8').split('\0')) {
+    const match = /^(100644|100755) blob ([a-f0-9]{40,64})\t([\s\S]+)$/.exec(entry);
+    if (match && included(match[3]!, source)) files.push({ path: match[3]!, blob: match[2]! });
+  }
+  return { directory, commit, files };
 }
 /** 单个Mainbot轮次的只读仓库访问器；Git拉取仅用设备权限，不运行仓库内容。 */
 export class MainbotRepositories {
@@ -137,31 +181,7 @@ export class MainbotRepositories {
         this.signal,
         this.environment,
       );
-      const commit = (
-        await localTool(
-          'git',
-          ['-C', directory, 'rev-parse', '--verify', 'refs/heads/' + source.branch],
-          directory,
-          1024,
-          this.signal,
-        )
-      )
-        .toString('utf8')
-        .trim();
-      if (!/^[a-f0-9]{40,64}$/.test(commit)) throw new MainbotToolFailure('REPOSITORY_VERSION');
-      const tree = await localTool(
-        'git',
-        ['-C', directory, 'ls-tree', '-r', '-z', '--full-tree', commit],
-        directory,
-        64 * 1024 * 1024,
-        this.signal,
-      );
-      const files: RepositoryFile[] = [];
-      for (const entry of tree.toString('utf8').split('\0')) {
-        const match = /^(100644|100755) blob ([a-f0-9]{40,64})\t([\s\S]+)$/.exec(entry);
-        if (match && included(match[3]!, source)) files.push({ path: match[3]!, blob: match[2]! });
-      }
-      return { directory, commit, files };
+      return await inspectRepositorySnapshot(directory, source, this.signal);
     } catch (error) {
       await rm(attempt, { recursive: true, force: true });
       throw error;

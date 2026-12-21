@@ -37,6 +37,9 @@ public class MainbotService {
     /** 校验会话资源范围并生成已授权仓库快照。 */
     private final MainbotContextService sessionContext;
 
+    /** 附件格式及传输边界验证。 */
+    private final MainbotAttachmentService attachmentService;
+
     /** 当前浏览器身份及动作。 */
     private final IdentityService identity;
 
@@ -185,11 +188,23 @@ public class MainbotService {
      */
     @Transactional
     public MainbotSessionVO message(String id, MainbotMessageDTO input) {
+        return messageWithAttachments(id, input, java.util.Collections.emptyList());
+    }
+
+    /**
+     * @param id 本人会话 @param input 幂等消息 @param files 显式选择的附件 @return 原子保存消息及附件后入队；身份和CSRF由原入口保持。
+     */
+    @Transactional
+    public MainbotSessionVO messageWithAttachments(
+            String id,
+            MainbotMessageDTO input,
+            java.util.List<org.springframework.web.multipart.MultipartFile> files) {
         AccountDO actor = actor();
         mapper.expire(actor.getTenantId(), actor.getId());
         MainbotSessionDO row = owned(actor, id);
         sessionContext.authorize(actor, row, true);
         if (input == null) invalid();
+        java.util.List<MainbotAttachmentDO> attachments = attachmentService.validate(files);
         uuid(input.getId());
         String content = IdentityService.text(input.getContent(), 100000, "消息");
         MainbotMessageVO old =
@@ -199,6 +214,14 @@ public class MainbotService {
                         .orElse(null);
         if (old != null) {
             if (!"user".equals(old.getRole()) || !old.getContent().equals(content)) conflict();
+            java.util.List<MainbotAttachmentVO> saved = mapper.attachments(id, old.getId());
+            if (saved.size() != attachments.size()) conflict();
+            for (int i = 0; i < saved.size(); i++) {
+                MainbotAttachmentDO original = mapper.attachment(id, saved.get(i).getId());
+                MainbotAttachmentDO incoming = attachments.get(i);
+                if (!original.getName().equals(incoming.getName())
+                        || !Arrays.equals(original.getContent(), incoming.getContent())) conflict();
+            }
             return view(row, true);
         }
         if (mapper.message(input.getId()) != null) conflict();
@@ -216,6 +239,11 @@ public class MainbotService {
                 turn.getId(),
                 new MainbotMessageVO(
                         input.getId(), "user", "message", content, "", "", "", "done"));
+        for (MainbotAttachmentDO attachment : attachments) {
+            attachment.setSessionId(id);
+            attachment.setMessageId(input.getId());
+            mapper.attachmentInsert(attachment);
+        }
         mapper.state(id, "QUEUED", "");
         return view(owned(actor, id), true);
     }
@@ -315,7 +343,7 @@ public class MainbotService {
     @Transactional
     public MainbotLeaseVO claim(String header, String version) {
         DeviceDO device = runtime.taskDevice(header);
-        if (!"1".equals(version))
+        if (!"2".equals(version))
             throw new ApiException(409, "RUNTIME_UPGRADE_REQUIRED", "请升级设备运行时");
         mapper.expire(device.getTenantId(), device.getOwnerId());
         if (mapper.active(device.getTenantId(), device.getId()) > 0) return empty();
@@ -342,7 +370,7 @@ public class MainbotService {
                                 row.getSystemId() == null ? "" : row.getSystemId(),
                                 row.getDeviceId(),
                                 row.getAgentId(),
-                                mapper.messages(row.getId()),
+                                messagesWithAttachments(row.getId()),
                                 sessionContext.selected(row));
                     } catch (ApiException failure) {
                         if (failure.getStatus() == 401) throw failure;
@@ -568,8 +596,54 @@ public class MainbotService {
                 row.getState(),
                 row.getError(),
                 row.getUpdatedAt(),
-                detail ? mapper.messages(row.getId()) : Collections.emptyList(),
+                detail ? messagesWithAttachments(row.getId()) : Collections.emptyList(),
                 actions);
+    }
+
+    /**
+     * @param session 已授权会话 @return 含附件元数据的历史，不读取附件正文。
+     */
+    private List<MainbotMessageVO> messagesWithAttachments(String session) {
+        List<MainbotMessageVO> rows = mapper.messages(session);
+        for (MainbotMessageVO message : rows)
+            message.setAttachments(mapper.attachments(session, message.getId()));
+        return rows;
+    }
+
+    /**
+     * @param id 本人会话 @param attachment 附件UUID @return 当前授权附件；删除、失权和跨会话返回不可见。
+     */
+    @Transactional
+    public MainbotAttachmentContentVO attachment(String id, String attachment) {
+        AccountDO actor = actor();
+        MainbotSessionDO row = owned(actor, id);
+        sessionContext.authorize(actor, row, false);
+        MainbotAttachmentDO value = mapper.attachment(id, attachment);
+        if (value == null) sessionContext.missing();
+        return new MainbotAttachmentContentVO(
+                value.getMimeType(), value.getName(), value.getContent());
+    }
+
+    /**
+     * @param header 设备Bearer @param turn 当前轮次 @param input 短期租约 @param attachment 附件UUID @return
+     *     同会话附件Base64；逐次验证活动租约与原资源授权。
+     */
+    @Transactional
+    public Map<String, Object> runtimeAttachment(
+            String header, String turn, MainbotRuntimeDTO input, String attachment) {
+        DeviceDO device = runtime.taskDevice(header);
+        return asOwner(
+                device,
+                () -> {
+                    MainbotSessionDO row = validate(device, turn, input, false);
+                    MainbotAttachmentDO value = mapper.attachment(row.getId(), attachment);
+                    if (value == null) sessionContext.missing();
+                    return Map.of(
+                            "id",
+                            value.getId(),
+                            "data",
+                            Base64.getEncoder().encodeToString(value.getContent()));
+                });
     }
 
     /**
@@ -728,6 +802,12 @@ public class MainbotService {
                         "ACP 会话建立失败，请检查 CLI 安装与兼容性",
                         "设备工具桥接启动失败，请检查本机回环连接和目录权限",
                         "ACP 会话已建立，模型调用或会话结束失败，请检查模型连接和认证",
+                        "所选CLI的ACP适配器未声明图片输入能力，请新建对话选择支持图片的CLI，或重新发送文字描述。",
+                        "附件下载响应不完整，请重新发送附件。",
+                        "附件下载不完整，请重新发送附件。",
+                        "设备未配置MarkItDown，无法读取PDF或Office附件；请配置转换器或改为文本附件。",
+                        "PDF或Office附件转换失败，请检查设备MarkItDown及文件格式，或转为文本后重试。",
+                        "附件不是有效UTF-8文本，请转换编码后重新发送。",
                         "本轮已停止。");
         return errors.contains(value) ? value : "设备助手执行失败，请检查设备诊断后重试";
     }

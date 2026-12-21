@@ -156,6 +156,8 @@ async function fixture(page: Page, ready = false): Promise<Fixture> {
       });
     if (path === '/api/v1/auth/csrf')
       return route.fulfill({ json: { headerName: 'X-CSRF-TOKEN', token: 'synthetic-only' } });
+    if (path === '/api/v1/workorders')
+      return route.fulfill({ json: { items: [], total: 0, page: 1 } });
     if (path === '/api/v1/mainbot/systems')
       return route.fulfill({ json: [{ id: 'system-1', name: '供应链系统', description: '' }] });
     if (path === '/api/v1/devices')
@@ -185,7 +187,7 @@ async function fixture(page: Page, ready = false): Promise<Fixture> {
         json: { code: 'NOT_FOUND', message: '会话不存在或无权限' },
       });
     if (path === '/api/v1/mainbot/sessions' && request.method() === 'GET')
-      return route.fulfill({ json: [state.value] });
+      return route.fulfill({ json: state.value.messages.length ? [state.value] : [] });
     if (path === '/api/v1/mainbot/sessions' && request.method() === 'POST') {
       const value = request.postDataJSON() as PostedIntent;
       state.creates++;
@@ -834,7 +836,8 @@ test('首页系统选择跨工单刷新保留，清空后恢复全部且不发�
   expect(state.creates + state.sends).toBe(0);
 });
 test('历史会话删除按钮悬停时保持居中', async ({ page }) => {
-  const state = await fixture(page);
+  const state = await fixture(page, true);
+  state.value.actions = [];
   await page.goto('/home?session=' + state.value.id);
   const button = page.getByRole('button', { name: /删除会话：/ });
   await page.locator('.mainbot-history-link').first().hover();
@@ -858,7 +861,8 @@ test('历史会话删除按钮悬停时保持居中', async ({ page }) => {
 /** 删除本人会话需二次确认，删除其他会话不能清空未发送消息。 */
 for (const current of [true, false])
   test(`删除历史会话与当前输入隔离 ${current}`, async ({ page }) => {
-    const state = await fixture(page);
+    const state = await fixture(page, true);
+    state.value.actions = [];
     let removed = false;
     await page.route('**/api/v1/mainbot/sessions**', (route) => {
       const request = route.request();
@@ -870,11 +874,22 @@ for (const current of [true, false])
         return route.fulfill({ json: removed ? [] : [state.value] });
       return route.fallback();
     });
-    await page.goto(current ? '/home?session=' + state.value.id : '/home');
+    await page.goto('/home?session=' + state.value.id);
     const input = page.getByRole('textbox', { name: '发送给 Mainbot 的消息' });
-    if (!current) await input.fill('未发送的问题');
+    await expect(page.locator('.mainbot-conversation-title')).toHaveText(state.value.title);
+    if (!current) {
+      await page.getByRole('button', { name: '新建对话', exact: true }).click();
+      await expect(page).toHaveURL(/\/home$/);
+      await expect(page.locator('.mainbot-history-link[aria-current="page"]')).toHaveCount(0);
+      await expect(
+        page.getByRole('heading', { name: 'Code2Knowledge', exact: true }),
+      ).toBeVisible();
+      await input.fill('未发送的问题');
+    }
     const button = page.getByRole('button', { name: /删除会话：/ });
+    if (!current) await expect(input).toHaveValue('未发送的问题');
     await button.click();
+    if (!current) await expect(input).toHaveValue('未发送的问题');
     await page
       .getByRole('tooltip')
       .getByRole('button', { name: /取\s*消/ })
@@ -918,3 +933,102 @@ test('思考增量不会切断回答和 Markdown，刷新后仍连续', async ({
   await expect(replies.first().locator('p').last()).toHaveText('不过按产品设定，我可以直接说明。');
   await page.screenshot({ path: '.local/mainbot-continuous.png' });
 });
+
+for (const width of [380, 900, 1440]) {
+  test(`附件选择、移除、失败保留、成功恢复与跨会话隔离 ${width}`, async ({ page }) => {
+    const state = await fixture(page, true);
+    state.value.actions = [];
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/home?session=' + state.value.id);
+    const picker = page.getByLabel('选择附件文件');
+    await picker.setInputFiles({
+      name: '需求.md',
+      mimeType: 'text/markdown',
+      buffer: Buffer.from('仅合成附件正文'),
+    });
+    await expect(page.getByLabel('待发送附件')).toContainText('需求.md');
+    await page.getByRole('button', { name: '移除附件：需求.md' }).click();
+    await expect(page.getByLabel('待发送附件')).toHaveCount(0);
+    await page.getByRole('textbox', { name: '发送给 Mainbot 的消息' }).evaluate((element) => {
+      const data = new DataTransfer();
+      data.items.add(new File(['合成粘贴内容'], '粘贴.txt', { type: 'text/plain' }));
+      element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+    });
+    await expect(page.getByLabel('待发送附件')).toContainText('粘贴.txt');
+    await page.getByRole('button', { name: '移除附件：粘贴.txt' }).click();
+    const picture = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAGAAAABACAIAAABqVuVZAAAAeklEQVR4nO3QMQ0AIADAMHzhDtHcOODhYEeTCVg65tq6NL4fxAMECBAgQOEAAQIECFA4QIAAAQIUDhAgQIAAhQMECBAgQOEAAQIECFA4QIAAAQIUDhAgQIAAhQMECBAgQOEAAQIECFA4QIAAAQIUDhAgQIAAhQME6K0DFqLKWXP2YuIAAAAASUVORK5CYII=',
+      'base64',
+    );
+    await picker.setInputFiles([
+      { name: '界面.png', mimeType: 'image/png', buffer: picture },
+      { name: '需求.md', mimeType: 'text/markdown', buffer: Buffer.from('合成要求') },
+    ]);
+    await expect(page.getByLabel('待发送附件').getByAltText('界面.png')).toBeVisible();
+    await page.getByRole('button', { name: '预览图片：界面.png' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    let fail = true;
+    await page.route('**/api/v1/mainbot/sessions/*/messages', async (route) => {
+      expect(route.request().headers()['content-type']).toContain('multipart/form-data');
+      expect(route.request().postDataBuffer()?.toString()).toContain('需求.md');
+      if (fail) {
+        fail = false;
+        return route.fulfill({
+          status: 503,
+          json: { code: 'UNAVAILABLE', message: '合成上传失败' },
+        });
+      }
+      state.value.messages.push({
+        id: 'attachment-message',
+        role: 'user',
+        kind: 'message',
+        content: '请分析附件。',
+        createdAt: '2026-12-21T00:00:00Z',
+        state: 'done',
+        toolName: '',
+        toolCallId: '',
+        attachments: [
+          { id: 'attached-picture', name: '界面.png', mimeType: 'image/png', size: picture.length },
+          { id: 'attached-text', name: '需求.md', mimeType: 'text/plain', size: 12 },
+        ],
+      });
+      return route.fulfill({ json: state.value });
+    });
+    await page.route('**/attachments/attached-picture', (route) =>
+      route.fulfill({ contentType: 'image/png', body: picture }),
+    );
+    await page.getByRole('button', { name: '发送消息', exact: true }).click();
+    await expect(page.getByText('合成上传失败')).toBeVisible();
+    await expect(page.getByLabel('待发送附件')).toContainText('需求.md');
+    await page.getByRole('button', { name: '发送消息', exact: true }).click();
+    await expect(page.getByLabel('待发送附件')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: '下载附件：需求.md' })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('link', { name: '下载附件：需求.md' })).toBeVisible();
+    await picker.setInputFiles({
+      name: '未发送.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('unsent'),
+    });
+    await page.evaluate(() => {
+      history.pushState({}, '', '/home?session=22222222-2222-4222-8222-222222222222');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await expect(page.getByLabel('待发送附件')).toHaveCount(0);
+    await page.goto('/home?session=' + state.value.id);
+    await expect(page.getByRole('link', { name: '下载附件：需求.md' })).toBeVisible();
+    await page
+      .getByLabel('选择附件文件')
+      .setInputFiles({ name: '截图.png', mimeType: 'image/png', buffer: picture });
+    await expect(page.getByLabel('待发送附件')).toBeVisible();
+    await page.screenshot({ path: `.local/mainbot-attachments-${width}.png`, fullPage: true });
+    await page.getByRole('button', { name: '切换深色' }).click();
+    await page.screenshot({ path: `.local/mainbot-attachments-dark-${width}.png`, fullPage: true });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    ).toBeTruthy();
+  });
+}

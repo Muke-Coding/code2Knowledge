@@ -18,9 +18,9 @@ HTTP 注释说明用途、身份、权限、CSRF 前提、请求响应、关键�
 
 包名推荐 com.code2knowledge.<业务领域>.<职责>（工程基线冻结时确认）；不采用 Cooper 专属 com.cooper 前缀。controller/service/mapper/config/constant/exception/security 按职责放置，禁止领域根包混层。domain.entity 为持久化 DO、domain.dto 为 DTO、domain.bo 为 BO、domain.vo 为 VO，按职责加对应后缀。DTO/VO 不嵌套 Controller；Controller 不依赖 Mapper/DO；Mapper/领域对象不反向依赖 Service/Controller。common 仅存跨域职责，分 common.response、common.handler、common.persistence.typehandler 等。
 
-业务 SQL 仅 src/main/resources/mapper/<业务领域>/*Mapper.xml；Java Mapper 仅方法/参数绑定。禁止 @Select/@Insert/@Update/@Delete/@SelectKey 及 Provider，禁止 Service/Controller 拼接或执行业务 SQL；允许 @Mapper/@Param。
+业务 SQL 仅 src/main/resources/mapper/<业务领域>/\*Mapper.xml；Java Mapper 仅方法/参数绑定。禁止 @Select/@Insert/@Update/@Delete/@SelectKey 及 Provider，禁止 Service/Controller 拼接或执行业务 SQL；允许 @Mapper/@Param。
 
-XML 映射块间空一行，说明在所属语句前；关键 SQL 分行条件对齐，namespace/id/返回类型与 Java 移动同步。Flyway 结构脚本在 db/migration/*.sql；测试建数/断言 SQL 例外不能带进生产。
+XML 映射块间空一行，说明在所属语句前；关键 SQL 分行条件对齐，namespace/id/返回类型与 Java 移动同步。Flyway 结构脚本在 db/migration/\*.sql；测试建数/断言 SQL 例外不能带进生产。
 
 mvn verify 必须运行 ArchitectureRulesTest：分包依赖、SQL 注解、Mapper/XML 对应、映射块空行；新增域同约束，不得禁用门禁。这不代表自动认证全部阿里巴巴手册。
 
@@ -59,7 +59,6 @@ Ant Design，已有可用组件优先直接复用（尤其 Menu、Breadcrumb、�
 - 数据和表单优先使用 Ant Design Table、Form、Select、Modal、Drawer、Popconfirm 等原生组件。恒零总量允许 Ant Design Table 隐藏分页；有数据时必须保留服务端或组件分页语义。
 - 每批前端改动至少验证 380px、900px、桌面宽度、明暗主题、键盘焦点、加载/空/错/禁用/成功状态和减少动态效果；涉及浮层或抽屉时检查打开、关闭、快速反向和焦点恢复，不以编译或静态截图代替真实交互。
 
-
 ### 工作台、列表与创建流程
 
 - 登录后进入服务端返回的首个可用业务页面。已授权且可见的 `/home` 作为独立一级首页入口，不归入工作台；内侧栏仅展示新建对话和本人历史会话。首页将工具进度、工单方案和人工确认放在对话中，按服务端确认单标识归位；仅成果和知识正文使用预览抽屉，历史会话统一在侧栏搜索；无 mainbot.use 动作时不显示入口，也不影响其他业务页面。
@@ -89,7 +88,6 @@ Ant Design，已有可用组件优先直接复用（尤其 Menu、Breadcrumb、�
 - 优化已有页面先删除重复解释；若清晰度下降，先调整布局和按钮文案，不用更多说明弥补结构问题。
 - 页面检查覆盖列表、详情、弹窗、抽屉及加载、空、错、禁用与成功状态；不得因精简改变权限或业务契约。
 
-
 已有页面 impeccable 主导；新功能 ui-ux-pro-max 梳理、frontend-design 实现、design-system-patterns 公共令牌、impeccable 精修，使用前读取技能。每阶段一个主导，按需专项。验收加载/空/错/禁用/成功/长文本/数据增长，380×620/中/常规尺寸、滚动、键盘焦点；浏览器和 Electron（若有）分开标记，不假称已有桌面产品。
 
 ## 当前角色边界
@@ -118,6 +116,8 @@ LYF 专属部署例外：未登记且未占用的工号通过企业 LDAP 验证�
 
 执行、日志和成果三条链路独立。正式任务不设置整体执行时限，不以累计日志字节、片数或诊断累计量判失败。单片4096字节和日志分页是传输窗口，不是任务总量门禁；日志先落设备execution-outbox再独立补传，服务端日志核验不续租。网络、磁盘或日志尾标故障不得覆盖已校验成果。原始诊断采用滚动文件保留（每通道4段、每段16MiB，最近4次、最多7天），不上传模型原始协议；这是诊断保留策略，不得中止任务。私有目录0700、文件0600，Windows继承受限ACL。候选先原子保存到result-outbox，再以原attempt、lease、fence提交；ACK丢失与设备重启可重放同包，当前权限和租约仍由平台检查，禁止伪造新租约或把未确认当成功。明确拒绝的包保留为.rejected诊断，不自动重新执行。
 
+Main Bot 显式上传附件独立于仓库授权：平台持久化私有附件，会话所有者及绑定设备的有效租约逐次鉴权，禁止公开链接与任意宿主路径读取。图片仅通过声明视觉能力的ACP发送；文本及PDF/Office通过受控附件工具按需读取，PDF/Office依赖设备MarkItDown。Main Bot领取协议2拒绝不支持附件的新契约的旧运行时。
+
 ### ACP会话接入与验收
 
 设备通过统一AgentSession入口仅使用ACP，不允许失败后自动换协议或换CLI。任务只选择设备及Claude或Codex，无协议配置项；旧原生驱动删除，OpenCode/CodeBuddy仅发现。历史本机配置的合法native/acp字段只在磁盘读取时剥离，新配置拒绝protocol字段；Web不管理模型和身份。分析领取协议4、就绪领取协议3拒绝旧设备，预检领取协议2保持独立。锁定官方SDK、Claude及Codex适配器；只消费已授权材料，禁用原生宿主工具、hooks、插件和历史会话；每任务通过标准MCP只开放list_files、read_file、search_files、write_object、read_asset、check_assets和write_asset七个受控工具。write_object按稳定ID维护权威业务对象，write_asset仅维护Markdown；mapping和入口引用由程序从对象与登记证据派生。读取限定授权材料清单，写入限定知识模板文件，拒绝路径穿越和符号链接；读取区间记录用于证据核验。只有当前会话、已观察到的c2k_knowledge七工具调用及MCP权限标记同时匹配时允许一次执行，拒绝未知、外来会话与宿主能力授权。ACP实现覆盖macOS/Linux/Windows；POSIX使用独立进程组，Windows使用挂起创建后绑定Job Object再恢复的固定PowerShell桥接。Windows/Linux未实机验收时必须明确标记，不把结构测试当实机通过。Keychain-only身份不导入ACP；已有OAuth仅提取有效期超过30分钟的Claude访问令牌，拒绝空库、未知形态；不复制刷新令牌或其他服务凭证，不改变原CLI认证文件。Codex的静态自带凭证供应商不复制无关auth.json；其文件身份仅投影必要API身份或有效期超过30分钟的访问令牌，不复制刷新令牌。设备分发不得携带SDK可选的构建机Claude或Codex二进制，始终调用设备选择的CLI。
@@ -125,7 +125,6 @@ LYF 专属部署例外：未登记且未占用的工号通过企业 LDAP 验证�
 取消、握手超时和父进程失联必须有界回收独立进程组；end_turn只是临时信号，最终必须进程正常退出、文件结构/来源证据校验通过及平台候选提交确认。ACP单条JSON消息保留17MiB内存保护，不限制整个任务的累计消息量。诊断IPC采用背压但没有10秒日志写入失败门禁；日志通道不承担成果完成判定。规范化事件进入可读日志，未知认证扩展及原始协议留设备诊断，不上传平台。
 
 `pnpm test:acp`保留合成协议探针；运行时正式会话测试覆盖异常退出、跨会话事件、能力拒绝、取消和进程树回收。`pnpm --filter @c2k/runtime test:acp-live`仅显式运行真实适配器和本机CLI到合成回环模型，不证明真实模型语义质量。握手、工程全链路、真实模型质量必须分别记录；Linux/Windows实机与真实企业模型未运行时明确标记。
-
 
 ### 长任务与批次续跑
 

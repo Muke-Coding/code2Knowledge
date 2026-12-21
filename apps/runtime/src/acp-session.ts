@@ -1,4 +1,5 @@
 /** ACP v1设备会话客户端；仅stdio、单会话与任务MCP，不提供宿主文件或终端权限。 */
+import { MainbotAttachmentFailure } from './mainbot-attachments.js';
 import { toolSummary } from './acp-tool-summary.js';
 import { currentAgentTask } from './agent-task-context.js';
 
@@ -46,6 +47,8 @@ interface ToolDetails {
 export interface AcpCommand {
   /** 设备自检只创建空会话，不提交提示词。 */
   probeOnly?: boolean;
+  /** 当前Mainbot轮次显式授权的图片，不写入日志。 */
+  images?: { /** 已验证图片类型。 */ mimeType: string; /** 图片Base64。 */ data: string }[];
   /** 绝对程序路径。 */
   executable: string;
   /** 固定参数，不含材料或凭证。 */
@@ -184,7 +187,11 @@ async function runAcpConnection(command: AcpCommand): Promise<string> {
   });
   input.on('error', (error) => {
     if (!shuttingDown || error instanceof AnalysisFailure)
-      failed(error instanceof AnalysisFailure ? error : new AnalysisFailure('MODEL_FAILED'));
+      failed(
+        error instanceof AnalysisFailure || error instanceof MainbotAttachmentFailure
+          ? error
+          : new AnalysisFailure('MODEL_FAILED'),
+      );
   });
   child.stdout.on('error', fail);
   child.stdout.pipe(input);
@@ -196,7 +203,11 @@ async function runAcpConnection(command: AcpCommand): Promise<string> {
     for await (const bytes of child.stderr) await diagnostic('stderr', Buffer.from(bytes));
   })();
   void stderr.catch((error: unknown) =>
-    failed(error instanceof AnalysisFailure ? error : new AnalysisFailure('MODEL_FAILED')),
+    failed(
+      error instanceof AnalysisFailure || error instanceof MainbotAttachmentFailure
+        ? error
+        : new AnalysisFailure('MODEL_FAILED'),
+    ),
   );
   const authorizedToolCalls = new Set<string>();
   const toolDetails = new Map<string, ToolDetails>();
@@ -358,7 +369,7 @@ async function runAcpConnection(command: AcpCommand): Promise<string> {
           throw new AnalysisFailure('MODEL_FAILED');
         let turn: AcpTurn | null = command.turns
           ? await command.turns.next()
-          : { prompt: command.prompt, phase: 'SINGLE' };
+          : { prompt: command.prompt, phase: 'SINGLE', images: command.images };
         while (turn) {
           command.signal.throwIfAborted();
           text = '';
@@ -425,9 +436,16 @@ async function runAcpConnection(command: AcpCommand): Promise<string> {
             finished = true;
             return '';
           }
+          if (turn.images?.length && !initialized.agentCapabilities.promptCapabilities?.image)
+            throw new MainbotAttachmentFailure(
+              '所选CLI的ACP适配器未声明图片输入能力，请新建对话选择支持图片的CLI，或重新发送文字描述。',
+            );
           const result = await connection.agent.request('session/prompt', {
             sessionId,
-            prompt: [{ type: 'text', text: turn.prompt }],
+            prompt: [
+              { type: 'text', text: turn.prompt },
+              ...(turn.images ?? []).map((image) => ({ type: 'image' as const, ...image })),
+            ],
           });
           command.signal.throwIfAborted();
           const usage = (
@@ -446,7 +464,8 @@ async function runAcpConnection(command: AcpCommand): Promise<string> {
               state: 'done',
               tokens: usage,
             });
-          if (result.stopReason !== 'end_turn') throw new AnalysisFailure('MODEL_FAILED');
+          if ((result as { stopReason?: string }).stopReason !== 'end_turn')
+            throw new AnalysisFailure('MODEL_FAILED');
           flush();
           if (!command.turns) {
             finished = true;
@@ -469,7 +488,9 @@ async function runAcpConnection(command: AcpCommand): Promise<string> {
   } catch (error) {
     command.signal.throwIfAborted();
     terminalError ??=
-      error instanceof AnalysisFailure ? error : new AnalysisFailure('MODEL_FAILED');
+      error instanceof AnalysisFailure || error instanceof MainbotAttachmentFailure
+        ? error
+        : new AnalysisFailure('MODEL_FAILED');
   } finally {
     clearInterval(flushTimer);
     clearTimeout(timer);
@@ -538,7 +559,9 @@ async function runAcpConnection(command: AcpCommand): Promise<string> {
     child.stderr.destroy();
     await stderr.catch((error: unknown) => {
       terminalError ??=
-        error instanceof AnalysisFailure ? error : new AnalysisFailure('MODEL_FAILED');
+        error instanceof AnalysisFailure || error instanceof MainbotAttachmentFailure
+          ? error
+          : new AnalysisFailure('MODEL_FAILED');
     });
     await launch.cleanup();
     if (output !== undefined && exitCode !== 0)
@@ -576,6 +599,8 @@ async function runAcpConnection(command: AcpCommand): Promise<string> {
 
 /** 单次串行提示请求；phase由设备编排提供，不接受平台协议选择。 */
 interface AcpTurn {
+  /** 当前请求授权图片，只在当前轮次发送。 */
+  images?: AcpCommand['images'];
   /** 当前阶段或独立批次输入，只在设备进程内持有。 */
   prompt: string;
   /** 会话上下文隔离阶段。 */
@@ -675,5 +700,5 @@ export async function runAcpSession(command: AcpCommand): Promise<string> {
     resource = new TaskAcpConnection(command);
     task.resources.set(command.directory, resource);
   }
-  return resource.request({ prompt: command.prompt, phase: task.phase });
+  return resource.request({ prompt: command.prompt, phase: task.phase, images: command.images });
 }

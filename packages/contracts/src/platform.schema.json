@@ -2812,6 +2812,13 @@
         "toolCallId": {
           "type": "string",
           "description": "同一次工具调用的稳定关联标识；非工具消息为空串，不作为授权。"
+        },
+        "attachments": {
+          "type": "array",
+          "description": "显式上传附件，旧消息缺省为空。",
+          "items": {
+            "$ref": "#/$defs/MainbotAttachment"
+          }
         }
       }
     },
@@ -3023,6 +3030,31 @@
         "error": {
           "type": "string",
           "description": "受控错误，无错误为空。"
+        }
+      }
+    },
+    "MainbotAttachment": {
+      "description": "本人会话附件元数据，不含二进制或存储地址。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "mimeType", "size"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "平台生成附件UUID。"
+        },
+        "name": {
+          "type": "string",
+          "description": "安全展示文件名。"
+        },
+        "mimeType": {
+          "type": "string",
+          "description": "平台验证内容类型。"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "实际字节数。"
         }
       }
     }

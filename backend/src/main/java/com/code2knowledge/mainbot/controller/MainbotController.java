@@ -61,9 +61,59 @@ public class MainbotController {
     /**
      * @param id 本人会话 @param input 唯一用户消息 @return 入队状态；身份/CSRF，400/404/409。
      */
-    @PostMapping("/api/v1/mainbot/sessions/{id}/messages")
+    @PostMapping(value = "/api/v1/mainbot/sessions/{id}/messages", consumes = "application/json")
     public MainbotSessionVO message(@PathVariable String id, @RequestBody MainbotMessageDTO input) {
         return service.message(id, input);
+    }
+
+    /**
+     * @param id 本人会话 @param message 消息UUID @param content 明确消息 @param files 用户选择附件 @return
+     *     原子入队；Cookie/CSRF/mainbot.use，格式错误400、无权404、活动冲突409。
+     */
+    @PostMapping(value = "/api/v1/mainbot/sessions/{id}/messages", consumes = "multipart/form-data")
+    public MainbotSessionVO files(
+            @PathVariable String id,
+            @RequestParam String message,
+            @RequestParam String content,
+            @RequestPart(required = false)
+                    java.util.List<org.springframework.web.multipart.MultipartFile> files) {
+        MainbotMessageDTO input = new MainbotMessageDTO();
+        input.setId(message);
+        input.setContent(content);
+        return service.messageWithAttachments(id, input, files);
+    }
+
+    /**
+     * @param id 本人会话 @param attachment 附件UUID @return 原始附件下载；当前会话身份/授权，无CSRF读取，无写入，失权404。
+     */
+    @GetMapping("/api/v1/mainbot/sessions/{id}/attachments/{attachment}")
+    public org.springframework.http.ResponseEntity<byte[]> attachment(
+            @PathVariable String id, @PathVariable String attachment) {
+        MainbotAttachmentContentVO value = service.attachment(id, attachment);
+        return org.springframework.http.ResponseEntity.ok()
+                .header("Cache-Control", "no-store")
+                .header("X-Content-Type-Options", "nosniff")
+                .header(
+                        "Content-Disposition",
+                        org.springframework.http.ContentDisposition.attachment()
+                                .filename(value.getName(), java.nio.charset.StandardCharsets.UTF_8)
+                                .build()
+                                .toString())
+                .contentType(org.springframework.http.MediaType.parseMediaType(value.getMimeType()))
+                .body(value.getContent());
+    }
+
+    /**
+     * @param header 当前设备身份 @param turnId 活动轮次 @param attachment 附件UUID @param input 本轮短期租约 @return
+     *     Base64正文；无Cookie/CSRF，逐次鉴权，失权或跨会话404、失租409。
+     */
+    @PostMapping("/runtime/v1/mainbot/turns/{turnId}/attachments/{attachment}")
+    public java.util.Map<String, Object> runtimeAttachment(
+            @RequestHeader(value = "Authorization", required = false) String header,
+            @PathVariable String turnId,
+            @PathVariable String attachment,
+            @RequestBody MainbotRuntimeDTO input) {
+        return service.runtimeAttachment(header, turnId, input, attachment);
     }
 
     /**
@@ -91,7 +141,7 @@ public class MainbotController {
     }
 
     /**
-     * @param header 设备Bearer @param version 固定1 @return
+     * @param header 设备Bearer @param version 固定2 @return
      *     容量1租约；无Cookie/CSRF，401/403/404/409，领取后模型由设备执行。
      */
     @PostMapping("/runtime/v1/mainbot/claim")

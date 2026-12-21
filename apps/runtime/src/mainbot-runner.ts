@@ -1,4 +1,9 @@
 /** Mainbot设备轮次协调；ACP身份隔离、固定工具、持续续租、事件幂等和取消独立于正式逆向产物。 */
+import {
+  MainbotAttachmentFailure,
+  mainbotAttachmentTools,
+  prepareMainbotAttachments,
+} from './mainbot-attachments.js';
 import type { MainbotLease } from '@c2k/contracts';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -23,6 +28,7 @@ import { privateDirectory, type StoredDevice } from './store.js';
 const eventStorageFailure = new Error('MAINBOT_EVENT_STORAGE');
 /** @param error 本机失败，仅映射已知类别 @returns 可公开恢复建议，不带异常正文、设备路径或模型身份 */
 export function mainbotFailureMessage(error: unknown): string {
+  if (error instanceof MainbotAttachmentFailure) return error.message;
   if (error === eventStorageFailure)
     return '设备无法保存本轮执行记录，请检查运行时磁盘空间与目录权限后重试。';
   if (error instanceof AnalysisFailure && error.code === 'CLI_UNAVAILABLE')
@@ -147,6 +153,13 @@ export async function executeMainbot(
     const profile = await resolveAgentProfile(home, lease.agentId);
     if (!profile) throw new AnalysisFailure('CLI_UNAVAILABLE');
     stage = undefined;
+    const attachments = await prepareMainbotAttachments(
+      device,
+      lease,
+      directory,
+      controller.signal,
+      profile.converter,
+    );
     const tools = await mainbotCatalog(device, lease);
     const repositories = new MainbotRepositories(lease.sources, directory, controller.signal);
     const documents = new MainbotDocuments(
@@ -156,9 +169,12 @@ export async function executeMainbot(
       controller.signal,
       profile.converter,
     );
-    const allTools = lease.systemId
-      ? [...tools, ...mainbotRepositoryTools, ...mainbotDocumentTools]
-      : [];
+    const allTools = [
+      ...(lease.systemId ? [...tools, ...mainbotRepositoryTools, ...mainbotDocumentTools] : []),
+      ...(lease.messages.some((message) => message.attachments?.length)
+        ? mainbotAttachmentTools
+        : []),
+    ];
     projector = new MainbotEvents(allTools.map((tool) => tool.name));
     stage = 'BRIDGE';
     broker = await startMainbotBroker(
@@ -172,6 +188,7 @@ export async function executeMainbot(
           controller.abort();
           throw new Error('授权失效');
         }
+        if (name === 'read_uploaded_attachment') return attachments.read(args);
         if (mainbotRepositoryTools.some((tool) => tool.name === name))
           return repositories.call(name, args);
         if (mainbotDocumentTools.some((tool) => tool.name === name))
@@ -190,14 +207,14 @@ export async function executeMainbot(
         directory,
         signal: controller.signal,
         schema: {},
-        prompt: mainbotPrompt(lease),
+        prompt: mainbotPrompt(lease) + attachments.text,
       };
       stage = 'CONFIG';
       const command = await (lease.agentId === 'codex'
         ? prepareCodexAcp(request)
         : prepareClaudeAcp(request));
       stage = 'ACP';
-      await runAcpSession({ ...command, onEvent });
+      await runAcpSession({ ...command, images: attachments.images, onEvent });
     });
     await events;
     if (eventFailure) throw eventFailure;
@@ -213,7 +230,10 @@ export async function executeMainbot(
           state,
           signal.aborted
             ? '本轮已停止。'
-            : eventFailure || !stage || error instanceof ConnectionFailure
+            : eventFailure ||
+                !stage ||
+                error instanceof ConnectionFailure ||
+                error instanceof MainbotAttachmentFailure
               ? mainbotFailureMessage(eventFailure ?? error)
               : diagnosticMessages[stage === 'CONFIG' ? configurationIssue(error) : stage],
         );

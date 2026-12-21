@@ -14,7 +14,10 @@ const app = agent()
     if (scenario === 'auth') throw new Error('synthetic-account-secret-not-for-platform');
     return {
       protocolVersion: scenario === 'version' ? 99 : PROTOCOL_VERSION,
-      agentCapabilities: { loadSession: false },
+      agentCapabilities: {
+        loadSession: false,
+        promptCapabilities: { image: scenario === 'images' },
+      },
     };
   })
   .onRequest('session/new', ({ params }) => {
@@ -41,7 +44,16 @@ const app = agent()
     writeFileSync(join(process.cwd(), 'cancelled'), '1');
     cancelled?.();
   })
-  .onRequest('session/prompt', async ({ client }) => {
+  .onRequest('session/prompt', async ({ client, params }) => {
+    if (scenario === 'images') {
+      if (
+        params.prompt.length !== 2 ||
+        params.prompt[1]?.type !== 'image' ||
+        params.prompt[1].data !== 'cGljdHVyZQ=='
+      )
+        throw new Error('Missing image');
+      writeFileSync(join(process.cwd(), 'image-received'), 'yes');
+    }
     appendFileSync(join(process.cwd(), 'protocol-counts'), 'prompt\n');
     writeFileSync(join(process.cwd(), 'started'), String(process.pid));
     if (scenario === 'crash') process.exit(7);

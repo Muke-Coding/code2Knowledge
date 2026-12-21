@@ -1,6 +1,7 @@
 /** Git来源失败契约；仅将固定类别与处理建议发给平台，Git输出只在设备内存中用于分类。 */
 export const sourceFetchMessages = {
-  SOURCE_FETCH_FAILED: '代码拉取失败：Git未提供可识别原因，请在设备检查仓库访问、分支和网络',
+  SOURCE_FETCH_FAILED:
+    '代码拉取失败：运行时尚未识别具体原因，请查看失败命令与退出码，不要据此判断网络或权限',
   SOURCE_FETCH_TIMEOUT:
     '代码拉取超时：Git连接或操作超过时间预算，请检查设备网络、代理和远端服务后重试',
   SOURCE_FETCH_DNS: '代码拉取失败：无法解析Git服务器域名，请检查设备DNS和网络',
@@ -14,12 +15,95 @@ export const sourceFetchMessages = {
 } as const;
 /** 平台可接受的Git失败分类，不包含远端原始输出、地址和凭证。 */
 export type SourceFetchCode = keyof typeof sourceFetchMessages;
+/** 只传递固定解释，不能将未经审查的Git错误正文拼入消息。 */
+const gitFailureReasons = {
+  UNKNOWN: '未匹配已知错误，请使用设备诊断定位',
+  ASKPASS: '凭证应答程序启动或读取失败',
+  REDIRECT: 'Git服务返回重定向，请核对登记的仓库地址',
+  OWNERSHIP: 'Git仓库属主校验未通过',
+  FILESYSTEM: '设备目录或文件访问失败',
+  PROTOCOL: 'Git协议被配置禁止',
+  CONFIG: 'Git配置无效',
+} as const;
+/** @param stderr 只在设备内存读取的有界错误 @returns 固定分类；不返回任何原文 */
+export function gitFailureReason(stderr: string): keyof typeof gitFailureReasons {
+  if (/askpass|could not read.*ask|unable to read.*ask/i.test(stderr)) return 'ASKPASS';
+  if (/redirect/i.test(stderr)) return 'REDIRECT';
+  if (/dubious ownership|unsafe repository|safe\.directory/i.test(stderr)) return 'OWNERSHIP';
+  if (
+    /permission denied|access is denied|cannot mkdir|could not create|unable to create|no space left|filename too long|cannot lock|unable to unlink/i.test(
+      stderr,
+    )
+  )
+    return 'FILESYSTEM';
+  if (/transport .*not allowed|protocol .*not allowed/i.test(stderr)) return 'PROTOCOL';
+  if (/bad config|invalid config|bad boolean|bad numeric/i.test(stderr)) return 'CONFIG';
+  return 'UNKNOWN';
+}
+/** 可跨设备工具桥接的命令诊断；不包含参数、路径、环境或Git原始输出。 */
+export interface GitCommandDiagnostic {
+  /** 固定命令名，禁止传递命令行参数。 */
+  operation: 'credential' | 'init' | 'fetch' | 'ls-remote' | 'cat-file' | 'update-ref';
+  /** 真实退出码；启动失败或信号终止时为空。 */
+  exitCode: number | null;
+  /** 固定解释类别，不是Git原始输出。 */
+  reason: keyof typeof gitFailureReasons;
+}
+/** @param value 不可信回环诊断 @returns 严格白名单副本；其他字段丢弃，无效数据不显示 */
+export function gitCommandDiagnostic(value: unknown): GitCommandDiagnostic | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const record = value as Record<string, unknown>;
+  if (
+    typeof record.operation !== 'string' ||
+    !['credential', 'init', 'fetch', 'ls-remote', 'cat-file', 'update-ref'].includes(
+      record.operation,
+    ) ||
+    !(
+      record.exitCode === null ||
+      (Number.isSafeInteger(record.exitCode) &&
+        Number(record.exitCode) >= 0 &&
+        Number(record.exitCode) <= 4294967295)
+    )
+  )
+    return undefined;
+  return {
+    reason:
+      typeof record.reason === 'string' && Object.hasOwn(gitFailureReasons, record.reason)
+        ? (record.reason as keyof typeof gitFailureReasons)
+        : 'UNKNOWN',
+    operation: record.operation as GitCommandDiagnostic['operation'],
+    exitCode: record.exitCode as number | null,
+  };
+}
+/** @param value 已验证的命令诊断 @returns 不包含原始错误的可读命令和退出码后缀 */
+export function gitCommandSummary(value: GitCommandDiagnostic | undefined): string {
+  return value
+    ? `；失败命令 git ${value.operation}，退出码 ${value.exitCode ?? '未取得'}；${gitFailureReasons[value.reason]}`
+    : '';
+}
 /** Git拉取失败；仅保留固定错误码，不携带原始stderr或cause。 */
 export class SourceFetchFailure extends Error {
   /** 不含敏感内容的失败类别。 */
   readonly code: SourceFetchCode;
   /** 设备本地诊断阶段，不包含 Git 原始输出，不改变平台错误码。 */
   stage: 'CREDENTIAL' | 'TRANSFER' | 'UNKNOWN' = 'UNKNOWN';
+  /** 失败命令及退出码，禁止附加原始输出。 */
+  diagnostic?: GitCommandDiagnostic;
+  /** @param operation Git固定命令 @param exitCode 真实退出码 @param stderr 仅供内存中匹配固定分类，不保存原文 @returns 带安全诊断的原异常 */
+  withCommand(
+    operation: GitCommandDiagnostic['operation'],
+    exitCode: number | null,
+    stderr = '',
+  ): this {
+    const diagnostic = gitCommandDiagnostic({
+      operation,
+      exitCode,
+      reason: gitFailureReason(stderr),
+    });
+    if (diagnostic) this.diagnostic = diagnostic;
+    this.message = sourceFetchMessages[this.code] + gitCommandSummary(this.diagnostic);
+    return this;
+  }
   /** @param code 固定Git错误分类，默认未知失败；不接受任意错误正文 */
   constructor(code: SourceFetchCode = 'SOURCE_FETCH_FAILED') {
     super(sourceFetchMessages[code]);

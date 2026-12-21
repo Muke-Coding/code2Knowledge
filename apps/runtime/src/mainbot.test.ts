@@ -1,6 +1,7 @@
 /** Mainbot设备隔离验收；合成HTTP/MCP和ACP不使用真实模型、企业源码或本机身份。 */
 import { MainbotToolFailure } from './mainbot-tool-failure.js';
 import { test } from 'node:test';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import {
   mkdtemp,
@@ -25,7 +26,11 @@ import { MainbotEvents } from './mainbot-events.js';
 import { MainbotLane } from './mainbot-lane.js';
 import { runAcpSession } from './acp-session.js';
 import { withAgentTask, currentAgentTask } from './agent-task-context.js';
-import { MainbotRepositories, mainbotRepositoryTools } from './mainbot-repositories.js';
+import {
+  MainbotRepositories,
+  mainbotRepositoryTools,
+  inspectRepositorySnapshot,
+} from './mainbot-repositories.js';
 import { platformEnvironment } from './platform-process.js';
 import type { MainbotLease } from '@c2k/contracts';
 import type { StoredDevice } from './store.js';
@@ -75,7 +80,12 @@ await test('Mainbot回环MCP只接受本轮能力与已注册工具，取消后�
       mainbotRepositoryTools,
       async (name) => {
         calls.push(name);
-        if (name === 'search_repository') throw new MainbotToolFailure('SOURCE_FETCH_AUTH');
+        if (name === 'search_repository')
+          throw new SourceFetchFailure('SOURCE_FETCH_AUTH').withCommand(
+            'fetch',
+            128,
+            'askpass private-fixture-secret',
+          );
         if (name === 'read_repository_file') throw new Error('private-fixture-secret');
         return { files: ['src/main.ts'] };
       },
@@ -109,6 +119,10 @@ await test('Mainbot回环MCP只接受本轮能力与已注册工具，取消后�
       });
       assert.equal(failure.isError, true);
       assert.match(JSON.stringify(failure), /SOURCE_FETCH_AUTH/);
+      assert.match(JSON.stringify(failure), /git fetch/);
+      assert.match(JSON.stringify(failure), /128/);
+      assert.match(JSON.stringify(failure), /凭证应答/);
+      assert.doesNotMatch(JSON.stringify(failure), /private-fixture-secret/);
       const hidden = await client.callTool({
         name: 'read_repository_file',
         arguments: { sourceId: randomUUID(), path: 'test' },
@@ -142,7 +156,7 @@ await test('Mainbot回执ACK丢失只重放同一事件和终态，不覆盖成�
       void (async () => {
         let body = '';
         for await (const chunk of request) body += String(chunk);
-        assert.equal(request.headers['x-c2k-mainbot-version'], '1');
+        assert.equal(request.headers['x-c2k-mainbot-version'], '2');
         const value = JSON.parse(body) as Record<string, unknown>;
         seen.push(value);
         if (request.url?.endsWith('/complete') && fail) {
@@ -519,4 +533,42 @@ await test('Mainbot握手通知不作为机器人正文，模型notice增量仍�
     events.project({ ...event, id: 'invocation:message', text: '模型的回答' })[0]!.content,
     '模型的回答',
   );
+});
+
+await test('Main Bot拉取后的提交读取失败单独分类，不误报拉取失败或自检通过', async () => {
+  await fixture(async (root) => {
+    await assert.rejects(
+      inspectRepositorySnapshot(root, { branch: 'main', paths: [] }, new AbortController().signal),
+      (error: unknown) =>
+        error instanceof MainbotToolFailure && error.code === 'REPOSITORY_VERSION',
+    );
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(
+      inspectRepositorySnapshot(root, { branch: 'main', paths: [] }, controller.signal),
+      (error: unknown) => error instanceof Error && error.name === 'AbortError',
+    );
+  });
+});
+
+await test('Main Bot提交存在但文件树不可读时返回专属文件树错误', async () => {
+  await fixture(async (root) => {
+    execFileSync('git', ['init', '-q', '-b', 'main', root]);
+    const commit = execFileSync(
+      'git',
+      ['-C', root, 'hash-object', '-t', 'commit', '-w', '--stdin'],
+      {
+        input:
+          'tree ' +
+          '0'.repeat(40) +
+          '\nauthor Test <test@example.invalid> 1700000000 +0000\ncommitter Test <test@example.invalid> 1700000000 +0000\n\nfixture\n',
+        encoding: 'utf8',
+      },
+    ).trim();
+    execFileSync('git', ['-C', root, 'update-ref', 'refs/heads/main', commit]);
+    await assert.rejects(
+      inspectRepositorySnapshot(root, { branch: 'main', paths: [] }, new AbortController().signal),
+      (error: unknown) => error instanceof MainbotToolFailure && error.code === 'REPOSITORY_INDEX',
+    );
+  });
 });

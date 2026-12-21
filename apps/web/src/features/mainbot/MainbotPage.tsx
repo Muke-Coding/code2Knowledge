@@ -1,5 +1,5 @@
 /** Mainbot 首页；对话由设备 ACP 执行，平台持久化会话和精确确认单，页面只调用固定浏览器接口。 */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSystemScope } from '../systems/SystemScope';
 import RecentWorkorders from '../workorders/RecentWorkorders';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
@@ -18,6 +18,7 @@ import {
   theme,
 } from 'antd';
 import {
+  PaperClipOutlined,
   ArrowUpOutlined,
   CheckCircleOutlined,
   FileSearchOutlined,
@@ -34,6 +35,11 @@ import type { CatalogSystem, Device, MainbotAction, MainbotSession, Session } fr
 import ExecutionAgentSelect from '../workorders/ExecutionAgentSelect';
 import OperationNotice from '../../shared/ui/OperationNotice';
 import MainbotMarkdown from './MainbotMarkdown';
+import {
+  PendingAttachments,
+  MessageAttachments,
+  mainbotAttachmentAccept,
+} from './MainbotAttachments';
 import MainbotPanel, { ToolContent } from './MainbotPanel';
 import {
   ApiFailure,
@@ -75,6 +81,8 @@ interface PendingMessage {
   content: string;
   /** 创建时的配置摘要，只用于本次页面内判断，不保存凭证。 */
   configuration: string;
+  /** 本次明确附件；创建会话后网络重试保持同一文件。 */
+  files: File[];
 }
 
 /** @param value 固定服务端会话状态 @returns 是否存在设备处理中的轮次，不将界面 loading 当业务状态 */
@@ -102,6 +110,8 @@ export default function MainbotPage(props: {
     [loading, setLoading] = useState(false),
     [error, setError] = useState(''),
     [retry, setRetry] = useState(0);
+  const [attachments, setAttachments] = useState<File[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [input, setInput] = useState(''),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState('');
@@ -134,13 +144,14 @@ export default function MainbotPage(props: {
   const availableDevices = devices.filter((item) => item.status !== 'REVOKED');
 
   // 侧栏新建是显式重置；即使已经位于空会话URL，也清除尚未发送的输入。
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!location.state?.mainbotNew) return;
     pending.current = null;
     setIntent(null);
     setInput('');
+    setAttachments([]);
     setError('');
-  }, [location.state]);
+  }, [location.state?.mainbotNew]);
 
   useEffect(() => {
     let active = true;
@@ -244,12 +255,47 @@ export default function MainbotPage(props: {
     };
   }, [selectedId, retry]);
 
+  /** @param files 用户明确选择或粘贴的文件 @returns 保留有效附件；格式和单次传输错误在输入区提示，不静默忽略。 */
+  function addAttachments(files: File[]): void {
+    if (busy || running) return;
+    const allowed = mainbotAttachmentAccept.split(',');
+    if (files.some((file) => !allowed.includes('.' + file.name.split('.').at(-1)!.toLowerCase()))) {
+      setError('不支持该附件格式，请选择图片、文本、PDF或Office文档');
+      return;
+    }
+    const next = [...attachments, ...files];
+    if (
+      next.some((file) => !file.size) ||
+      next.reduce((sum, file) => sum + file.size, 0) > 8 * 1024 * 1024
+    ) {
+      setError('附件不能为空，单次附件合计不能超过8MiB');
+      return;
+    }
+    setError('');
+    setAttachments(next);
+  }
+
+  useEffect(() => {
+    if (pending.current?.sessionId !== selectedId) {
+      pending.current = null;
+      setAttachments([]);
+    }
+  }, [selectedId]);
+
   const latestContent = displayed.at(-1)?.content;
+  // 新打开或切换会话时直接定位到最后一条；新增消息只在用户仍接近底部时跟随，避免打断阅读。
   useEffect(() => {
     const pane = messagesPane.current;
-    if (pane && pane.scrollHeight - pane.scrollTop - pane.clientHeight < 180)
+    if (!pane) return;
+    const switched = pane.dataset.session !== selectedId;
+    if (switched) {
+      pane.dataset.session = selectedId;
       messagesEnd.current?.scrollIntoView({ block: 'end' });
-  }, [displayed.length, latestContent]);
+      return;
+    }
+    if (pane.scrollHeight - pane.scrollTop - pane.clientHeight < 220)
+      messagesEnd.current?.scrollIntoView({ block: 'end' });
+  }, [selectedId, displayed.length, latestContent]);
 
   /** @param value 已通过响应契约的当前会话 @returns 替换当前版本并使旧在途读取失效 */
   function accept(value: MainbotSession): void {
@@ -259,7 +305,8 @@ export default function MainbotPage(props: {
 
   /** @param content 本次用户意图；为空时使用输入框 @param revising 是否重新提议工单 @returns 明确发送后才创建会话和消息，网络失败保留原幂等键与输入 */
   async function send(content = input, revising = false): Promise<void> {
-    if (busyRef.current || running || !content.trim()) return;
+    if (busyRef.current || running || (!content.trim() && !attachments.length)) return;
+    if (!content.trim()) content = '请分析附件。';
     let configuration: Configuration;
     try {
       configuration = current
@@ -284,7 +331,10 @@ export default function MainbotPage(props: {
     setBusy(true);
     setError('');
     mutation.current++;
-    const key = JSON.stringify(configuration);
+    const key = JSON.stringify([
+      configuration,
+      attachments.map((file) => [file.name, file.size, file.lastModified]),
+    ]);
     if (
       !pending.current ||
       pending.current.content !== content.trim() ||
@@ -296,6 +346,7 @@ export default function MainbotPage(props: {
         id: crypto.randomUUID(),
         content: content.trim(),
         configuration: key,
+        files: attachments,
       };
     const request = pending.current;
     try {
@@ -311,11 +362,17 @@ export default function MainbotPage(props: {
         next.set('session', created.id);
         setParams(next);
       }
-      const updated = await sendMainbotMessage(request.sessionId, request.id, request.content);
+      const updated = await sendMainbotMessage(
+        request.sessionId,
+        request.id,
+        request.content,
+        request.files,
+      );
       if (current && activeSession.current !== current.id) return;
       accept(updated);
       setIntent(null);
       setInput('');
+      setAttachments([]);
       pending.current = null;
     } catch (reason) {
       setError(
@@ -400,6 +457,7 @@ export default function MainbotPage(props: {
     setError('');
     setIntent(null);
     setInput('');
+    setAttachments([]);
   }
 
   const canViewOrders =
@@ -592,6 +650,12 @@ export default function MainbotPage(props: {
                             {message.role === 'user' ? '你' : 'Mainbot'}
                           </div>
                           <MainbotMarkdown content={message.content} />
+                          {message.attachments?.length ? (
+                            <MessageAttachments
+                              sessionId={selectedId}
+                              attachments={message.attachments}
+                            />
+                          ) : null}
                         </div>
                       </article>
                     ),
@@ -666,6 +730,27 @@ export default function MainbotPage(props: {
                       {intent === 'analysis' ? '分析系统' : '知识问答'}
                     </Tag>
                   )}
+                  {attachments.length > 0 && (
+                    <PendingAttachments
+                      files={attachments}
+                      disabled={busy || running}
+                      onRemove={(index) =>
+                        setAttachments((rows) => rows.filter((_, i) => i !== index))
+                      }
+                    />
+                  )}
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    style={{ display: 'none' }}
+                    multiple
+                    accept={mainbotAttachmentAccept}
+                    aria-label="选择附件文件"
+                    onChange={(event) => {
+                      addAttachments(Array.from(event.target.files ?? []));
+                      event.target.value = '';
+                    }}
+                  />
                   <Input.TextArea
                     ref={(element) => {
                       inputRef.current = element?.resizableTextArea?.textArea ?? null;
@@ -680,6 +765,13 @@ export default function MainbotPage(props: {
                     onChange={(event) => setInput(event.target.value)}
                     autoSize={{ minRows: 2, maxRows: 7 }}
                     disabled={busy || Boolean(selectedId && !current)}
+                    onPaste={(event) => {
+                      const files = Array.from(event.clipboardData.files);
+                      if (files.length) {
+                        event.preventDefault();
+                        addAttachments(files);
+                      }
+                    }}
                     onKeyDown={(event) => {
                       if (
                         event.key === 'Enter' &&
@@ -692,6 +784,15 @@ export default function MainbotPage(props: {
                     }}
                   />
                   <div className="mainbot-composer-footer">
+                    <Tooltip title="添加文件或图片">
+                      <Button
+                        type="text"
+                        icon={<PaperClipOutlined />}
+                        aria-label="添加文件或图片"
+                        disabled={busy || running || Boolean(selectedId && !current)}
+                        onClick={() => fileInput.current?.click()}
+                      />
+                    </Tooltip>
                     {!current ? (
                       <div className="mainbot-execution-pickers">
                         <Form.Item
@@ -741,7 +842,7 @@ export default function MainbotPage(props: {
                           aria-label="发送消息"
                           loading={busy}
                           disabled={
-                            !input.trim() ||
+                            (!input.trim() && !attachments.length) ||
                             configurationLoading ||
                             (!current && Boolean(configurationError)) ||
                             Boolean(selectedId && !current)

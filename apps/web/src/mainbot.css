@@ -83,7 +83,7 @@
   color: var(--ink);
 }
 .mainbot-compose-area {
-  width: min(100%, 800px);
+  width: min(100%, 1080px);
   margin: 0 auto;
   padding: 14px 0;
   min-width: 0;
@@ -168,7 +168,7 @@
   overflow: auto;
   flex: 1;
   min-height: 80px;
-  padding: 22px max(4px, calc((100% - 800px) / 2)) 8px;
+  padding: 22px max(4px, calc((100% - 1080px) / 2)) 8px;
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
 }
@@ -971,4 +971,77 @@
   .mainbot-page:not(.mainbot-active) .mainbot-starters {
     grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
   }
+}
+
+/* 附件作为消息与输入的一部分，保持主对话区域宽度，窄窗自然换行。 */
+.mainbot-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 0 12px;
+  min-width: 0;
+}
+.mainbot-attachment {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  max-width: min(100%, 300px);
+  min-width: 0;
+  background: var(--surface);
+}
+.mainbot-attachment > .anticon {
+  font-size: 24px;
+  color: var(--muted);
+  flex: 0 0 auto;
+}
+.mainbot-attachment-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+.mainbot-attachment-label > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mainbot-attachment-label small {
+  color: var(--muted);
+}
+.mainbot-message-attachments {
+  padding-top: 10px;
+  padding-bottom: 0;
+}
+.mainbot-composer-footer > .mainbot-composer-hint,
+.mainbot-composer-footer > .mainbot-execution-pickers {
+  flex: 1;
+}
+
+.mainbot-attachment-image {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  flex: none;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.mainbot-attachment-image img {
+  display: block;
+  object-fit: cover;
+  border-radius: inherit;
+}
+.mainbot-attachment-image:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.mainbot-attachment-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 75vh;
+  margin: auto;
+  object-fit: contain;
 }

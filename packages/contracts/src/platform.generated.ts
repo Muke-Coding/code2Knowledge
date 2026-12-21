@@ -1085,6 +1085,8 @@ export interface MainbotMessage {
   state: "running" | "done" | "error";
   /** 同一次工具调用的稳定关联标识；非工具消息为空串，不作为授权。 */
   toolCallId: string;
+  /** 显式上传附件，旧消息缺省为空。 */
+  attachments?: (MainbotAttachment)[];
 }
 /** 绑定不可变参数的人工确认操作；不授予额外业务权限。 */
 export interface MainbotAction {
@@ -1162,4 +1164,15 @@ export interface MainbotToolResult {
   data: Record<string, unknown>;
   /** 受控错误，无错误为空。 */
   error: string;
+}
+/** 本人会话附件元数据，不含二进制或存储地址。 */
+export interface MainbotAttachment {
+  /** 平台生成附件UUID。 */
+  id: string;
+  /** 安全展示文件名。 */
+  name: string;
+  /** 平台验证内容类型。 */
+  mimeType: string;
+  /** 实际字节数。 */
+  size: number;
 }

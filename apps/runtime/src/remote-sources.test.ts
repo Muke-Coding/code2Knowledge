@@ -232,6 +232,8 @@ await test('设备专用HTTP凭证拉取main固定提交，不修改原工作区
     });
     assert.equal(diagnostics.ok, true);
     assert.equal(diagnostics.stage, 'COMPLETE');
+    assert.equal('commit' in diagnostics && diagnostics.commit, expected);
+    assert.ok('fileCount' in diagnostics && Number(diagnostics.fileCount) >= 1);
     assert.doesNotMatch(JSON.stringify(diagnostics), /synthetic-secret|password=/);
     const branchDiagnostics = await diagnoseGit(url, 'missing-fixture-branch', () => {}, {
       ...process.env,
@@ -242,6 +244,11 @@ await test('设备专用HTTP凭证拉取main固定提交，不修改原工作区
     assert.equal(branchDiagnostics.ok, false);
     assert.equal(branchDiagnostics.stage, 'TRANSFER');
     assert.equal(branchDiagnostics.code, 'SOURCE_FETCH_BRANCH');
+    assert.equal(
+      'diagnostic' in branchDiagnostics && branchDiagnostics.diagnostic?.operation,
+      'fetch',
+    );
+    assert.equal('diagnostic' in branchDiagnostics && branchDiagnostics.diagnostic?.exitCode, 128);
     const askPassMarker = join(root, 'askpass-invoked');
     const askPass = join(root, 'askpass.sh');
     writeFileSync(askPass, `#!/bin/sh\ntouch '${askPassMarker}'\nexit 1\n`, { mode: 0o700 });

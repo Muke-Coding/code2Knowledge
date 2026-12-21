@@ -41,6 +41,7 @@ public class RuntimeSecurityConfiguration {
                                                 "/runtime/v1/mainbot/turns/*/events",
                                                 "/runtime/v1/mainbot/turns/*/catalog",
                                                 "/runtime/v1/mainbot/turns/*/tools",
+                                                "/runtime/v1/mainbot/turns/*/attachments/*",
                                                 "/runtime/v1/mainbot/turns/*/complete",
                                                 "/runtime/v1/readiness/claim",
                                                 "/runtime/v1/readiness/*/complete",
