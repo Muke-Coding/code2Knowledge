@@ -5,6 +5,8 @@ import { homedir, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fetchSource, sourceLocator } from './remote-sources.js';
+import { AnalysisFailure } from './analysis-failure.js';
+import { repositoryRoot } from './source-bindings.js';
 import { SourceFetchFailure } from './source-fetch-failure.js';
 /** @param url 平台登记的无凭证仓库地址 @param branch 平台登记分支 @param progress 本机阶段提示，不传入凭证 @param environment 当前进程环境，测试可注入隔离 Git 配置 @returns 当前进程环境与真实拉取结果，临时仓库完成后删除 */
 export async function diagnoseGit(
@@ -49,7 +51,7 @@ export async function diagnoseGit(
   const directory = await mkdtemp(join(tmpdir(), 'c2k-git-check-'));
   try {
     progress('正在使用当前账号的 Git 配置验证凭证并拉取指定分支；不调用模型。');
-    await fetchSource(
+    const repository = await fetchSource(
       randomUUID(),
       url,
       branch,
@@ -57,8 +59,18 @@ export async function diagnoseGit(
       new AbortController().signal,
       environment,
     );
+    progress('代码已拉取，正在校验仓库目录与属主。');
+    repositoryRoot(repository);
     return { ok: true, stage: 'COMPLETE', code: '', context };
   } catch (error) {
+    if (error instanceof AnalysisFailure && error.code === 'REPOSITORY_INVALID')
+      return {
+        ok: false,
+        stage: 'VALIDATION',
+        code: error.code,
+        message: '仓库目录校验失败，请检查目录属主、链接及本机访问权限',
+        context,
+      };
     if (!(error instanceof SourceFetchFailure)) throw error;
     return { ok: false, stage: error.stage, code: error.code, message: error.message, context };
   } finally {

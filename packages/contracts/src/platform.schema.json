@@ -711,6 +711,7 @@
             "SOURCE_FETCH_NOT_FOUND",
             "SOURCE_FETCH_TOOL",
             "PREFLIGHT_FAILED",
+            "REPOSITORY_INVALID",
             "MATERIALS_FAILED",
             "MATERIALS_LIMIT",
             "MATERIALS_UNSAFE",

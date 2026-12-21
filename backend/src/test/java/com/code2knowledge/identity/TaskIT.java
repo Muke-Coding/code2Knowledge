@@ -774,6 +774,7 @@ class TaskIT {
                         "SOURCE_FETCH_TLS",
                         "SOURCE_FETCH_NOT_FOUND",
                         "SOURCE_FETCH_TOOL",
+                        "REPOSITORY_INVALID",
                         "MATERIALS_FAILED",
                         "MATERIALS_LIMIT",
                         "MATERIALS_UNSAFE",
@@ -804,6 +805,10 @@ class TaskIT {
                             .asBoolean());
             JsonNode result = call(admin, get("/api/v1/tasks/" + taskId), Map.of(), 200);
             assertEquals("FAILED", result.get("state").asText());
+            if ("REPOSITORY_INVALID".equals(code)) {
+                assertTrue(result.get("message").asText().contains("代码仓库本机校验失败"));
+                assertFalse(result.get("message").asText().contains("转换器"));
+            }
             assertFalse(result.get("message").asText().contains("raw-private-error"));
             assertFalse(result.get("message").asText().contains("专用模型配置及产物契约"));
         }

@@ -81,7 +81,8 @@ export function windowsOwned(paths: string[]): void {
     throw new Error('Windows来源须为本人本机路径');
   const script = `$ErrorActionPreference='Stop'
 $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-foreach ($p in @($env:C2K_OWNER_PATHS | ConvertFrom-Json)) {
+$paths = $env:C2K_OWNER_PATHS | ConvertFrom-Json
+foreach ($p in $paths) {
  $i=Get-Item -LiteralPath $p -Force
  if (($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or (Get-Acl -LiteralPath $p).GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid) {throw 'owner'}
 }

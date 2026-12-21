@@ -48,6 +48,7 @@ class TaskReportPolicy {
                             || "SOURCE_FETCH_NOT_FOUND".equals(input.getFailureCode())
                             || "SOURCE_FETCH_TOOL".equals(input.getFailureCode())
                             || "PREFLIGHT_FAILED".equals(input.getFailureCode())
+                            || "REPOSITORY_INVALID".equals(input.getFailureCode())
                             || "MATERIALS_FAILED".equals(input.getFailureCode())
                             || "MATERIALS_LIMIT".equals(input.getFailureCode())
                             || "MATERIALS_UNSAFE".equals(input.getFailureCode())
@@ -90,6 +91,8 @@ class TaskReportPolicy {
             return "代码拉取失败：仓库不存在或当前身份不可见，请检查仓库地址和设备Git权限";
         if ("SOURCE_FETCH_TOOL".equals(input.getFailureCode()))
             return "代码拉取失败：设备无法启动Git，请检查Git安装、执行权限和服务PATH";
+        if ("REPOSITORY_INVALID".equals(input.getFailureCode()))
+            return "代码仓库本机校验失败，请检查仓库根目录及.git是否存在、归设备运行账号所有且不是链接或网络路径";
         if ("MATERIALS_FAILED".equals(input.getFailureCode()))
             return "原料准备失败，请检查设备资料目录是否可读、文件是否变化及所需文档转换器是否已安装";
         if ("MATERIALS_LIMIT".equals(input.getFailureCode()))

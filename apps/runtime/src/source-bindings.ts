@@ -1,4 +1,5 @@
 /** 设备所有者显式来源许可；本地路径只存私有文件，不通过平台下发路径、继承Git凭证或自动联网。 */
+import { AnalysisFailure } from './analysis-failure.js';
 import { windowsOwned } from './windows-security.js';
 import {
   lstatSync,
@@ -35,19 +36,24 @@ export function isUuid(value: string): boolean {
  * @throws {Error} 目录或.git边界不满足时拒绝。
  */
 export function repositoryRoot(path: string): string {
-  const root = realpathSync(path);
-  const directory = lstatSync(root);
-  const git = lstatSync(join(root, '.git'));
-  if (
-    !directory.isDirectory() ||
-    directory.isSymbolicLink() ||
-    !git.isDirectory() ||
-    git.isSymbolicLink() ||
-    (process.platform !== 'win32' && directory.uid !== process.getuid?.())
-  )
-    throw new Error('仅支持当前用户普通本机仓库');
-  if (process.platform === 'win32') windowsOwned([root, join(root, '.git')]);
-  return root;
+  try {
+    if (lstatSync(path).isSymbolicLink()) throw new AnalysisFailure('REPOSITORY_INVALID');
+    const root = realpathSync(path);
+    const directory = lstatSync(root);
+    const git = lstatSync(join(root, '.git'));
+    if (
+      !directory.isDirectory() ||
+      directory.isSymbolicLink() ||
+      !git.isDirectory() ||
+      git.isSymbolicLink() ||
+      (process.platform !== 'win32' && directory.uid !== process.getuid?.())
+    )
+      throw new AnalysisFailure('REPOSITORY_INVALID');
+    if (process.platform === 'win32') windowsOwned([root, join(root, '.git')]);
+    return root;
+  } catch {
+    throw new AnalysisFailure('REPOSITORY_INVALID');
+  }
 }
 /**
  * 显式新增或替换单个来源许可；先验证真实仓库再原子替换私有文件，不联网验证平台范围。

@@ -3,6 +3,7 @@ import type { PreflightManifest } from '@c2k/contracts';
 /** 可公开的逆向失败码，与平台报告契约保持一致。 */
 export type AnalysisFailureCode = Extract<
   PreflightManifest['failureCode'],
+  | 'REPOSITORY_INVALID'
   | 'MATERIALS_FAILED'
   | 'MATERIALS_LIMIT'
   | 'MATERIALS_UNSAFE'
@@ -30,6 +31,7 @@ export function isAnalysisFailureCode(value: unknown): value is AnalysisFailureC
   return (
     typeof value === 'string' &&
     [
+      'REPOSITORY_INVALID',
       'MATERIALS_FAILED',
       'MATERIALS_LIMIT',
       'MATERIALS_UNSAFE',

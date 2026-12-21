@@ -2,7 +2,7 @@
 import type { PreflightManifest } from '@c2k/contracts';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, createReadStream, createWriteStream, lstatSync } from 'node:fs';
+import { chmodSync, createReadStream, createWriteStream } from 'node:fs';
 import { join } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -12,6 +12,7 @@ import {
   processBudget,
   terminateProcess,
 } from './platform-process.js';
+import { AnalysisFailure } from './analysis-failure.js';
 import { repositoryRoot } from './source-bindings.js';
 import { privateDirectory } from './store.js';
 /** 固定执行上限；256MiB归档和10万条目，超出失败而不是截断清单。 */
@@ -117,8 +118,7 @@ export async function preflight(
   directory: string,
 ): Promise<PreflightManifest> {
   privateDirectory(directory);
-  if (lstatSync(repository).isSymbolicLink() || repositoryRoot(repository) !== repository)
-    throw new Error('仓库绑定已改变');
+  if (repositoryRoot(repository) !== repository) throw new AnalysisFailure('REPOSITORY_INVALID');
   if (
     !branch ||
     branch.length > 200 ||

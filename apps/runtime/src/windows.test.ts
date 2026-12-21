@@ -1,5 +1,10 @@
 /** Windows适配合成验收；在POSIX主机验证协议、路径与拒绝边界，不把计划任务模拟当作Windows实机。 */
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
+import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+import { windowsOwned } from './windows-security.js';
+import { repositoryRoot } from './source-bindings.js';
+import { AnalysisFailure, isAnalysisFailureCode } from './analysis-failure.js';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -113,6 +118,84 @@ await test('Windows npm shim解析使用包内Node并拒绝动态或越界入口
     assert.throws(() => programInvocation(shim, 'win32'), /标准npm/);
     writeFileSync(shim, '"%dp0%\\node_modules\\..\\..\\outside.js" %*');
     assert.throws(() => programInvocation(shim, 'win32'));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+/** 捕获实际执行脚本，保证多路径先解析为变量、分批传输，且失败不会回传PowerShell正文。 */
+await test('Windows来源多路径独立枚举并保留失败拒绝边界', () => {
+  let fail = false;
+  const batches: string[][] = [];
+  const command = mock.method(
+    childProcess,
+    'execFileSync',
+    (_binary: string, args: string[], options: { env: NodeJS.ProcessEnv }) => {
+      const script = Buffer.from(args.at(-1)!, 'base64').toString('utf16le');
+      assert.match(script, /\$paths = \$env:C2K_OWNER_PATHS \| ConvertFrom-Json/);
+      assert.match(script, /foreach \(\$p in \$paths\)/);
+      assert.match(script, /Get-Item -LiteralPath \$p/);
+      assert.match(script, /ReparsePoint/);
+      assert.match(script, /GetOwner/);
+      const paths = JSON.parse(options.env.C2K_OWNER_PATHS!) as string[];
+      batches.push(paths);
+      for (const path of paths) assert.equal(script.includes(path), false);
+      if (fail) throw Error('synthetic-private-error');
+      return 'owner-ok\r\n';
+    },
+  );
+  syncBuiltinESMExports();
+  try {
+    const paths = Array.from({ length: 18 }, (_, i) => `C:\\Users\\测试 空格'$\\repo-${i}`);
+    windowsOwned(paths.slice(0, 1));
+    windowsOwned(paths.slice(0, 2));
+    windowsOwned(paths);
+    assert.deepEqual(
+      batches.map((b) => b.length),
+      [1, 2, 16, 2],
+    );
+    assert.deepEqual(batches.slice(2).flat(), paths);
+    fail = true;
+    assert.throws(
+      () => windowsOwned(paths.slice(0, 2)),
+      (error: unknown) =>
+        error instanceof Error && !error.message.includes('synthetic-private-error'),
+    );
+    assert.throws(() => windowsOwned(['\\\\server\\share']), /本机路径/);
+  } finally {
+    command.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+/** 在真实Windows PowerShell执行单路径、多路径与缺失节点校验；其他系统明确跳过。 */
+await test('Windows实机来源属主校验兼容多路径', { skip: process.platform !== 'win32' }, () => {
+  const root = mkdtempSync(join(tmpdir(), 'c2k-owner-'));
+  try {
+    const git = join(root, '.git');
+    mkdirSync(git);
+    windowsOwned([root]);
+    windowsOwned([git]);
+    windowsOwned([root, git]);
+    assert.throws(() => windowsOwned([root, join(root, 'missing')]));
+    assert.equal(repositoryRoot(root), realpathSync(root));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+/** 仓库校验固定分类不再降级成资料转换错误，也不包含本机目录。 */
+await test('仓库校验失败保持独立分类并隐藏路径', () => {
+  const root = mkdtempSync(join(tmpdir(), 'c2k-invalid-repo-'));
+  try {
+    assert.throws(
+      () => repositoryRoot(root),
+      (error: unknown) =>
+        error instanceof AnalysisFailure &&
+        error.code === 'REPOSITORY_INVALID' &&
+        !error.message.includes(root),
+    );
+    assert.equal(isAnalysisFailureCode('REPOSITORY_INVALID'), true);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
