@@ -8,6 +8,7 @@ import { importCandidate } from './candidate-import.js';
 import { bindRemote, unbindRemote } from './remote-sources.js';
 import { bindSource, unbindSource } from './source-bindings.js';
 import { diagnose } from './doctor.js';
+import { diagnoseGit } from './git-diagnostics.js';
 import { pair, serverOrigin, ConnectionFailure } from './connection.js';
 import { runtimeHome, requireUnpaired, saveDevice, AlreadyPairedError } from './store.js';
 import { start, status, stop } from './daemon.js';
@@ -58,7 +59,7 @@ async function pairingCode(): Promise<string> {
 export async function main(args: string[]): Promise<void> {
   if (!args.length || (args.length === 1 && args[0] === '--help')) {
     console.log(
-      '用法：\n  c2k-runtime doctor [--server ORIGIN]\n  c2k-runtime connect --server ORIGIN --name NAME\n  c2k-runtime start [--once | --background]\n  c2k-runtime service install|start|stop|status|uninstall\n  c2k-runtime status\n  c2k-runtime stop\n  代码：任务自动按平台来源地址和分支拉取，使用设备本机 Git 凭证，无需手动绑定\n资料：c2k-runtime bind-documents --id SOURCE_UUID --revision NUMBER --root LOCAL_PATH\n  c2k-runtime unbind-documents --id SOURCE_UUID\n模型：c2k-runtime discover-agents\n  c2k-runtime enable-agent --id claude|codex --use-existing\n  c2k-runtime disable-agent\n  c2k-runtime configure-agent --file PRIVATE_JSON\n导入：c2k-runtime import-candidate --archive ZIP --bindings JSON [--request UUID]\n配对码仅从标准输入读取。接入后执行service install安装并启动系统服务；macOS登录后自动恢复，Linux要求systemd用户服务及linger。service stop停止到下次登录/启动，service uninstall移除自启动并保留配对和资料许可。服务状态用service status，平台在线以心跳为准。start/--once/--background保留为维护兼容入口，不安装自启动。代码来源在任务隔离目录自动拉取并在完成后删除；资料目录通过 Web 工单触发设备原生选择器；任务按选定CLI默认使用本机已有登录或模型设置；disable-agent暂停执行。',
+      '用法：\n  c2k-runtime doctor [--server ORIGIN]\n  c2k-runtime doctor-git --url REPOSITORY --branch BRANCH\n  c2k-runtime connect --server ORIGIN --name NAME\n  c2k-runtime start [--once | --background]\n  c2k-runtime service install|start|stop|status|uninstall\n  c2k-runtime status\n  c2k-runtime stop\n  代码：任务自动按平台来源地址和分支拉取，使用设备本机 Git 凭证，无需手动绑定\n资料：c2k-runtime bind-documents --id SOURCE_UUID --revision NUMBER --root LOCAL_PATH\n  c2k-runtime unbind-documents --id SOURCE_UUID\n模型：c2k-runtime discover-agents\n  c2k-runtime enable-agent --id claude|codex --use-existing\n  c2k-runtime disable-agent\n  c2k-runtime configure-agent --file PRIVATE_JSON\n导入：c2k-runtime import-candidate --archive ZIP --bindings JSON [--request UUID]\n配对码仅从标准输入读取。接入后执行service install安装并启动系统服务；macOS登录后自动恢复，Linux要求systemd用户服务及linger。service stop停止到下次登录/启动，service uninstall移除自启动并保留配对和资料许可。服务状态用service status，平台在线以心跳为准。start/--once/--background保留为维护兼容入口，不安装自启动。代码来源在任务隔离目录自动拉取并在完成后删除；资料目录通过 Web 工单触发设备原生选择器；任务按选定CLI默认使用本机已有登录或模型设置；disable-agent暂停执行。',
     );
     return;
   }
@@ -70,6 +71,29 @@ export async function main(args: string[]): Promise<void> {
       const result = await diagnose(args[2]);
       console.log(JSON.stringify(result));
       if (!result.nodeSupported || result.platform === 'unavailable') process.exitCode = 1;
+      return;
+    }
+    if (
+      args[0] === 'doctor-git' &&
+      args.length === 5 &&
+      args[1] === '--url' &&
+      args[3] === '--branch'
+    ) {
+      try {
+        const result = await diagnoseGit(args[2]!, args[4]!, (message) => console.error(message));
+        console.log(JSON.stringify(result, null, 2));
+        if (!result.ok) process.exitCode = 1;
+      } catch {
+        console.error(
+          'Git 自检未完成：请检查仓库地址、分支、Git 配置和本机临时目录权限；无需重新配对。',
+        );
+        process.exitCode = 1;
+      }
+      return;
+    }
+    if (args[0] === 'doctor-git') {
+      console.error('用法：c2k-runtime doctor-git --url REPOSITORY --branch BRANCH');
+      process.exitCode = 2;
       return;
     }
     const home = runtimeHome();

@@ -18,6 +18,8 @@ export type SourceFetchCode = keyof typeof sourceFetchMessages;
 export class SourceFetchFailure extends Error {
   /** 不含敏感内容的失败类别。 */
   readonly code: SourceFetchCode;
+  /** 设备本地诊断阶段，不包含 Git 原始输出，不改变平台错误码。 */
+  stage: 'CREDENTIAL' | 'TRANSFER' | 'UNKNOWN' = 'UNKNOWN';
   /** @param code 固定Git错误分类，默认未知失败；不接受任意错误正文 */
   constructor(code: SourceFetchCode = 'SOURCE_FETCH_FAILED') {
     super(sourceFetchMessages[code]);

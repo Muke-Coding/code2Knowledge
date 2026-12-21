@@ -129,8 +129,11 @@ async function deviceHttpCredential(
     LC_ALL: 'C',
     TMPDIR: root,
     GIT_TERMINAL_PROMPT: '0',
+    GCM_INTERACTIVE: 'Never',
+    GIT_ASKPASS: '',
+    SSH_ASKPASS: '',
   };
-  const child = spawn('git', ['credential', 'fill'], {
+  const child = spawn('git', ['-c', 'core.askPass=', 'credential', 'fill'], {
     cwd: root,
     env,
     detached: process.platform !== 'win32',
@@ -165,7 +168,8 @@ async function deviceHttpCredential(
   const releaseBudget = sourceProcessBudget(child, 30000, signal, () => {
     credentialTimedOut = true;
   });
-  child.stdin.end(`protocol=${parsed.protocol.slice(0, -1)}\nhost=${parsed.host}\n\n`);
+  // 让 Git 按完整 URL 匹配 credential.<url> 和 useHttpPath；不能自行丢弃仓库路径。
+  child.stdin.end(`url=${url}\n\n`);
   try {
     const code = await completion;
     signal.throwIfAborted();
@@ -257,7 +261,13 @@ export async function resolveSnapshot(
   await mkdir(root, { mode: 0o700 });
   const repository = realpathSync(root);
   const scheme = url.startsWith('git@') ? 'ssh' : new URL(url).protocol.slice(0, -1);
-  const credential = await deviceHttpCredential(url, root, signal, environment);
+  let credential: GitCredential | null;
+  try {
+    credential = await deviceHttpCredential(url, root, signal, environment);
+  } catch (error) {
+    if (error instanceof SourceFetchFailure) error.stage = 'CREDENTIAL';
+    throw error;
+  }
   const secret = join(root, 'git-credential.json'),
     helper = join(root, 'askpass.cjs'),
     launch = join(root, 'askpass');
@@ -285,6 +295,7 @@ export async function resolveSnapshot(
     TMPDIR: directory,
     LC_ALL: 'C',
     GIT_TERMINAL_PROMPT: '0',
+    GCM_INTERACTIVE: 'Never',
     GIT_NO_REPLACE_OBJECTS: '1',
     GIT_OPTIONAL_LOCKS: '0',
     GIT_ASKPASS: credential
@@ -348,6 +359,9 @@ export async function resolveSnapshot(
         );
       });
       return stdout;
+    } catch (error) {
+      if (error instanceof SourceFetchFailure) error.stage = 'TRANSFER';
+      throw error;
     } finally {
       releaseBudget();
     }

@@ -4,10 +4,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, chmodSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  rmSync,
+  existsSync,
+  chmodSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
+import { diagnoseGit } from './git-diagnostics.js';
 import { MainbotRepositories } from './mainbot-repositories.js';
 import { SourceFetchFailure } from './source-fetch-failure.js';
 import { saveDevice } from './store.js';
@@ -191,6 +200,82 @@ await test('设备专用HTTP凭证拉取main固定提交，不修改原工作区
       }).trim(),
       expected,
     );
+    // 同一主机不同仓库分别保存凭证；必须按完整 URL 匹配配置并传入路径。
+    const pathJob = join(root, 'path-credential-job');
+    mkdirSync(pathJob, { mode: 0o700 });
+    writeFileSync(
+      credentialHelper,
+      '#!/bin/sh\n[ "$GCM_INTERACTIVE" = Never ] || exit 1\ninput=$(cat)\ncase "$input" in *"path=origin.git"*) printf "username=device\npassword=synthetic-secret\n";; *) exit 1;; esac\n',
+      { mode: 0o700 },
+    );
+    writeFileSync(
+      join(gitHome, '.gitconfig'),
+      `[credential]\n\tuseHttpPath = true\n[credential "${url}"]\n\thelper = !${credentialHelper}\n`,
+    );
+    const scoped = await fetchSource(sourceId, url, 'main', pathJob, new AbortController().signal, {
+      ...process.env,
+      HOME: gitHome,
+      GIT_CONFIG_GLOBAL: join(gitHome, '.gitconfig'),
+      GIT_CONFIG_NOSYSTEM: '1',
+    });
+    assert.equal(
+      execFileSync('git', ['-C', scoped, 'rev-parse', 'refs/heads/main'], {
+        encoding: 'utf8',
+      }).trim(),
+      expected,
+    );
+    const diagnostics = await diagnoseGit(url, 'main', () => {}, {
+      ...process.env,
+      HOME: gitHome,
+      GIT_CONFIG_GLOBAL: join(gitHome, '.gitconfig'),
+      GIT_CONFIG_NOSYSTEM: '1',
+    });
+    assert.equal(diagnostics.ok, true);
+    assert.equal(diagnostics.stage, 'COMPLETE');
+    assert.doesNotMatch(JSON.stringify(diagnostics), /synthetic-secret|password=/);
+    const branchDiagnostics = await diagnoseGit(url, 'missing-fixture-branch', () => {}, {
+      ...process.env,
+      HOME: gitHome,
+      GIT_CONFIG_GLOBAL: join(gitHome, '.gitconfig'),
+      GIT_CONFIG_NOSYSTEM: '1',
+    });
+    assert.equal(branchDiagnostics.ok, false);
+    assert.equal(branchDiagnostics.stage, 'TRANSFER');
+    assert.equal(branchDiagnostics.code, 'SOURCE_FETCH_BRANCH');
+    const askPassMarker = join(root, 'askpass-invoked');
+    const askPass = join(root, 'askpass.sh');
+    writeFileSync(askPass, `#!/bin/sh\ntouch '${askPassMarker}'\nexit 1\n`, { mode: 0o700 });
+    appendFileSync(join(gitHome, '.gitconfig'), `[core]\n\taskPass = ${askPass}\n`);
+    const otherJob = join(root, 'wrong-path-job');
+    mkdirSync(otherJob, { mode: 0o700 });
+    await assert.rejects(
+      fetchSource(
+        sourceId,
+        url.replace('/origin.git', '/other.git'),
+        'main',
+        otherJob,
+        new AbortController().signal,
+        {
+          ...process.env,
+          HOME: gitHome,
+          GIT_ASKPASS: askPass,
+          SSH_ASKPASS: askPass,
+          GIT_CONFIG_GLOBAL: join(gitHome, '.gitconfig'),
+          GIT_CONFIG_NOSYSTEM: '1',
+        },
+      ),
+      (error: unknown) =>
+        error instanceof SourceFetchFailure &&
+        error.code === 'SOURCE_FETCH_AUTH' &&
+        error.stage === 'TRANSFER',
+    );
+    writeFileSync(
+      credentialHelper,
+      '#!/bin/sh\nprintf "username=device\npassword=synthetic-secret\n"\n',
+      { mode: 0o700 },
+    );
+    assert.equal(existsSync(askPassMarker), false);
+    writeFileSync(join(gitHome, '.gitconfig'), `[credential]\n\thelper = !${credentialHelper}\n`);
     // 实测Mainbot相同工具链：真实Git传输、列目录、搜索及读取；失败后同一轮可以重试。
     const botJob = join(root, 'mainbot-job');
     mkdirSync(botJob, { mode: 0o700 });

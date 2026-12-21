@@ -75,16 +75,16 @@ python3 deploy/platform/deploy.py check
 
 私有 `.env` 使用 `KEY=value` 的字面形式；普通值不支持引号、插值或命令替换；`C2K_GITLAB_TOKENS`例外允许严格校验的JSON对象。脚本以该文件为唯一部署配置，不继承shell中的C2K同名参数。
 
-| 配置 | 默认/作用 |
-| --- | --- |
-| `C2K_BIND_ADDRESS` / `C2K_HTTP_PORT` | `127.0.0.1` / `8080`，默认只本机访问 |
-| `C2K_TENANT_NAME` | 初始化企业名称，后续启动不重命名已有企业 |
-| `C2K_COOKIE_SECURE` | 默认 `false`，外部HTTPS部署应设 `true` |
-| `C2K_DATABASE_PASSWORD` | 初始化随机生成；不能直接修改已有数据库卷的密码 |
-| `C2K_BOOTSTRAP_PASSWORD` | 仅首次引导管理员使用 |
+| 配置                                  | 默认/作用                                                                                        |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `C2K_BIND_ADDRESS` / `C2K_HTTP_PORT`  | `127.0.0.1` / `8080`，默认只本机访问                                                             |
+| `C2K_TENANT_NAME`                     | 初始化企业名称，后续启动不重命名已有企业                                                         |
+| `C2K_COOKIE_SECURE`                   | 默认 `false`，外部HTTPS部署应设 `true`                                                           |
+| `C2K_DATABASE_PASSWORD`               | 初始化随机生成；不能直接修改已有数据库卷的密码                                                   |
+| `C2K_BOOTSTRAP_PASSWORD`              | 仅首次引导管理员使用                                                                             |
 | `C2K_BACKEND_IMAGE` / `C2K_WEB_IMAGE` | 默认 `code2knowledge/backend:local`、`code2knowledge/web:local`；正式交付改成不可变版本标签/摘要 |
-| `POSTGRES_IMAGE` | `pgvector/pgvector:0.8.1-pg17`；不要直接跨PostgreSQL主版本升级旧卷 |
-| `C2K_CANDIDATE_STORAGE` | 默认 `local`，对象在平台数据卷；也支持 `s3` |
+| `POSTGRES_IMAGE`                      | `pgvector/pgvector:0.8.1-pg17`；不要直接跨PostgreSQL主版本升级旧卷                               |
+| `C2K_CANDIDATE_STORAGE`               | 默认 `local`，对象在平台数据卷；也支持 `s3`                                                      |
 
 外部访问推荐在宿主回环入口前放TLS反向代理，不直接暴露数据库或后端。代理应保留Host、支持长连接和至少9MiB请求体，MCP路径关闭响应缓冲。内层Nginx不信任来自客户端的转发协议，覆盖为自身scheme；客户端IP由Nginx覆盖转发头，Tomcat仅解析私网代理，避免不同用户共用登录限流。若另加外层代理，需要管理员显式配置可信代理的real_ip规则，否则限流按该外层代理IP；禁止信任任意客户端转发头。当前不提供OIDC或由代理自动代入用户身份。不要把未加密HTTP入口发布到公网。
 
@@ -304,3 +304,5 @@ python3 deploy/platform/release.py pack --version <版本> --services backend we
 首次拆分必须包含 web。默认复用旧 Web 镜像内已有的安装包，以镜像摘要固定为运行时分发服务；不会重复传输安装包，不改变设备可见的运行时版本。旧镜像缺少下载文件时会在备份和改配置前阻断，请使用同时包含 web/runtime 的包。迁移后旧镜像由分发容器引用，请勿强制删除。首次接管后，可单独升级 runtime；设备将按现有空闲升级规则获取新版本。
 
 `--full` 包含 runtime、应用、数据库与向量服务镜像，但不包含模型权重。包是组件级完整镜像，不是二进制差分；平台包不再重复携带设备分发文件，但后端依赖仍是完整镜像。
+
+设备端仓库拉取失败的检查方法见[设备 Git 拉取诊断](runtime-git-diagnostics.md)。
