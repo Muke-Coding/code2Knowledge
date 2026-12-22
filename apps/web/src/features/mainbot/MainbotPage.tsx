@@ -41,6 +41,7 @@ import {
   mainbotAttachmentAccept,
 } from './MainbotAttachments';
 import MainbotPanel, { ToolContent } from './MainbotPanel';
+import MainbotWorkorders from './MainbotWorkorders';
 import {
   ApiFailure,
   cancelMainbotTurn,
@@ -477,6 +478,10 @@ export default function MainbotPage(props: {
   }
   const preview = displayed.find((m) => m.id === panel && m.kind === 'tool');
   const previewData = preview && mainbotToolData(preview.content);
+  const workorderActions =
+    current?.actions.filter((action) =>
+      ['create_workorders', 'start_workorder'].includes(action.toolName),
+    ) ?? [];
   const receipts = new Set<string>();
   const actions = new Map(current?.actions.map((action) => [action.id, action]));
   const inline = new Map<string, MainbotAction>();
@@ -496,6 +501,12 @@ export default function MainbotPage(props: {
       receipts.add(message.id);
       continue;
     }
+    if (
+      workorderActions.some((action) => action.id === id && action.toolName === message.toolName)
+    ) {
+      receipts.add(message.id);
+      continue;
+    }
     if (typeof id !== 'string') continue;
     const action = actions.get(id);
     if (action && action.toolName === message.toolName) {
@@ -505,6 +516,7 @@ export default function MainbotPage(props: {
   }
   /** @param action 持久化确认单 @returns 仅允许服务端已登记的操作 */
   function card(action: MainbotAction) {
+    if (['create_workorders', 'start_workorder'].includes(action.toolName)) return null;
     return (
       <MainbotPanel
         key={action.id}
@@ -664,6 +676,21 @@ export default function MainbotPage(props: {
                     ),
                   )}
                 {Array.from(actions.values()).map(card)}
+                {workorderActions.length > 0 && (
+                  <MainbotWorkorders
+                    key={current?.id}
+                    actions={workorderActions}
+                    busy={busy}
+                    running={running}
+                    onDecision={decide}
+                    onRevise={revise}
+                    routes={routes}
+                    permissions={props.session.permissions}
+                    onAsk={(intent) => {
+                      if (!input.trim()) setInput(intent);
+                    }}
+                  />
+                )}
                 {running && (
                   <div className="mainbot-turn-state" role="status" aria-live="polite">
                     <LoadingOutlined spin />

@@ -5,7 +5,6 @@ import {
   Button,
   Collapse,
   Descriptions,
-  Checkbox,
   Empty,
   Form,
   Input,
@@ -554,13 +553,7 @@ export default function MainbotPanel(props: Props) {
     action.toolName === 'create_workorders' && Array.isArray(action.arguments.workorders)
       ? action.arguments.workorders
       : [];
-  const [excluded, setExcluded] = useState<number[]>([]);
-  const selection = orders.filter((_, i) => !excluded.includes(i));
   const canConfirm = action.status === 'PENDING' && !props.running;
-  const created =
-    action.status === 'SUCCEEDED' && orders.length > 0 && Array.isArray(action.result.items)
-      ? action.result.items
-      : [];
   return (
     <section className="mainbot-business" aria-label="操作卡片">
       <header className="mainbot-panel-heading">
@@ -579,51 +572,7 @@ export default function MainbotPanel(props: Props) {
         {' '}
         {action.error && <Alert type="error" message={action.error} />}
         {orders.length ? (
-          <>
-            {orders.map((raw, i) => {
-              const order = mainbotObject(raw) ?? {};
-              const result = mainbotObject(created[i]);
-              const name = String(order.name ?? '工单 ' + (i + 1));
-              return (
-                <div className="mainbot-plan-row" key={i}>
-                  {canConfirm && orders.length > 1 && (
-                    <Checkbox
-                      aria-label={'选择' + name}
-                      disabled={props.busy}
-                      checked={!excluded.includes(i)}
-                      onChange={(e) =>
-                        setExcluded((old) =>
-                          e.target.checked ? old.filter((v) => v !== i) : [...old, i],
-                        )
-                      }
-                    />
-                  )}
-                  <details>
-                    <summary>
-                      {name}
-                      {Array.isArray(order.sources) && <span>{order.sources.length} 项来源</span>}
-                    </summary>
-                    <MainbotValue value={order} />
-                  </details>
-                  {props.routes.includes('/workorders') && typeof result?.id === 'string' && (
-                    <Link
-                      aria-label={'查看' + name}
-                      to={'/workorders?workorder=' + encodeURIComponent(result.id)}
-                    >
-                      查看
-                    </Link>
-                  )}
-                </div>
-              );
-            })}
-            {Object.keys(action.arguments).length > 1 && (
-              <MainbotValue
-                value={Object.fromEntries(
-                  Object.entries(action.arguments).filter(([k]) => k !== 'workorders'),
-                )}
-              />
-            )}
-          </>
+          <MainbotValue value={orders} />
         ) : action.status === 'SUCCEEDED' ? (
           <details>
             <summary>操作参数</summary>
@@ -634,27 +583,12 @@ export default function MainbotPanel(props: Props) {
         )}
         {action.status === 'SUCCEEDED' && (
           <>
-            {created.length ? (
-              <div className="mainbot-created">已创建 {created.length} 个工单草稿</div>
-            ) : ['start_workorder', 'retry_execution'].includes(action.toolName) ? (
+            {['start_workorder', 'retry_execution'].includes(action.toolName) ? (
               <ExecutionStatus data={action.result} controls={props} />
             ) : (
               <MainbotValue value={businessValue(action.result)} compact />
             )}
           </>
-        )}
-        {created.length > 0 && props.permissions.includes('analysis.create') && !props.running && (
-          <Button
-            disabled={props.busy}
-            onClick={() =>
-              props.onAsk(
-                '请为以下已创建的工单逐一提出开始逆向的确认单：' +
-                  created.map((item) => mainbotObject(item)?.id).join('、'),
-              )
-            }
-          >
-            提议开始逆向
-          </Button>
         )}
       </div>
       {action?.status === 'PENDING' && (
@@ -668,18 +602,18 @@ export default function MainbotPanel(props: Props) {
             </Button>
             {orders.length > 0 && (
               <Button
-                disabled={props.busy || props.running || !selection.length}
+                disabled={props.busy || props.running}
                 onClick={() =>
                   setEditing({
                     ...action,
-                    arguments: { ...action.arguments, workorders: selection },
+                    arguments: { ...action.arguments, workorders: orders },
                   })
                 }
               >
-                {excluded.length ? '调整所选 ' + selection.length + ' 项' : '调整方案'}
+                调整方案
               </Button>
             )}
-            {!excluded.length && (
+            {
               <>
                 <Button
                   type="primary"
@@ -687,10 +621,14 @@ export default function MainbotPanel(props: Props) {
                   loading={props.busy}
                   onClick={() => setConfirming(action)}
                 >
-                  {props.running ? '等待本轮结束' : `确认${action.title}`}
+                  {props.running
+                    ? '等待本轮结束'
+                    : orders.length
+                      ? `创建整组 ${orders.length} 个草稿`
+                      : `确认${action.title}`}
                 </Button>
               </>
-            )}
+            }
           </Space>{' '}
         </footer>
       )}

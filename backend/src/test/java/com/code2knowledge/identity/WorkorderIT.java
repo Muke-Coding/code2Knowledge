@@ -97,6 +97,8 @@ class WorkorderIT {
         MockHttpSession session = login();
         String id = UUID.randomUUID().toString();
         JsonNode first = save(session, id, 0, "采购到入库", 200);
+        assertTrue(first.path("definition").path("product").asText().startsWith("system-"));
+        assertTrue(first.path("definition").path("domain").asText().startsWith("workorder-"));
         assertEquals(0, first.get("revision").asInt());
         assertEquals("", first.get("currentTaskId").asText());
         assertEquals(0, first.get("executionIds").size());
@@ -259,9 +261,9 @@ class WorkorderIT {
                                         "name",
                                         "合成范围工单",
                                         "product",
-                                        "fixture",
+                                        "商品中心",
                                         "domain",
-                                        "refund",
+                                        "item_master",
                                         "scope",
                                         "校验退款金额与取消分支",
                                         "documentsChoice",
@@ -276,7 +278,7 @@ class WorkorderIT {
                                                         "revision",
                                                         0,
                                                         "alias",
-                                                        "refund-core",
+                                                        "商品仓库",
                                                         "branch",
                                                         "feature/refund",
                                                         "paths",
@@ -287,7 +289,18 @@ class WorkorderIT {
                                 .with(csrf())
                                 .contentType("application/json")
                                 .content(body))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath("$.definition.product")
+                                .value(org.hamcrest.Matchers.startsWith("system-")))
+                .andExpect(
+                        jsonPath("$.definition.sources[0].alias")
+                                .value(org.hamcrest.Matchers.startsWith("source-")));
+        // 模拟升级前已保存的非法内部标识：不要求用户重建或重新保存，执行时也必须修复。
+        database.update(
+                "UPDATE c2k_workorder SET definition=?::jsonb WHERE id=?",
+                json.readTree(body).path("definition").toString(),
+                id);
         java.util.concurrent.ExecutorService pool =
                 java.util.concurrent.Executors.newFixedThreadPool(2);
         try {
@@ -319,6 +332,10 @@ class WorkorderIT {
                                     .andReturn()
                                     .getResponse()
                                     .getContentAsString());
+            assertTrue(execution.path("product").asText().matches("[a-z0-9]+(?:-[a-z0-9]+)*"));
+            assertTrue(execution.path("domain").asText().matches("[a-z0-9]+(?:-[a-z0-9]+)*"));
+            assertTrue(
+                    execution.path("sources").get(0).path("alias").asText().startsWith("source-"));
             assertEquals(
                     "feature/refund", execution.path("sources").get(0).path("branch").asText());
             assertEquals(

@@ -587,6 +587,20 @@ class MainbotIT {
                         "SELECT count(*) FROM c2k_workorder WHERE definition->>'systemId'=?",
                         Integer.class,
                         system));
+        JsonNode savedDefinition =
+                json.readTree(
+                        db.queryForObject(
+                                "SELECT definition::text FROM c2k_workorder WHERE definition->>'systemId'=?",
+                                String.class,
+                                system));
+        assertTrue(savedDefinition.path("product").asText().startsWith("system-"));
+        assertTrue(savedDefinition.path("domain").asText().startsWith("workorder-"));
+        assertEquals(
+                0,
+                db.queryForObject(
+                        "SELECT count(*) FROM c2k_workorder WHERE definition->>'systemId'=? AND current_task_id IS NOT NULL",
+                        Integer.class,
+                        system));
     }
 
     /**

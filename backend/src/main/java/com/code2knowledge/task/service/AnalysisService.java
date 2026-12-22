@@ -59,25 +59,25 @@ public class AnalysisService {
     public AnalysisTaskVO create(AnalysisCreateDTO input) {
         AccountDO actor = identity.require(PermissionCodes.ANALYSIS_CREATE);
         identity.require(PermissionCodes.SOURCE_ANALYZE);
-        if (input == null
-                || input.getSources() == null
-                || input.getSources().isEmpty()
-                || input.getSources().size() > 16
-                || !("INCLUDE".equals(input.getDocumentsChoice())
-                        || "NONE".equals(input.getDocumentsChoice()))) invalid();
+        if (input == null) invalid("请提供逆向任务配置");
+        if (input.getSources() == null || input.getSources().isEmpty()) invalid("请至少选择一个代码仓库");
+        if (input.getSources().size() > 16) invalid("单工单最多选择16个仓库或资料");
+        if (!("INCLUDE".equals(input.getDocumentsChoice())
+                || "NONE".equals(input.getDocumentsChoice()))) invalid("请选择添加资料或仅代码");
         String agentId =
                 com.code2knowledge.task.constant.ExecutionAgents.normalize(input.getAgentId());
         String name = IdentityService.text(input.getName(), 120, "任务名称");
-        String product = knowledgeSlug(input.getProduct()),
-                domain = knowledgeSlug(input.getDomain()),
+        String product = knowledgeSlug(input.getProduct(), "产品标识"),
+                domain = knowledgeSlug(input.getDomain(), "业务域标识"),
                 scope = IdentityService.text(input.getScope(), 2000, "业务范围");
         List<AnalysisSourceVO> selected = new ArrayList<>();
         Set<String> ids = new HashSet<>(), aliases = new HashSet<>();
         int documents = 0;
         for (AnalysisSourceDTO reference : input.getSources()) {
-            if (reference == null || !ids.add(reference.getSourceId())) invalid();
+            if (reference == null || reference.getSourceId() == null) invalid("存在未选择仓库或资料的条目");
+            if (!ids.add(reference.getSourceId())) invalid("仓库或资料重复选择，请移除重复条目");
             String alias = slug(reference.getAlias());
-            if (!aliases.add(alias)) invalid();
+            if (!aliases.add(alias)) invalid("仓库或资料内部别名重复，请重新保存工单后执行");
             SourceVO source =
                     sources.visible(
                             actor.getTenantId(),
@@ -109,9 +109,11 @@ public class AnalysisService {
             if ("DOCUMENT".equals(source.getKind())) documents++;
             selected.add(selection.select(reference, source));
         }
-        if (documents == selected.size()
-                || ("INCLUDE".equals(input.getDocumentsChoice()) ? documents == 0 : documents != 0))
-            invalid();
+        if (documents == selected.size()) invalid("请至少选择一个代码仓库，不能仅选择资料");
+        if ("INCLUDE".equals(input.getDocumentsChoice()) && documents == 0)
+            invalid("已选择添加资料，请选择资料及设备目录，或改为仅代码");
+        if ("NONE".equals(input.getDocumentsChoice()) && documents != 0)
+            invalid("已选择仅代码，请移除资料条目，或改为添加资料");
         selected.sort(Comparator.comparing(AnalysisSourceVO::getAlias));
         com.code2knowledge.task.domain.entity.TaskDO previous =
                 taskMapper.request(actor.getTenantId(), actor.getId(), input.getRequestId());
@@ -382,12 +384,13 @@ public class AnalysisService {
 
     /**
      * @param value 产品或业务域标识
+     * @param field 可读字段名称
      * @return 固定Skill支持的小写单短横分隔标识，最大80字符
      * @throws ApiException 不符契约400，在模型调用之前拒绝
      */
-    private String knowledgeSlug(String value) {
+    private String knowledgeSlug(String value, String field) {
         if (value == null || value.length() > 80 || !value.matches("[a-z0-9]+(?:-[a-z0-9]+)*"))
-            invalid();
+            invalid(field + "格式无效，请重新保存工单后执行");
         return value;
     }
 
@@ -397,14 +400,22 @@ public class AnalysisService {
      * @throws ApiException 不接受路径/命令/空值400
      */
     private String slug(String value) {
-        if (value == null || !value.matches("[a-z0-9][a-z0-9_-]{0,79}")) invalid();
+        if (value == null || !value.matches("[a-z0-9][a-z0-9_-]{0,79}"))
+            invalid("仓库或资料内部别名格式无效，请重新保存工单后执行");
         return value;
     }
 
     /**
-     * @throws ApiException 显式资料选择与来源不符时400，不推断业务范围
+     * @throws ApiException 任务操作或分页参数不合法时400，不推断业务范围
      */
     private void invalid() {
-        throw new ApiException(400, "INVALID_ANALYSIS", "请填写业务范围、稳定标识，并明确选择全部仓库及是否添加资料");
+        invalid("任务操作或分页参数无效，请刷新后重试");
+    }
+
+    /**
+     * @param message 固定字段提示，不拼入仓库内容、密钥或原始异常 @throws ApiException 参数不符时返回400。
+     */
+    private void invalid(String message) {
+        throw new ApiException(400, "INVALID_ANALYSIS", message);
     }
 }

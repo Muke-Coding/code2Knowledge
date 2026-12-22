@@ -137,15 +137,11 @@ public class MainbotCatalogService {
                         "documentsChoice",
                         Map.of("type", "string", "enum", List.of("INCLUDE", "NONE")),
                         "sources",
-                        Map.of(
-                                "type",
-                                "array",
-                                "items",
-                                schema(ref, "sourceId", "revision", "alias")));
+                        Map.of("type", "array", "items", schema(ref, "sourceId", "revision")));
         add(
                 tools,
                 "create_workorders",
-                "提议批量创建工单草稿；返回待确认单，必须等待用户在Web确认，不能声称已创建",
+                "提议批量创建工单草稿；product、domain、alias无需填写，由平台生成。返回待确认单，确认成功仅保存草稿，不会启动任务或建立批次依赖；必须等待用户在Web确认，不能声称已创建",
                 fields(
                         "workorders",
                         Map.of(

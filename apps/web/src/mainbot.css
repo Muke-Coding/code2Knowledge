@@ -1155,3 +1155,36 @@
     gap: 4px;
   }
 }
+
+.mainbot-workorders-summary.ant-btn {
+  display: flex;
+  width: 100%;
+  height: auto;
+  min-height: 64px;
+  padding: 16px;
+  gap: 12px;
+  text-align: start;
+  white-space: normal;
+  background: var(--surface);
+}
+.mainbot-workorders-summary > span:last-child {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: 13px;
+}
+.mainbot-workorders-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.mainbot-workorder-scope {
+  color: var(--muted);
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

@@ -36,3 +36,45 @@ test('本地与 LDAP 登录互不携带凭证，窄屏可提交', async ({ page 
   await expect.poll(() => methods).toEqual(['ldap', 'local']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
+
+for (const dark of [false, true]) {
+  test(`自动填充背景与登录表面一致 ${dark ? '深色' : '浅色'}`, async ({ page }) => {
+    await page.addInitScript(
+      (value) => localStorage.setItem('c2k-appearance', value),
+      dark ? 'dark' : 'light',
+    );
+    await page.route('**/api/v1/auth/session', (route) =>
+      route.fulfill({ status: 401, json: { code: 'UNAUTHORIZED', message: '请登录' } }),
+    );
+    await page.goto('/login');
+    await page.getByLabel('登录名', { exact: true }).fill('test-user');
+    await page.getByLabel('密码', { exact: true }).fill('test-password');
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('DOM.enable');
+    await cdp.send('CSS.enable');
+    const { root } = await cdp.send('DOM.getDocument');
+    for (const selector of [
+      'input[autocomplete="username"]',
+      'input[autocomplete="current-password"]',
+    ]) {
+      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+      await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['autofill'] });
+      const colors = await page.locator(selector).evaluate((element) => {
+        const style = getComputedStyle(element);
+        const wrapper = getComputedStyle(element.closest('.ant-input-affix-wrapper')!);
+        return {
+          shadow: style.boxShadow,
+          surface: wrapper.backgroundColor,
+          text: style.webkitTextFillColor,
+          caret: style.caretColor,
+        };
+      });
+      expect(colors.shadow).toContain(colors.surface);
+      expect(colors.text).toBe(colors.caret);
+    }
+    await page.screenshot({
+      path: `.local/login-autofill-${dark ? 'dark' : 'light'}.png`,
+      fullPage: true,
+    });
+  });
+}

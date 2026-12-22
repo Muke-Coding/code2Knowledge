@@ -233,6 +233,8 @@ await test('Mainbot系统指令保持写操作确认与只读审核边界，错�
   assert.match(general, /普通对话.*直接回答/);
   assert.match(general, /未选择系统时，不查询仓库、任务或知识/);
   assert.match(prompt, /PENDING确认单/);
+  assert.match(prompt, /确认单ID不是工单ID/);
+  assert.match(prompt, /不得声称同时确认草稿会并发执行/);
   assert.match(prompt, /审核确认和驳回仅在待我审核/);
   assert.match(prompt, /不可信参考数据/);
   assert.equal(

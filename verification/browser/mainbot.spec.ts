@@ -12,6 +12,8 @@ interface PostedIntent {
 
 /** 合成场景计数器。 */
 interface Fixture {
+  /** 是否允许手动启动工单，验证动作权限隐藏。 */
+  canStart: boolean;
   /** 创建会话数。 */
   creates: number;
   /** 用户消息数。 */
@@ -66,6 +68,7 @@ function proposal(): MainbotAction {
 /** @param page 独立浏览器页面 @param ready 是否直接展示待确认会话 @returns 内存场景控制器；全部业务写入仅更新合成对象 */
 async function fixture(page: Page, ready = false): Promise<Fixture> {
   const state: Fixture = {
+    canStart: true,
     creates: 0,
     sends: 0,
     confirms: 0,
@@ -122,7 +125,7 @@ async function fixture(page: Page, ready = false): Promise<Fixture> {
           role: 'MEMBER',
           permissions: [
             'mainbot.use',
-            'analysis.create',
+            ...(state.canStart ? ['analysis.create'] : []),
             'analysis.read',
             'source.analyze',
             'device.read',
@@ -156,6 +159,30 @@ async function fixture(page: Page, ready = false): Promise<Fixture> {
       });
     if (path === '/api/v1/auth/csrf')
       return route.fulfill({ json: { headerName: 'X-CSRF-TOKEN', token: 'synthetic-only' } });
+    if (path === '/api/v1/workorders/order-1')
+      return route.fulfill({
+        json: {
+          id: 'order-1',
+          revision: 0,
+          definition: {
+            name: '商品中心逆向',
+            scope: '商品建档、类目与上下架流程',
+            product: 'retail',
+            domain: 'product',
+            sources: [],
+            documentsChoice: 'NONE',
+            deviceId: 'device-1',
+            agentId: 'codex',
+            requestId: null,
+          },
+          currentTaskId: '',
+          executionIds: [],
+          state: 'DRAFT',
+          publicationState: 'NONE',
+          createdAt: '2026-12-17T02:00:00Z',
+          updatedAt: '2026-12-17T02:00:00Z',
+        },
+      });
     if (path === '/api/v1/workorders')
       return route.fulfill({ json: { items: [], total: 0, page: 1 } });
     if (path === '/api/v1/mainbot/systems')
@@ -264,6 +291,14 @@ test('诊断失败的 CLI 显示原因且不能自动选中', async ({ page }) =
       .filter({ hasText: 'Windows 配置权限检查失败' }),
   ).toBeVisible();
 });
+/** @param page 会话页面 @returns 显式打开汇总并检查方案，不触发写入。 */
+async function openWorkorderPlan(page: Page) {
+  await page.locator('.mainbot-workorders-summary').click();
+  const view = page.getByRole('button', { name: '查看整组方案', exact: true });
+  if (await view.count()) await view.first().click();
+  else await page.locator('.mainbot-workorders-drawer .ant-table-row-expand-icon').first().click();
+}
+
 for (const width of [380, 900, 1440]) {
   test(`首页显式发送、确认与刷新 ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 380 ? 740 : 960 });
@@ -290,11 +325,14 @@ for (const width of [380, 900, 1440]) {
       animations: 'disabled',
     });
     await page.getByRole('button', { name: '发送消息', exact: true }).click();
+    await openWorkorderPlan(page);
     await expect(page.getByRole('region', { name: '操作卡片', exact: true })).toBeVisible();
     expect(state.creates).toBe(1);
     expect(state.sends).toBe(1);
     expect(state.confirms).toBe(0);
-    await expect(page.getByRole('button', { name: '确认创建工单草稿', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: '创建整组 1 个草稿', exact: true }),
+    ).toBeVisible();
     const layout = await page.evaluate(() => {
       const header = document.querySelector('.mainbot-toolbar')!.getBoundingClientRect();
       const composer = document.querySelector('.mainbot-compose-area')!.getBoundingClientRect();
@@ -318,9 +356,10 @@ for (const width of [380, 900, 1440]) {
       animations: 'disabled',
     });
     await page.reload();
+    await openWorkorderPlan(page);
     const panel = page.getByRole('region', { name: '操作卡片', exact: true });
     await expect(panel).toBeVisible();
-    await panel.getByRole('button', { name: '确认创建工单草稿', exact: true }).click();
+    await panel.getByRole('button', { name: '创建整组 1 个草稿', exact: true }).click();
     const dialog = page
       .getByRole('dialog')
       .filter({ has: page.getByText('确认创建工单草稿', { exact: true }) })
@@ -328,9 +367,13 @@ for (const width of [380, 900, 1440]) {
     await expect(dialog.getByText('商品中心逆向', { exact: true })).toBeVisible();
     expect(state.confirms).toBe(0);
     await dialog.getByRole('button', { name: '确认创建工单草稿', exact: true }).click();
-    await expect(panel.getByText('已创建 1 个工单草稿')).toBeVisible();
+    await expect(
+      page.locator('.mainbot-workorders-drawer').getByText('商品中心逆向', { exact: true }).first(),
+    ).toBeVisible();
     expect(state.confirms).toBe(1);
-    await expect(panel.getByRole('link', { name: '查看商品中心逆向' })).toBeVisible();
+    await expect(
+      page.locator('.mainbot-workorders-drawer').getByRole('link', { name: '查看', exact: true }),
+    ).toBeVisible();
     await page.screenshot({
       path: `.local/mainbot-result-${width}.png`,
       fullPage: true,
@@ -345,6 +388,7 @@ for (const width of [380, 900, 1440]) {
 test('权限撤销销毁对话和确认单，不保留已加载内容', async ({ page }) => {
   const state = await fixture(page, true);
   await page.goto(`/home?session=${state.value.id}`);
+  await openWorkorderPlan(page);
   await expect(page.getByRole('region', { name: '操作卡片', exact: true })).toBeVisible();
   state.revoked = true;
   await expect(page.getByRole('alert')).toContainText('会话不存在或无权限');
@@ -361,10 +405,15 @@ test('历史会话恢复内联方案，明细可收起', async ({ page }) => {
     .getByRole('link', { name: state.value.title })
     .click();
   await expect(page).toHaveURL(new RegExp(`session=${state.value.id}`));
+  await openWorkorderPlan(page);
   await expect(page.getByRole('region', { name: '操作卡片', exact: true })).toBeVisible();
-  await page.locator('.mainbot-plan-row summary').click();
-  await expect(page.getByText('商品建档、类目与上下架流程', { exact: true })).toBeVisible();
-  await page.locator('.mainbot-plan-row summary').click();
+  await page.locator('.mainbot-workorders-drawer .ant-table-row-expand-icon').last().click();
+  await expect(page.getByText('商品建档、类目与上下架流程', { exact: true }).first()).toBeVisible();
+  await page.locator('.mainbot-workorders-drawer .ant-table-row-expand-icon').last().click();
+  await page
+    .locator('.mainbot-workorders-drawer')
+    .getByRole('button', { name: '关闭', exact: true })
+    .click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
@@ -712,7 +761,7 @@ test('工具日志可读且发布与索引状态分开展示', async ({ page }) 
 });
 
 /** 操作回执按服务端标识归位，勾选只改变新提议，不改变原确认参数。 */
-test('多工单选择、编辑范围和拒绝回执不重复', async ({ page }) => {
+test('多工单汇总、编辑范围和拒绝回执不重复', async ({ page }) => {
   const state = await fixture(page, true);
   const action = state.value.actions[0]!;
   const orders = action.arguments.workorders as Record<string, unknown>[];
@@ -727,13 +776,12 @@ test('多工单选择、编辑范围和拒绝回执不重复', async ({ page }) 
   };
   state.value.messages.splice(1, 0, receipt);
   await page.goto('/home?session=' + state.value.id);
+  await openWorkorderPlan(page);
   await expect(page.locator('.mainbot-business')).toHaveCount(1);
   await page.screenshot({ path: '.local/mainbot-multi-order.png', animations: 'disabled' });
-  await page.getByLabel('选择库存管理').uncheck();
-  await expect(page.getByText('确认创建工单草稿')).toHaveCount(0);
-  await page.getByText('调整所选 1 项').click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog.getByLabel('名称', { exact: true })).toHaveValue('商品中心逆向');
+  await page.getByText('调整方案', { exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '调整工单方案' });
+  await expect(dialog.getByLabel('名称', { exact: true }).first()).toHaveValue('商品中心逆向');
   await dialog.getByRole('button', { name: /取\s*消/ }).click();
   await expect(dialog).toHaveCount(0);
   state.value.messages.push({
@@ -742,7 +790,7 @@ test('多工单选择、编辑范围和拒绝回执不重复', async ({ page }) 
     content: JSON.stringify({ actionId: action.id, status: 'REJECTED' }),
   });
   await page.getByRole('button', { name: /拒\s*绝/ }).click();
-  await expect(page.getByText('已拒绝', { exact: true })).toBeVisible();
+  await expect(page.getByText('已拒绝', { exact: true }).first()).toBeVisible();
   await expect(page.locator('.mainbot-tool-button')).toHaveCount(0);
   expect(state.confirms).toBe(0);
 });
@@ -826,6 +874,7 @@ test('执行卡片读取当前尝试并合并成功回执', async ({ page }) => 
     }),
   );
   await page.goto('/home?session=' + state.value.id);
+  await openWorkorderPlan(page);
   await expect(page.getByText('正在分析仓库')).toBeVisible();
   await expect(page.locator('.mainbot-tool-button')).toHaveCount(0);
   await expect(page.getByText('提议取消执行')).toHaveCount(0);
@@ -1049,3 +1098,158 @@ for (const width of [380, 900, 1440]) {
     ).toBeTruthy();
   });
 }
+
+for (const width of [380, 900, 1440]) {
+  test(`工单汇总抽屉批量启动与部分失败 ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 960 });
+    const state = await fixture(page, true);
+    const action = proposal();
+    action.status = 'SUCCEEDED';
+    action.result = { items: [{ id: 'order-1' }, { id: 'order-2' }] };
+    state.value.actions = [action];
+    const started: string[] = [];
+    await page.route('**/api/v1/workorders/**', async (route) => {
+      const id = new URL(route.request().url()).pathname.split('/')[4]!;
+      if (route.request().method() === 'POST') {
+        started.push(id);
+        if (id === 'order-1')
+          return route.fulfill({
+            json: {
+              id: 'task-1',
+              sourceId: 'source-1',
+              sourceName: '仓库',
+              sourceRevision: 0,
+              branch: 'main',
+              deviceId: 'device-1',
+              deviceName: '研发设备',
+              name: '商品建档逆向',
+              revision: 0,
+              attemptNumber: 1,
+              attemptId: 'attempt-1',
+              state: 'QUEUED',
+              commitId: '',
+              archiveSha256: '',
+              fileCount: 0,
+              archiveBytes: 0,
+              message: '等待设备执行',
+              createdAt: '2026-12-17T02:00:00Z',
+              updatedAt: '2026-12-17T02:00:00Z',
+              product: 'retail',
+              domain: 'product',
+              scope: '检查商品业务流程',
+              documentsChoice: 'NONE',
+              sources: [],
+              candidateId: '',
+              agentId: 'codex',
+            },
+          });
+        return route.fulfill({
+          status: 409,
+          json: { code: 'REVISION_CONFLICT', message: '配置已更新，请刷新后重试' },
+        });
+      }
+      return route.fulfill({
+        json: {
+          id,
+          revision: 0,
+          definition: {
+            name: id === 'order-1' ? '商品建档逆向' : '商品价格逆向',
+            scope: '检查商品业务流程',
+            product: 'retail',
+            domain: 'product',
+            sources: [],
+            documentsChoice: 'NONE',
+            deviceId: 'device-1',
+            agentId: 'codex',
+            requestId: null,
+          },
+          currentTaskId: id === 'order-1' && started.includes(id) ? 'task-1' : '',
+          executionIds: [],
+          state: id === 'order-1' && started.includes(id) ? 'QUEUED' : 'DRAFT',
+          publicationState: 'NONE',
+          createdAt: '2026-12-17T02:00:00Z',
+          updatedAt: '2026-12-17T02:00:00Z',
+        },
+      });
+    });
+    await page.goto(`/home?session=${state.value.id}`);
+    const summary = page.locator('.mainbot-workorders-summary');
+    await expect(summary).toHaveCount(1);
+    await expect(page.getByRole('region', { name: '操作卡片', exact: true })).toHaveCount(0);
+    await summary.click();
+    const drawer = page.locator('.mainbot-workorders-drawer');
+    await expect(drawer.getByText('商品建档逆向', { exact: true })).toBeVisible();
+    await drawer.getByRole('checkbox', { name: 'Select all' }).check();
+    await drawer.getByRole('button', { name: '批量开始逆向' }).click();
+    expect(started).toEqual([]);
+    const confirmation = page.getByRole('dialog', { name: '开始逆向', exact: true });
+    await expect(confirmation.getByText('检查商品业务流程').first()).toBeVisible();
+    await confirmation.getByRole('button', { name: '开始逆向', exact: true }).click();
+    await expect(drawer.getByText('配置已更新，请刷新后重试')).toHaveCount(1);
+    expect(started).toEqual(['order-1', 'order-2']);
+    await expect(
+      drawer
+        .getByRole('row')
+        .filter({ hasText: '商品建档逆向' })
+        .getByRole('button', { name: '开始逆向', exact: true }),
+    ).toBeDisabled();
+    await drawer.getByRole('button', { name: '刷新', exact: true }).click();
+    await expect(drawer.getByText('配置已更新，请刷新后重试')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await expect(drawer.locator('.ant-spin-spinning')).toHaveCount(0);
+    await expect(drawer.getByText('已选 0 项', { exact: true })).toBeVisible();
+    await page.screenshot({
+      path: `.local/mainbot-workorders-drawer-${width}.png`,
+      fullPage: true,
+    });
+    await drawer.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(summary).toBeFocused();
+    if (width === 900) {
+      await page.getByRole('button', { name: '切换深色' }).click();
+      await summary.click();
+      await expect(drawer.locator('.ant-spin-spinning')).toHaveCount(0);
+      await page.screenshot({
+        path: '.local/mainbot-workorders-drawer-dark-900.png',
+        fullPage: true,
+        animations: 'disabled',
+      });
+    }
+  });
+}
+
+test('多份待创建工单只显示一个汇总入口，草稿逐行展示', async ({ page }) => {
+  const state = await fixture(page, true);
+  const action = proposal();
+  action.arguments.workorders = Array.from({ length: 16 }, (_, i) => ({
+    name: `业务域工单${i + 1}`,
+    scope: '检查业务域边界',
+  }));
+  state.value.actions = [action];
+  await page.goto(`/home?session=${state.value.id}`);
+  await expect(page.locator('.mainbot-workorders-summary')).toContainText('16 项');
+  await page.locator('.mainbot-workorders-summary').click();
+  const drawer = page.locator('.mainbot-workorders-drawer');
+  await expect(drawer.getByRole('row')).toHaveCount(11);
+  await expect(drawer.getByText('业务域工单1', { exact: true })).toBeVisible();
+  await expect(drawer.getByRole('button', { name: '批量开始逆向' })).toBeDisabled();
+});
+
+/** 已保存草稿的读取权限不会隐式授予启动权限。 */
+test('工单抽屉无启动权限时不可选择或批量派发', async ({ page }) => {
+  const state = await fixture(page, true);
+  state.canStart = false;
+  const action = proposal();
+  action.status = 'SUCCEEDED';
+  action.result = { items: [{ id: 'order-1' }] };
+  state.value.actions = [action];
+  await page.goto(`/home?session=${state.value.id}`);
+  await page.locator('.mainbot-workorders-summary').click();
+  const drawer = page.locator('.mainbot-workorders-drawer');
+  await expect(drawer.getByText('商品中心逆向', { exact: true })).toBeVisible();
+  await expect(drawer.getByRole('button', { name: '开始逆向', exact: true })).toBeDisabled();
+  await expect(drawer.getByRole('button', { name: '批量开始逆向', exact: true })).toBeDisabled();
+  await expect(drawer.getByRole('checkbox').last()).toBeDisabled();
+  expect(state.confirms).toBe(0);
+});

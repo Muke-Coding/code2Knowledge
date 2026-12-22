@@ -123,6 +123,9 @@ public class WorkorderService {
     @Transactional
     public WorkorderVO save(String id, WorkorderSaveDTO input) {
         AccountDO actor = identity.require("analysis.create");
+        if (input != null)
+            com.code2knowledge.task.service.AnalysisIdentifiers.normalize(
+                    input.getDefinition(), id);
         validate(id, input);
         String system = input.getDefinition().getSystemId();
         if (system != null && !system.isEmpty()) systemKnowledge.requireSystem(actor, system);
@@ -201,6 +204,7 @@ public class WorkorderService {
                     definition.getSources())
                 systemKnowledge.requireSource(
                         identity.current(), definition.getSystemId(), source.getSourceId());
+        com.code2knowledge.task.service.AnalysisIdentifiers.normalize(definition, id);
         definition.setRequestId(id);
         var draft = updates.draft(id);
         if (draft != null) {
