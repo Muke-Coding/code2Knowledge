@@ -291,7 +291,7 @@ public class MainbotService {
         MainbotSessionDO row = owned(actor, id);
         sessionContext.authorize(actor, row, false);
         if (confirm && !actor.getId().equals(row.getOwnerId()))
-            throw new ApiException(403, "EXECUTION_OWNER_REQUIRED", "请由会话所有者确认执行操作；管理员可查看和拒绝操作");
+            throw new ApiException(403, "EXECUTION_OWNER_REQUIRED", "请由会话所有者确认执行操作");
         MainbotActionDO request = mapper.action(id, action);
         if (request == null) sessionContext.missing();
         if (!"PENDING".equals(request.getStatus())) return view(row, true);
@@ -570,7 +570,7 @@ public class MainbotService {
      * @param row 已授权会话 @param detail 是否附正文 @return 公开会话。
      */
     private MainbotSessionVO view(MainbotSessionDO row, boolean detail) {
-        if (detail && !identity.administrator(identity.current()))
+        if (detail)
             for (Map<String, Object> footprint : mapper.footprints(row.getId()))
                 tools.access(
                         row,

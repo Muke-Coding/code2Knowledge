@@ -45,13 +45,6 @@ public class LoginMethodsService {
     }
 
     /**
-     * @return 仅启用LDAP时允许一次性首登管理员引导
-     */
-    public boolean ldapOnly() {
-        return ldap && !local;
-    }
-
-    /**
      * @param enterprise 是否使用LDAP身份 @throws ApiException 对应方式关闭时拒绝认证或会话访问
      */
     public void requireEnabled(boolean enterprise) {

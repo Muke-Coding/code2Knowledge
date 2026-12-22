@@ -26,19 +26,19 @@
     <!-- 本人列表，不附会话正文。 -->
     <select id="list" resultType="com.code2knowledge.mainbot.domain.entity.MainbotSessionDO">
         SELECT <include refid="sessionFields"/> FROM c2k_mainbot_session
-        WHERE deleted_at IS NULL AND tenant_id=#{tenant} AND (owner_id=#{owner} OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.administrator"><property name="tenantExpression" value="#{tenant}"/><property name="memberExpression" value="#{owner}"/></include>) ORDER BY updated_at DESC,id
+        WHERE deleted_at IS NULL AND tenant_id=#{tenant} AND owner_id=#{owner} ORDER BY updated_at DESC,id
     </select>
 
-    <!-- 同企业本人或管理员读取；企业写锁在服务取得。 -->
+    <!-- 同企业本人读取；企业写锁在服务取得。 -->
     <select id="find" resultType="com.code2knowledge.mainbot.domain.entity.MainbotSessionDO">
         SELECT <include refid="sessionFields"/> FROM c2k_mainbot_session
-        WHERE deleted_at IS NULL AND tenant_id=#{tenant} AND (owner_id=#{owner} OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.administrator"><property name="tenantExpression" value="#{tenant}"/><property name="memberExpression" value="#{owner}"/></include>) AND id=#{id}
+        WHERE deleted_at IS NULL AND tenant_id=#{tenant} AND owner_id=#{owner} AND id=#{id}
     </select>
 
-    <!-- 企业锁下仅移除本人或管理员可管理的非活动会话；会话标识保留，重放创建不会恢复已删除内容。 -->
+    <!-- 企业锁下仅移除本人可管理的非活动会话；会话标识保留，重放创建不会恢复已删除内容。 -->
     <update id="removeHistory">
         UPDATE c2k_mainbot_session SET deleted_at=clock_timestamp()
-        WHERE tenant_id=#{tenant} AND (owner_id=#{owner} OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.administrator"><property name="tenantExpression" value="#{tenant}"/><property name="memberExpression" value="#{owner}"/></include>) AND id=#{id} AND deleted_at IS NULL
+        WHERE tenant_id=#{tenant} AND owner_id=#{owner} AND id=#{id} AND deleted_at IS NULL
           AND state NOT IN ('QUEUED','RUNNING')
           AND NOT EXISTS (SELECT 1 FROM c2k_mainbot_turn WHERE session_id=#{id} AND state IN ('QUEUED','RUNNING'))
     </update>

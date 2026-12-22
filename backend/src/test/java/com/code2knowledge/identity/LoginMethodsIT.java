@@ -45,9 +45,9 @@ class LoginMethodsIT {
     @Autowired private IdentityService identity;
     @MockitoBean private EnterpriseDirectory directory;
 
-    /** 已有成员首登、关闭方式的旧会话、并发认领和撤权不复活均必须在真实安全链成立。 */
+    /** 已有成员与并发新成员不自动提权，关闭方式的旧会话拒绝访问均必须在真实安全链成立。 */
     @Test
-    void ldapOnlyBootstrapAndClosedLocalSessions() throws Exception {
+    void ldapOnlyDoesNotPromoteMembersAndClosedLocalSessions() throws Exception {
         String tenant =
                 db.queryForObject(
                         "SELECT tenant_id FROM c2k_account WHERE username='admin'", String.class);
@@ -105,19 +105,12 @@ class LoginMethodsIT {
                     first,
                     first);
             attempt(first, 200);
-            assertEquals(1, administratorCount(tenant, member));
+            assertEquals(0, administratorCount(tenant, member));
             // 一次性认领后撤销角色，重登不得重新提权。
             db.update("DELETE FROM c2k_member_role WHERE member_id=?", member);
             attempt(first, 200);
             assertEquals(0, administratorCount(tenant, member));
-            assertEquals(
-                    member,
-                    db.queryForObject(
-                            "SELECT member_id FROM c2k_ldap_admin_bootstrap WHERE tenant_id=?",
-                            String.class,
-                            tenant));
-            db.update("DELETE FROM c2k_ldap_admin_bootstrap WHERE tenant_id=?", tenant);
-            // 测试使用Java21虚拟线程并发登录，退出时关闭执行器，验证企业锁只产生一个管理员。
+            // 测试使用Java21虚拟线程并发登录，退出时关闭执行器，验证并发登录仍只授予操作员。
             try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
                 var left =
                         executor.submit(
@@ -135,14 +128,14 @@ class LoginMethodsIT {
                 assertTrue(right.get());
             }
             assertEquals(
-                    1,
+                    0,
                     db.queryForObject(
                             "SELECT count(*) FROM c2k_member_role mr JOIN c2k_role r ON r.id=mr.role_id JOIN c2k_account a ON a.id=mr.member_id WHERE r.builtin_key='ADMIN' AND a.ldap_uid IN (?,?)",
                             Integer.class,
                             second,
                             third));
             assertEquals(
-                    1,
+                    0,
                     db.queryForObject(
                             "SELECT count(*) FROM c2k_ldap_admin_bootstrap WHERE tenant_id=?",
                             Integer.class,

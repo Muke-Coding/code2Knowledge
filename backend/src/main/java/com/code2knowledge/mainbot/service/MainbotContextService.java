@@ -60,10 +60,7 @@ class MainbotContextService {
      * @param actor 当前成员 @param row 会话 @param online 是否要求在线设备 @throws ApiException 当前资源、版本或所有权无效。
      */
     void authorize(AccountDO actor, MainbotSessionDO row, boolean online) {
-        // 管理员仅阅读或停止历史会话时不依赖原设备在线及旧认证版本；新一轮执行仍严格要求本人设备。
-        if (!online && identity.administrator(actor)) return;
-        if (!actor.getId().equals(row.getOwnerId()))
-            throw new ApiException(403, "EXECUTION_OWNER_REQUIRED", "请由会话所有者使用其设备继续对话；管理员可查看和停止会话");
+        if (!actor.getId().equals(row.getOwnerId())) missing();
         if (actor.getAuthVersion() != row.getOwnerVersion()) missing();
         if (row.getSystemId() != null
                 && catalogAccess.find(actor.getTenantId(), row.getSystemId(), actor.getId(), false)

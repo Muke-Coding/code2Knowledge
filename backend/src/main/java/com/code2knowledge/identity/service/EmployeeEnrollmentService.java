@@ -21,9 +21,6 @@ public class EmployeeEnrollmentService {
     /** 企业写锁和角色分配。 */
     private final AuthorizationMapper authorization;
 
-    /** 部署登录策略决定是否执行一次性LDAP管理员引导。 */
-    private final LoginMethodsService methods;
-
     /**
      * 企业锁内复查并原子创建，重复登录不得恢复管理员已撤销的角色。
      *
@@ -44,7 +41,6 @@ public class EmployeeEnrollmentService {
             if (!existing.isEnabled()
                     || !tenant.equals(existing.getTenantId())
                     || !uid.equals(existing.getLdapUid())) return null;
-            bootstrapAdministrator(tenant, existing.getId());
             return existing;
         }
         if (mapper.occupied(uid, "")) return null;
@@ -63,17 +59,6 @@ public class EmployeeEnrollmentService {
         mapper.insertAccount(account);
         authorization.addMemberRole(tenant, account.getId(), operator);
         mapper.audit(tenant, account.getId(), "member.ldap_enrolled_operator", account.getId());
-        bootstrapAdministrator(tenant, account.getId());
         return mapper.findById(account.getId());
-    }
-
-    /** 企业写锁内仅认领一次；已有LDAP成员也可首登认领，后续撤权或重启不能重新赠权。 */
-    private void bootstrapAdministrator(String tenant, String member) {
-        if (!methods.ldapOnly() || mapper.ldapBootstrapClaimed(tenant)) return;
-        String role = mapper.administratorRole(tenant);
-        if (role == null) throw new ApiException(503, "ENROLLMENT_UNAVAILABLE", "管理员角色未配置，请联系管理员");
-        mapper.claimLdapAdministrator(tenant, member);
-        authorization.addMemberRole(tenant, member, role);
-        mapper.audit(tenant, member, "member.ldap_bootstrap_administrator", member);
     }
 }

@@ -411,7 +411,7 @@ class MainbotIT {
         assertEquals("IDLE", restored.path("state").asText());
         assertEquals("", restored.path("systemId").asText());
         String url = "/api/v1/mainbot/sessions/" + session;
-        call(login("admin"), get(url), Map.of(), 200);
+        call(login("admin"), get(url), Map.of(), 404);
         call(user, delete(url), Map.of(), 204);
         call(user, get(url), Map.of(), 404);
         call(user, post(url + "/messages"), Map.of("id", id(), "content", "继续"), 404);
@@ -450,6 +450,13 @@ class MainbotIT {
         MockHttpSession user = login(owner);
         String session = session(user, system, device), turn = id();
         call(login(outsider), get("/api/v1/mainbot/sessions/" + session), Map.of(), 404);
+        // 本地admin也不能进入、删除或取消他人的私人会话。
+        call(admin, get("/api/v1/mainbot/sessions/" + session), Map.of(), 404);
+        call(admin, delete("/api/v1/mainbot/sessions/" + session), Map.of(), 404);
+        call(admin, post("/api/v1/mainbot/sessions/" + session + "/cancel"), Map.of(), 404);
+        JsonNode ownHistory = call(admin, get("/api/v1/mainbot/sessions"), Map.of(), 200);
+        assertFalse(ownHistory.toString().contains(session));
+
         call(
                 user,
                 post("/api/v1/mainbot/sessions/" + session + "/messages"),

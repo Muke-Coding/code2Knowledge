@@ -113,18 +113,4 @@
         SELECT id FROM c2k_role WHERE tenant_id = #{tenantId} AND built_in AND builtin_key = 'OPERATOR'
     </select>
 
-    <!-- 内置键不可由角色改名伪造。 -->
-    <select id="administratorRole" resultType="string">
-        SELECT id FROM c2k_role WHERE tenant_id = #{tenant} AND built_in AND builtin_key = 'ADMIN'
-    </select>
-
-    <!-- 认领标记独立于当前角色分配，撤销角色不触发下一位自动提权。 -->
-    <select id="ldapBootstrapClaimed" resultType="boolean">
-        SELECT EXISTS (SELECT 1 FROM c2k_ldap_admin_bootstrap WHERE tenant_id = #{tenant})
-    </select>
-
-    <!-- 与管理员角色分配、成功登录同事务；失败或回滚不能消耗认领机会。 -->
-    <insert id="claimLdapAdministrator">
-        INSERT INTO c2k_ldap_admin_bootstrap(tenant_id, member_id) VALUES (#{tenant}, #{member})
-    </insert>
 </mapper>
