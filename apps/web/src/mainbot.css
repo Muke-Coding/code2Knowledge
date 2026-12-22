@@ -186,8 +186,9 @@
   font-size: 15px;
 }
 .mainbot-message-user .mainbot-message-avatar {
-  background: var(--selected);
-  color: var(--muted);
+  background: var(--accent);
+  color: var(--surface);
+  border-color: var(--accent);
 }
 .mainbot-message-content {
   min-width: 0;
@@ -1205,4 +1206,9 @@
   .mainbot-activity {
     margin-left: 34px;
   }
+}
+
+/* 回复内部的执行信息与正文共享左边界，避免重复缩进。 */
+.mainbot-message-content > .mainbot-event {
+  margin-left: 0;
 }

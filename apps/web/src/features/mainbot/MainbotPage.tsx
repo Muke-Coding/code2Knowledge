@@ -539,6 +539,17 @@ export default function MainbotPage(props: {
       />
     );
   }
+  function renderTool(message: MainbotSession['messages'][number]) {
+    return (
+      <ToolEvent
+        key={message.id}
+        message={message}
+        routes={routes}
+        onPreview={() => setPanel(message.id)}
+      />
+    );
+  }
+
   const panelView =
     current && previewData && preview ? (
       <ToolContent name={preview.toolName} data={previewData} routes={routes} />
@@ -624,53 +635,11 @@ export default function MainbotPage(props: {
               >
                 {mainbotReadingMessages(displayed.filter((m) => !receipts.has(m.id))).map(
                   (message) =>
-                    message.activity ? (
-                      <div
-                        className="mainbot-event mainbot-activity"
-                        key={`activity-${message.id}`}
-                      >
-                        <Collapse
-                          ghost
-                          size="small"
-                          items={[
-                            {
-                              key: message.id,
-                              label: `已完成 ${message.activity.length} 项操作`,
-                              children: message.activity.map((item) => (
-                                <ToolEvent
-                                  key={item.id}
-                                  message={item}
-                                  routes={routes}
-                                  onPreview={() => setPanel(item.id)}
-                                />
-                              )),
-                            },
-                          ]}
-                        />
-                      </div>
-                    ) : inline.has(message.id) ? (
+                    inline.has(message.id) ? (
                       card(inline.get(message.id)!)
-                    ) : message.kind === 'tool' || message.kind === 'thinking' ? (
+                    ) : message.kind === 'tool' ? (
                       <div className="mainbot-event" key={message.id}>
-                        {message.kind === 'tool' ? (
-                          <ToolEvent
-                            message={message}
-                            routes={routes}
-                            onPreview={() => setPanel(message.id)}
-                          />
-                        ) : (
-                          <Collapse
-                            ghost
-                            size="small"
-                            items={[
-                              {
-                                key: message.id,
-                                label: '思考过程',
-                                children: <MainbotMarkdown content={message.content} />,
-                              },
-                            ]}
-                          />
-                        )}
+                        {renderTool(message)}
                       </div>
                     ) : (
                       <article
@@ -688,6 +657,34 @@ export default function MainbotPage(props: {
                           <div className="mainbot-message-name">
                             {message.role === 'user' ? '你' : 'Mainbot'}
                           </div>
+                          {message.prelude?.map((message) => (
+                            <div
+                              className={`mainbot-event${message.activity ? ' mainbot-activity' : ''}`}
+                              key={message.id}
+                            >
+                              {message.kind === 'tool' && !message.activity ? (
+                                renderTool(message)
+                              ) : (
+                                <Collapse
+                                  ghost
+                                  size="small"
+                                  items={[
+                                    {
+                                      key: message.id,
+                                      label: message.activity
+                                        ? `已完成 ${message.activity.length} 项操作`
+                                        : '思考过程',
+                                      children: message.activity ? (
+                                        message.activity.map(renderTool)
+                                      ) : (
+                                        <MainbotMarkdown content={message.content} />
+                                      ),
+                                    },
+                                  ]}
+                                />
+                              )}
+                            </div>
+                          ))}
                           <MainbotMarkdown content={message.content} />
                           {message.attachments?.length ? (
                             <MessageAttachments

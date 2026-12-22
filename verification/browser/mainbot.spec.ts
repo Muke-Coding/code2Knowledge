@@ -1278,7 +1278,11 @@ for (const width of [1440, 900, 380]) {
     action.status = 'SUCCEEDED';
     action.result = { items: Array.from({ length: 12 }, (_, i) => ({ id: `order-${i + 1}` })) };
     state.value.messages[0]!.content = '检查这些工单，准备开始逆向。';
-    state.value.messages = [state.value.messages[0]!, { ...base, content: '先' }];
+    state.value.messages = [
+      state.value.messages[0]!,
+      { ...base, id: 'thinking', kind: 'thinking', content: '核对工单当前版本' },
+      { ...base, content: '先' },
+    ];
     for (let i = 0; i < 12; i++) {
       state.value.messages.push({
         ...base,
@@ -1306,9 +1310,25 @@ for (const width of [1440, 900, 380]) {
     );
     await expect(page.getByText('已完成 12 项操作', { exact: true })).toBeVisible();
     const activity = page.locator('.mainbot-activity');
-    expect((await activity.boundingBox())!.y).toBeGreaterThan(
-      (await answer.boundingBox())!.y + (await answer.boundingBox())!.height,
+    await expect(
+      page.locator('.mainbot-message-assistant').getByText('思考过程', { exact: true }),
+    ).toBeVisible();
+    await expect(page.locator('.mainbot-message-assistant .mainbot-activity')).toHaveCount(1);
+    expect(
+      await page
+        .locator('.mainbot-message-user .mainbot-message-avatar')
+        .evaluate((el) => getComputedStyle(el).backgroundColor),
+    ).toBe(
+      await page.locator('.mainbot-page').evaluate((el) => {
+        const marker = document.createElement('span');
+        marker.style.color = 'var(--accent)';
+        el.append(marker);
+        const color = getComputedStyle(marker).color;
+        marker.remove();
+        return color;
+      }),
     );
+    expect((await activity.boundingBox())!.y).toBeLessThan((await answer.boundingBox())!.y);
     expect(
       Math.abs((await activity.boundingBox())!.x - (await answer.boundingBox())!.x),
     ).toBeLessThan(2);

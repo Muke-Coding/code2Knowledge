@@ -941,7 +941,7 @@ export default function WorkordersPage(props: Props) {
               rowKey="id"
               loading={loading}
               dataSource={data?.items ?? []}
-              scroll={{ x: 1148 }}
+              scroll={{ x: 960 }}
               pagination={{
                 current: page,
                 pageSize: 20,
@@ -969,7 +969,6 @@ export default function WorkordersPage(props: Props) {
                 {
                   title: '工单名称',
                   key: 'name',
-                  width: '28%',
                   ellipsis: true,
                   render: (_: unknown, row: Workorder) => (
                     <span>
@@ -985,16 +984,10 @@ export default function WorkordersPage(props: Props) {
                   ),
                 },
                 {
-                  title: '业务范围',
-                  key: 'scope',
-                  ellipsis: true,
-                  render: (_: unknown, row: Workorder) => row.definition.scope || '—',
-                },
-                {
                   title: '所属系统',
                   hidden: !canReadCatalog,
                   key: 'system',
-                  width: '17%',
+                  width: 160,
                   ellipsis: true,
                   render: (_: unknown, row: Workorder) =>
                     systems.find((item) => item.id === row.definition.systemId)?.name ?? '—',
@@ -1022,7 +1015,7 @@ export default function WorkordersPage(props: Props) {
                   title: <span className="table-action-heading">操作</span>,
                   className: 'table-action-cell',
                   key: 'actions',
-                  width: 140,
+                  width: 180,
                   fixed: 'right',
                   render: (_: unknown, row: Workorder) => (
                     <Space size={0}>

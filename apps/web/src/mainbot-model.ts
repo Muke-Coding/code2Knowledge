@@ -185,6 +185,8 @@ export function mainbotToolData(content: string): Record<string, unknown> | null
 export interface MainbotDisplayMessage extends MainbotMessage {
   /** 同一回复段已完成工具的折叠明细，仅用于阅读展示。 */
   activity?: MainbotDisplayMessage[];
+  /** 归属于当前回复的思考与工具动态，显示在正文之前。 */
+  prelude?: MainbotDisplayMessage[];
   /** 同一用户轮次内的后续回复段，不重复显示机器人头像及名称。 */
   continuation?: boolean;
 }
@@ -254,17 +256,24 @@ export function mainbotReadingMessages(messages: MainbotDisplayMessage[]): Mainb
   const result: MainbotDisplayMessage[] = [];
   let segment: MainbotDisplayMessage[] = [];
   function flush() {
-    const text = segment.filter((m) => m.role === 'assistant' && m.kind === 'message');
-    const completed = segment.filter((m) => m.kind === 'tool' && m.state === 'done');
-    result.push(...segment.filter((m) => m.kind === 'thinking'));
-    result.push(...segment.filter((m) => m.kind === 'tool' && m.state !== 'done'));
-    if (text.length)
-      result.push({
-        ...text[0]!,
-        content: text.map((m) => m.content).join(''),
-        state: text.at(-1)!.state,
-      });
-    if (completed.length) result.push({ ...completed[0]!, activity: completed });
+    if (!segment.length) return;
+    const text: MainbotDisplayMessage[] = [];
+    const completed: MainbotDisplayMessage[] = [];
+    const prelude: MainbotDisplayMessage[] = [];
+    for (const message of segment) {
+      if (message.kind === 'message') text.push(message);
+      else if (message.kind === 'tool' && message.state === 'done') completed.push(message);
+      else prelude.push(message);
+    }
+    if (completed.length) prelude.push({ ...completed[0]!, activity: completed });
+    result.push({
+      ...(text[0] ?? segment[0]!),
+      role: 'assistant',
+      kind: 'message',
+      content: text.map((m) => m.content).join(''),
+      state: (text.at(-1) ?? segment.at(-1))!.state,
+      prelude,
+    });
     segment = [];
   }
   for (const message of messages) {
