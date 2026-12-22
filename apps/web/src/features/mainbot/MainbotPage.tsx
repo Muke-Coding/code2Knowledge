@@ -56,6 +56,7 @@ import {
 } from '../../api';
 import {
   mainbotDisplayMessages,
+  mainbotReadingMessages,
   mainbotStateNames,
   mainbotToolData,
   mainbotToolNames,
@@ -621,10 +622,33 @@ export default function MainbotPage(props: {
                 tabIndex={0}
                 aria-label="对话记录"
               >
-                {displayed
-                  .filter((m) => !receipts.has(m.id))
-                  .map((message) =>
-                    inline.has(message.id) ? (
+                {mainbotReadingMessages(displayed.filter((m) => !receipts.has(m.id))).map(
+                  (message) =>
+                    message.activity ? (
+                      <div
+                        className="mainbot-event mainbot-activity"
+                        key={`activity-${message.id}`}
+                      >
+                        <Collapse
+                          ghost
+                          size="small"
+                          items={[
+                            {
+                              key: message.id,
+                              label: `已完成 ${message.activity.length} 项操作`,
+                              children: message.activity.map((item) => (
+                                <ToolEvent
+                                  key={item.id}
+                                  message={item}
+                                  routes={routes}
+                                  onPreview={() => setPanel(item.id)}
+                                />
+                              )),
+                            },
+                          ]}
+                        />
+                      </div>
+                    ) : inline.has(message.id) ? (
                       card(inline.get(message.id)!)
                     ) : message.kind === 'tool' || message.kind === 'thinking' ? (
                       <div className="mainbot-event" key={message.id}>
@@ -674,7 +698,7 @@ export default function MainbotPage(props: {
                         </div>
                       </article>
                     ),
-                  )}
+                )}
                 {Array.from(actions.values()).map(card)}
                 {workorderActions.length > 0 && (
                   <MainbotWorkorders

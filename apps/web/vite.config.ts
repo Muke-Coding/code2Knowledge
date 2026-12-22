@@ -84,7 +84,7 @@ export default defineConfig({
         // 只提取明确命中的稳定依赖，不把懒加载页面的AntD组件捆绑到首次登录。
         onlyExplicitManualChunks: true,
         // 合并可安全共用的细碎组件，减少跨页重复导入与 HTTP 请求，保留按路由懒加载。
-        experimentalMinChunkSize: 24000,
+        experimentalMinChunkSize: 64000,
         /** @param id Rollup解析后的模块绝对标识 @returns 已实现稳定依赖组；undefined保留按需拆分，不加入业务模块 */
         manualChunks(id) {
           if (id.includes('/packages/contracts/') && id.endsWith('.json')) return 'validation';

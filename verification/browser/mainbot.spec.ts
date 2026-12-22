@@ -370,7 +370,7 @@ for (const width of [380, 900, 1440]) {
     await expect(
       page.locator('.mainbot-workorders-drawer').getByText('商品中心逆向', { exact: true }).first(),
     ).toBeVisible();
-    expect(state.confirms).toBe(1);
+    await expect.poll(() => state.confirms).toBe(1);
     await expect(
       page.locator('.mainbot-workorders-drawer').getByRole('link', { name: '查看', exact: true }),
     ).toBeVisible();
@@ -502,6 +502,7 @@ test('工具调用按轮次合并，失败保持失败且未完成保持执行�
       createdAt: '2026-12-17T02:00:06Z',
     },
   );
+  await page.getByText('已完成 1 项操作', { exact: true }).click();
   await expect(tools).toHaveCount(3);
   await expect(tools.filter({ hasText: '检查仓库' }).first()).toContainText('失败');
   await expect(tools.filter({ hasText: '检查仓库' }).last()).toContainText('已完成');
@@ -602,6 +603,7 @@ test('回复连续显示且重放不重复，展开结果不挤压对话', async
   );
   await page.goto(`/home?session=${state.value.id}`);
   const panel = page.getByRole('region', { name: '工具结果' });
+  await page.getByText('已完成 1 项操作', { exact: true }).click();
   await panel.getByRole('button').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(panel).toBeVisible();
@@ -609,7 +611,11 @@ test('回复连续显示且重放不重复，展开结果不挤压对话', async
   await expect(
     page.locator('.mainbot-message-name:visible').filter({ hasText: 'Mainbot' }),
   ).toHaveCount(1);
-  await expect(page.getByText('下一步检查仓库边界。', { exact: true })).toHaveCount(1);
+  await expect(
+    page
+      .locator('.mainbot-message-assistant .mainbot-markdown')
+      .filter({ hasText: '下一步检查仓库边界。' }),
+  ).toHaveCount(1);
   const conversation = page.locator('.mainbot-conversation');
   const openedWidth = (await conversation.boundingBox())!.width;
   await panel.getByRole('button').click();
@@ -620,7 +626,11 @@ test('回复连续显示且重放不重复，展开结果不挤压对话', async
     animations: 'disabled',
   });
   await page.reload();
-  await expect(page.getByText('下一步检查仓库边界。', { exact: true })).toHaveCount(1);
+  await expect(
+    page
+      .locator('.mainbot-message-assistant .mainbot-markdown')
+      .filter({ hasText: '下一步检查仓库边界。' }),
+  ).toHaveCount(1);
 });
 
 /** 拖拽、键盘与刷新保持相同侧栏宽度，其他区域和窄窗不受影响。 */
@@ -690,6 +700,7 @@ test('设备结果仅显示业务表格，窄屏无横向溢出', async ({ page 
   for (const width of [1440, 900, 380]) {
     await page.setViewportSize({ width, height: 960 });
     await page.goto(`/home?session=${state.value.id}`);
+    await page.getByText('已完成 1 项操作', { exact: true }).click();
     await page.locator('.mainbot-tool-button').click();
     const panel = page.getByRole('region', { name: '工具结果' });
     await expect(panel.getByText('研发设备', { exact: true })).toBeVisible();
@@ -734,6 +745,7 @@ test('工具日志可读且发布与索引状态分开展示', async ({ page }) 
     }),
   });
   await page.goto(`/home?session=${state.value.id}`);
+  await page.getByText('已完成 1 项操作', { exact: true }).click();
   await page.locator('.mainbot-tool-button').click();
   const panel = page.getByRole('region', { name: '工具结果' }).last();
   await panel.locator('.ant-collapse-header').first().click();
@@ -754,6 +766,7 @@ test('工具日志可读且发布与索引状态分开展示', async ({ page }) 
     }),
   });
   await page.reload();
+  await page.getByText('已完成 2 项操作', { exact: true }).click();
   await page.locator('.mainbot-tool-button').last().click();
   await expect(panel.getByText('已发布', { exact: true })).toBeVisible();
   await expect(panel.getByText('索引状态', { exact: true })).toBeVisible();
@@ -807,6 +820,7 @@ test('仅手动打开知识预览，支持调宽和全屏', async ({ page }) => 
     content: JSON.stringify({ path: 'order.md', content: '# 订单创建流程' }),
   });
   await page.goto('/home?session=' + state.value.id);
+  await page.getByText('已完成 1 项操作', { exact: true }).click();
   await page.locator('.mainbot-tool-button').click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText('订单创建流程')).toBeVisible();
@@ -818,7 +832,7 @@ test('仅手动打开知识预览，支持调宽和全屏', async ({ page }) => 
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await page.reload();
-  await expect(page.locator('.mainbot-tool-button')).toBeVisible();
+  await expect(page.getByText('已完成 1 项操作', { exact: true })).toBeVisible();
   await expect(dialog).toHaveCount(0);
 });
 /** 实时状态必须来自真实任务接口，不能使用提交动作的成功状态替代。 */
@@ -1251,5 +1265,119 @@ test('工单抽屉无启动权限时不可选择或批量派发', async ({ page 
   await expect(drawer.getByRole('button', { name: '开始逆向', exact: true })).toBeDisabled();
   await expect(drawer.getByRole('button', { name: '批量开始逆向', exact: true })).toBeDisabled();
   await expect(drawer.getByRole('checkbox').last()).toBeDisabled();
+  expect(state.confirms).toBe(0);
+});
+
+/** 工具插入不能把自然语言切成孤立字句，失败和确认仍可见；截图使用合成 API 场景。 */
+for (const width of [1440, 900, 380]) {
+  test(`轮次阅读聚合与执行动态 ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 960 });
+    const state = await fixture(page, true);
+    const base = state.value.messages[1]!;
+    const action = state.value.actions[0]!;
+    action.status = 'SUCCEEDED';
+    action.result = { items: Array.from({ length: 12 }, (_, i) => ({ id: `order-${i + 1}` })) };
+    state.value.messages[0]!.content = '检查这些工单，准备开始逆向。';
+    state.value.messages = [state.value.messages[0]!, { ...base, content: '先' }];
+    for (let i = 0; i < 12; i++) {
+      state.value.messages.push({
+        ...base,
+        id: `tool-${i}`,
+        role: 'tool',
+        kind: 'tool',
+        toolName: 'get_workorder',
+        toolCallId: `call-${i}`,
+        content: JSON.stringify({ data: { name: `业务域工单${i + 1}`, state: 'DRAFT' } }),
+      });
+      if (i === 0)
+        state.value.messages.push({
+          ...base,
+          id: 'middle',
+          content: '读取这 12 个工单的当前版本，再提议启动。\n\n12 个工单现',
+        });
+      if (i === 6)
+        state.value.messages.push({ ...base, id: 'end', content: '在均为草稿，可以开始逆向。' });
+    }
+    await page.goto(`/home?session=${state.value.id}`);
+    const answer = page.locator('.mainbot-message-assistant .mainbot-markdown');
+    await expect(answer).toHaveCount(1);
+    await expect(answer).toHaveText(
+      '先读取这 12 个工单的当前版本，再提议启动。 12 个工单现在均为草稿，可以开始逆向。',
+    );
+    await expect(page.getByText('已完成 12 项操作', { exact: true })).toBeVisible();
+    const activity = page.locator('.mainbot-activity');
+    expect((await activity.boundingBox())!.y).toBeGreaterThan(
+      (await answer.boundingBox())!.y + (await answer.boundingBox())!.height,
+    );
+    expect(
+      Math.abs((await activity.boundingBox())!.x - (await answer.boundingBox())!.x),
+    ).toBeLessThan(2);
+    await expect(page.locator('.mainbot-tool-button:visible')).toHaveCount(0);
+    await expect(page.locator('.mainbot-workorders-summary')).toHaveCount(1);
+    await page.screenshot({
+      path: `.local/mainbot-reading-${width}.png`,
+      fullPage: true,
+      animations: 'disabled',
+    });
+    await page.getByRole('button', { name: /已完成 12 项操作/ }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.mainbot-tool-button:visible')).toHaveCount(12);
+    if (width === 1440)
+      await page.screenshot({
+        path: '.local/mainbot-reading-expanded.png',
+        fullPage: true,
+        animations: 'disabled',
+      });
+    await page.getByText('已完成 12 项操作', { exact: true }).click();
+    state.value.messages.push({
+      ...base,
+      id: 'failed',
+      role: 'tool',
+      kind: 'tool',
+      toolName: 'inspect_repository',
+      state: 'error',
+      toolCallId: 'failed-call',
+      content: '',
+    });
+    await page.reload();
+    await expect(answer).toHaveCount(1);
+    await expect(page.locator('.mainbot-tool-button').filter({ hasText: '失败' })).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    ).toBeTruthy();
+    if (width === 900) {
+      await page.getByRole('button', { name: '切换深色' }).click();
+      await page.screenshot({
+        path: '.local/mainbot-reading-dark.png',
+        fullPage: true,
+        animations: 'disabled',
+      });
+    }
+  });
+}
+
+/** 未识别消息与确认单是硬边界，不能被阅读聚合吞掉或跨越拼接。 */
+test('阅读聚合保留未知消息和人工确认边界', async ({ page }) => {
+  const state = await fixture(page, true);
+  const base = state.value.messages[1]!;
+  state.value.messages.push(
+    { ...base, id: 'legacy', role: 'tool', kind: 'message', content: '历史设备提示' },
+    { ...base, id: 'after-legacy', content: '等待确认后再创建。' },
+    {
+      ...base,
+      id: 'confirmation',
+      role: 'tool',
+      kind: 'tool',
+      toolName: 'create_workorders',
+      toolCallId: 'confirmation',
+      content: JSON.stringify({ actionId: 'action-1', status: 'PENDING' }),
+    },
+    { ...base, id: 'after-confirmation', kind: 'error', content: '连接中断，请重试。' },
+  );
+  await page.goto(`/home?session=${state.value.id}`);
+  await expect(page.getByText('历史设备提示', { exact: true })).toBeVisible();
+  await expect(page.getByText('等待确认后再创建。', { exact: true })).toBeVisible();
+  await expect(page.getByText('连接中断，请重试。', { exact: true })).toBeVisible();
+  await expect(page.locator('.mainbot-workorders-summary')).toHaveCount(1);
   expect(state.confirms).toBe(0);
 });

@@ -183,8 +183,8 @@ export function mainbotToolData(content: string): Record<string, unknown> | null
 
 /** 连续的文字增量合并为一个阅读块，源消息仍保留在平台用于追溯。 */
 export interface MainbotDisplayMessage extends MainbotMessage {
-  /** 同一阅读块实际覆盖的源消息数，不参与业务状态判断。 */
-  count: number;
+  /** 同一回复段已完成工具的折叠明细，仅用于阅读展示。 */
+  activity?: MainbotDisplayMessage[];
   /** 同一用户轮次内的后续回复段，不重复显示机器人头像及名称。 */
   continuation?: boolean;
 }
@@ -211,10 +211,9 @@ export function mainbotDisplayMessages(messages: MainbotMessage[]): MainbotDispl
         if (message.content) existing.content = message.content;
         if (message.toolName) existing.toolName = message.toolName;
         existing.state = message.state;
-        existing.count++;
         continue;
       }
-      const entry = { ...message, count: 1 };
+      const entry = { ...message };
       tools.set(message.toolCallId, entry);
       result.push(entry);
       continue;
@@ -235,10 +234,9 @@ export function mainbotDisplayMessages(messages: MainbotMessage[]): MainbotDispl
       ['message', 'thinking'].includes(message.kind)
     ) {
       previous.content += message.content;
-      previous.count++;
       previous.state = message.state;
-    } else if (beforeAnswer) result.splice(-1, 0, { ...message, count: 1 });
-    else result.push({ ...message, count: 1 });
+    } else if (beforeAnswer) result.splice(-1, 0, { ...message });
+    else result.push({ ...message });
   }
   let assistantStarted = false;
   for (const message of result) {
@@ -248,6 +246,38 @@ export function mainbotDisplayMessages(messages: MainbotMessage[]): MainbotDispl
       assistantStarted = true;
     }
   }
+  return result;
+}
+
+/** @param messages 已去重并合并工具终态的消息 @returns 按用户轮次组织的执行动态和连续正文；确认单、错误及附件保留独立边界，不修改持久化事件。 */
+export function mainbotReadingMessages(messages: MainbotDisplayMessage[]): MainbotDisplayMessage[] {
+  const result: MainbotDisplayMessage[] = [];
+  let segment: MainbotDisplayMessage[] = [];
+  function flush() {
+    const text = segment.filter((m) => m.role === 'assistant' && m.kind === 'message');
+    const completed = segment.filter((m) => m.kind === 'tool' && m.state === 'done');
+    result.push(...segment.filter((m) => m.kind === 'thinking'));
+    result.push(...segment.filter((m) => m.kind === 'tool' && m.state !== 'done'));
+    if (text.length)
+      result.push({
+        ...text[0]!,
+        content: text.map((m) => m.content).join(''),
+        state: text.at(-1)!.state,
+      });
+    if (completed.length) result.push({ ...completed[0]!, activity: completed });
+    segment = [];
+  }
+  for (const message of messages) {
+    const confirmation = message.kind === 'tool' && mainbotToolData(message.content)?.actionId;
+    const supported =
+      message.kind === 'tool' ||
+      (message.role === 'assistant' && ['message', 'thinking'].includes(message.kind));
+    if (!supported || message.role === 'user' || confirmation || message.attachments?.length) {
+      flush();
+      result.push(message);
+    } else segment.push(message);
+  }
+  flush();
   return result;
 }
 

@@ -1188,3 +1188,21 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+/* 执行动态作为正文的辅助层级，明细沿用原生折叠和工具预览。 */
+.mainbot-activity {
+  margin-bottom: 12px;
+}
+.mainbot-activity > .ant-collapse > .ant-collapse-item > .ant-collapse-header {
+  color: var(--muted);
+  padding-block: 6px;
+  padding-inline: 0;
+}
+.mainbot-activity .mainbot-tool-result + .mainbot-tool-result {
+  margin-top: 6px;
+}
+@media (max-width: 640px) {
+  .mainbot-activity {
+    margin-left: 34px;
+  }
+}
