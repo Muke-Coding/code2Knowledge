@@ -176,7 +176,7 @@ public class ReviewService {
         AccountDO actor = identity.require(PermissionCodes.REVIEW_DECIDE);
         identity.require(PermissionCodes.REVIEW_READ);
         ReviewDO value = visible(actor, id);
-        if (!value.getReviewerId().equals(actor.getId()))
+        if (!value.getReviewerId().equals(actor.getId()) && !identity.administrator(actor))
             throw new ApiException(404, "NOT_FOUND", "审核不存在或不可操作");
         if (input == null
                 || input.getRevision() == null
@@ -275,7 +275,7 @@ public class ReviewService {
      */
     private CandidateDO ownedCandidate(AccountDO actor, String id) {
         CandidateDO candidate = candidates.readable(id);
-        if (!candidate.getOwnerId().equals(actor.getId()))
+        if (!candidate.getOwnerId().equals(actor.getId()) && !identity.administrator(actor))
             throw new ApiException(404, "NOT_FOUND", "候选不存在或不可送审");
         return candidate;
     }

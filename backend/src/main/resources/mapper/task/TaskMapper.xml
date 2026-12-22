@@ -30,11 +30,11 @@
         JOIN c2k_task_attempt a ON a.task_id = t.id AND a.number = t.attempt_number
     </sql>
 
-    <!-- 企业和所有者双过滤；find 不允许管理员跨所有者例外。 -->
+    <!-- 企业过滤不可绕过；本人或当前管理员可读取。 -->
     <select id="find" resultType="com.code2knowledge.task.domain.entity.TaskDO">
         SELECT <include refid="fields" />
         <include refid="current" />
-        WHERE t.tenant_id = #{tenantId} AND t.owner_id = #{ownerId} AND t.id = #{id}
+        WHERE t.tenant_id = #{tenantId} AND (t.owner_id = #{ownerId} OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.administrator"><property name="tenantExpression" value="#{tenantId}"/><property name="memberExpression" value="#{ownerId}"/></include>) AND t.id = #{id}
     </select>
 
     <!-- 企业和所有者双过滤；request 不允许管理员跨所有者例外。 -->
@@ -44,11 +44,11 @@
         WHERE t.tenant_id = #{tenantId} AND t.owner_id = #{ownerId} AND t.request_id = #{requestId}
     </select>
 
-    <!-- 企业和所有者双过滤；list 不允许管理员跨所有者例外。 -->
+    <!-- 同企业本人或管理员列表。 -->
     <select id="list" resultType="com.code2knowledge.task.domain.entity.TaskDO">
         SELECT <include refid="fields" />
         <include refid="current" />
-        WHERE t.tenant_id = #{tenantId} AND t.owner_id = #{ownerId}
+        WHERE t.tenant_id = #{tenantId} AND (t.owner_id = #{ownerId} OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.administrator"><property name="tenantExpression" value="#{tenantId}"/><property name="memberExpression" value="#{ownerId}"/></include>)
           AND t.task_kind = 'PREFLIGHT'
         <include refid="searchKeyword" />
         ORDER BY t.created_at DESC, t.id LIMIT 20 OFFSET #{offset}
@@ -68,7 +68,7 @@
     <select id="listAnalysis" resultType="com.code2knowledge.task.domain.entity.TaskDO">
         SELECT <include refid="fields" />
         <include refid="current" />
-        WHERE t.tenant_id = #{tenantId} AND t.owner_id = #{ownerId}
+        WHERE t.tenant_id = #{tenantId} AND (t.owner_id = #{ownerId} OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.administrator"><property name="tenantExpression" value="#{tenantId}"/><property name="memberExpression" value="#{ownerId}"/></include>)
           AND t.task_kind = 'ANALYSIS'
         <include refid="searchKeyword" />
         <include refid="systemScope" />
@@ -76,10 +76,10 @@
         ORDER BY t.created_at DESC, t.id LIMIT 20 OFFSET #{offset}
     </select>
 
-    <!-- 只计本人逆向任务。 -->
+    <!-- 计数与列表同一管理员及所有者范围。 -->
     <select id="countAnalysis" resultType="int">
         SELECT count(*) FROM c2k_task t
-        WHERE tenant_id = #{tenantId} AND owner_id = #{ownerId}
+        WHERE tenant_id = #{tenantId} AND (t.owner_id = #{ownerId} OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.administrator"><property name="tenantExpression" value="#{tenantId}"/><property name="memberExpression" value="#{ownerId}"/></include>)
           AND t.task_kind = 'ANALYSIS'
         <include refid="searchKeyword" />
         <include refid="systemScope" />
@@ -97,18 +97,18 @@
         ORDER BY t.created_at, t.id LIMIT 100
     </select>
 
-    <!-- 企业和所有者双过滤；history 不允许管理员跨所有者例外。 -->
+    <!-- 同企业本人或管理员读取执行历史。 -->
     <select id="history" resultType="com.code2knowledge.task.domain.entity.TaskDO">
         SELECT <include refid="fields" />
         FROM c2k_task t JOIN c2k_task_attempt a ON a.task_id = t.id
-        WHERE t.tenant_id = #{tenantId} AND t.owner_id = #{ownerId} AND t.id = #{id}
+        WHERE t.tenant_id = #{tenantId} AND (t.owner_id = #{ownerId} OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.administrator"><property name="tenantExpression" value="#{tenantId}"/><property name="memberExpression" value="#{ownerId}"/></include>) AND t.id = #{id}
         ORDER BY a.number DESC
     </select>
 
-    <!-- 分页计数只含本人任务，不泄漏他人数量。 -->
+    <!-- 分页计数与当前主体可见范围一致。 -->
     <select id="count" resultType="int">
         SELECT count(*) FROM c2k_task t
-        WHERE t.tenant_id = #{tenantId} AND t.owner_id = #{ownerId}
+        WHERE t.tenant_id = #{tenantId} AND (t.owner_id = #{ownerId} OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.administrator"><property name="tenantExpression" value="#{tenantId}"/><property name="memberExpression" value="#{ownerId}"/></include>)
           AND t.task_kind = 'PREFLIGHT'
         <include refid="searchKeyword" />
     </select>

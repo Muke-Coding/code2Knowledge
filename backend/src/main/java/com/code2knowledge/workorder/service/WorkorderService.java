@@ -193,6 +193,8 @@ public class WorkorderService {
     public AnalysisTaskVO execute(String id, int revision) {
         identity.require("analysis.create");
         WorkorderDO row = readable(id);
+        if (!row.getOwnerId().equals(identity.current().getId()))
+            throw new ApiException(403, "EXECUTION_OWNER_REQUIRED", "请由工单所有者使用其设备开始逆向；管理员可查看和管理工单");
         if (row.getCurrentTaskId() != null) return analyses.get(row.getCurrentTaskId());
         if (row.getRevision() != revision)
             throw new ApiException(409, "WORKORDER_CHANGED", "请重新加载后执行当前工单");

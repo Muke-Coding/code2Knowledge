@@ -109,7 +109,9 @@ public class AuthorizationService {
         role.setName(IdentityService.text(input.getName(), 80, "角色名称"));
         role.setDescription(description(input.getDescription()));
         if (mapper.updateRole(role) != 1) conflict();
-        replacePermissions(id, input.getPermissions());
+        replacePermissions(
+                id,
+                "ADMIN".equals(role.getBuiltinKey()) ? allPermissions() : input.getPermissions());
         role.setRevision(role.getRevision() + 1);
         audit.audit(actor.getTenantId(), actor.getId(), "role.updated", id);
         return view(role);
@@ -187,8 +189,20 @@ public class AuthorizationService {
                 role.getName(),
                 role.getDescription(),
                 role.isBuiltIn(),
+                "ADMIN".equals(role.getBuiltinKey()),
                 role.getRevision(),
-                mapper.rolePermissions(role.getId()));
+                "ADMIN".equals(role.getBuiltinKey())
+                        ? allPermissions()
+                        : mapper.rolePermissions(role.getId()));
+    }
+
+    /**
+     * @return 当前已实现动作目录，不依赖管理员角色历史保存的勾选。
+     */
+    private List<String> allPermissions() {
+        List<String> values = new ArrayList<>();
+        for (PermissionVO permission : mapper.permissions()) values.add(permission.getCode());
+        return values;
     }
 
     /**

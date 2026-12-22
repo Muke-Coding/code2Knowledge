@@ -26,7 +26,7 @@
 
     <!-- 工作待办与成果过滤始终叠加对象权限，分页和计数共用。 -->
     <sql id="workScope">
-        <if test="scope == 'PENDING'">AND r.reviewer_id = #{actor} AND r.state = 'PENDING'</if>
+        <if test="scope == 'PENDING'">AND (r.reviewer_id = #{actor} OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.administrator"><property name="tenantExpression" value="#{tenant}"/><property name="memberExpression" value="#{actor}"/></include>) AND r.state = 'PENDING'</if>
         <if test="scope == 'SUBMITTED'">AND r.submitter_id = #{actor}</if>
         <if test="scope == 'HISTORY'">AND r.state != 'PENDING'</if>
         <if test="candidateId != null and candidateId != ''">AND r.candidate_id = #{candidateId}</if>
@@ -52,14 +52,11 @@
 
     <!-- 审核动作逐请求计算，不从历史送审或作者身份继承。 -->
     <sql id="reviewAction">
-        EXISTS (
+        (<include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.administrator"><property name="tenantExpression" value="a.tenant_id"/><property name="memberExpression" value="a.id"/></include> OR EXISTS (
             SELECT 1 FROM c2k_role_permission p
+            JOIN c2k_member_role m ON m.role_id = p.role_id AND m.tenant_id = a.tenant_id AND m.member_id = a.id
             WHERE p.permission_code = 'review.decide'
-              AND (EXISTS (SELECT 1 FROM c2k_role builtin WHERE builtin.id=p.role_id AND builtin.tenant_id=a.tenant_id AND builtin.builtin_key='ADMIN' AND a.role='ADMIN') OR EXISTS (
-                  SELECT 1 FROM c2k_member_role m
-                  WHERE m.tenant_id = a.tenant_id AND m.member_id = a.id AND m.role_id = p.role_id
-              ))
-        )
+        ))
     </sql>
 
     <!-- 本人提交或被指定，后者额外要求当前审核动作；双方均须当前全部来源分析权。 -->

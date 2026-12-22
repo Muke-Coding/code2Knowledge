@@ -131,4 +131,19 @@ public interface IdentityMapper {
      * @param id 刚被删除的成员UUID；与墓碑写入同事务清理当前分配，审计与历史主体不删除
      */
     void clearDeletedRoles(@Param("tenant") String tenant, @Param("id") String id);
+
+    /**
+     * @param tenant 企业UUID @return 当前企业内置管理员角色ID，缺失时null
+     */
+    String administratorRole(@Param("tenant") String tenant);
+
+    /**
+     * @param tenant 企业UUID @return 是否已完成LDAP单登录首位管理员认领
+     */
+    boolean ldapBootstrapClaimed(@Param("tenant") String tenant);
+
+    /**
+     * @param tenant 已持企业锁的企业UUID @param member 已验证LDAP成员UUID；唯一约束阻止重复认领
+     */
+    void claimLdapAdministrator(@Param("tenant") String tenant, @Param("member") String member);
 }

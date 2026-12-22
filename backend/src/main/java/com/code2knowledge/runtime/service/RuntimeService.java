@@ -191,7 +191,7 @@ public class RuntimeService {
     public void revoke(String id) {
         AccountDO actor = identity.require(PermissionCodes.DEVICE_REVOKE);
         activeOwner(actor.getId(), actor.getAuthVersion());
-        DeviceDO device = mapper.lockOwned(actor.getTenantId(), actor.getId(), id);
+        DeviceDO device = mapper.lockManaged(actor.getTenantId(), actor.getId(), id);
         if (device == null) throw new ApiException(404, "NOT_FOUND", "设备不存在或无访问权限");
         if (mapper.revoke(id) > 0)
             accounts.audit(actor.getTenantId(), actor.getId(), "runtime.revoked", id);

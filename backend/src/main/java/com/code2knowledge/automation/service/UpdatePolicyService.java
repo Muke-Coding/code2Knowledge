@@ -61,7 +61,7 @@ public class UpdatePolicyService {
     private UpdatePolicyVO view(UpdatePolicyDO row, AccountDO actor) {
         if (row == null)
             return new UpdatePolicyVO("MANUAL", "NOTIFY", "02:00", "", "", false, "", 0);
-        boolean mine = actor.getId().equals(row.getOwnerId());
+        boolean mine = actor.getId().equals(row.getOwnerId()) || identity.administrator(actor);
         return new UpdatePolicyVO(
                 row.getTrigger(),
                 row.getAction(),

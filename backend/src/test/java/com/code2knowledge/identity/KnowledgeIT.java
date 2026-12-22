@@ -1180,10 +1180,10 @@ class KnowledgeIT {
                 owner);
         database.update("UPDATE c2k_workorder SET owner_id=? WHERE id=?", otherOwner, workorder);
         mvc.perform(get("/api/v1/workorders/" + workorder).session(admin))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isOk());
         mvc.perform(get("/api/v1/workorders").param("keyword", workorder).session(admin))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.total").value(0));
+                .andExpect(jsonPath("$.total").value(1));
     }
 
     /**
@@ -2059,6 +2059,19 @@ class KnowledgeIT {
                                     .contentType("application/json")
                                     .content(result))
                     .andExpect(status().is(expected));
+        // 管理员可查看其他成员检查结果，但普通成员仍按所有者过滤。
+        String inspectionOwner = UUID.randomUUID().toString();
+        database.update(
+                "INSERT INTO c2k_account(id,tenant_id,username,display_name,password_hash,role) SELECT ?,tenant_id,?,'检查所有者',password_hash,'MEMBER' FROM c2k_account WHERE id=?",
+                inspectionOwner,
+                "inspection-" + inspectionOwner,
+                owner);
+        database.update(
+                "UPDATE c2k_incremental SET owner_id=? WHERE request_id=?", inspectionOwner, check);
+        mvc.perform(get(path + "/status").session(admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].state").value("CHANGED"));
+        database.update("UPDATE c2k_incremental SET owner_id=? WHERE request_id=?", owner, check);
         in.put("mode", draft ? "DRAFT" : "UPDATE");
         in.put("requestId", UUID.randomUUID().toString());
         if (draft) {

@@ -24,7 +24,10 @@ public class EmployeeAuthenticationProvider implements AuthenticationProvider {
     /** 企业认证与解锁共用限流。 */
     private final EnterpriseDirectory directory;
 
-    /** 仅在未登记工号首次通过企业认证时调用。 */
+    /** 部署认证方式门禁，不允许旧表单绕过。 */
+    private final com.code2knowledge.identity.service.LoginMethodsService methods;
+
+    /** 目录验证后原子完成首登角色引导。 */
     private final EmployeeEnrollmentService enrollment;
 
     /**
@@ -48,6 +51,7 @@ public class EmployeeAuthenticationProvider implements AuthenticationProvider {
                         .equals(method)) throw new BadCredentialsException("登录失败");
         String raw = (String) request.getCredentials();
         try {
+            methods.requireEnabled(account == null || account.getLdapUid() != null);
             String uid = request.getName();
             if (account == null
                     && uid.matches("[0-9]{3,32}")
@@ -67,6 +71,8 @@ public class EmployeeAuthenticationProvider implements AuthenticationProvider {
                             ? directory.verify(account.getLdapUid(), raw)
                             : raw.matches("[\\x21-\\x7e]{16,72}")
                                     && passwords.matches(raw, account.getPasswordHash()))) {
+                if (account.getLdapUid() != null) account = enrollment.enroll(account.getLdapUid());
+                if (account == null) throw new BadCredentialsException("登录失败");
                 var principal = new LocalPrincipal(account);
                 return UsernamePasswordAuthenticationToken.authenticated(
                         principal, null, principal.getAuthorities());

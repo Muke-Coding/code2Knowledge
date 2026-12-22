@@ -216,6 +216,9 @@ public class TaskService {
         if (input.getRevision() == null || input.getRevision() != task.getRevision())
             conflict("任务已变化，请刷新后重新确认");
         if (retry) {
+            if (!actor.getId().equals(task.getOwnerId()))
+                throw new ApiException(
+                        403, "EXECUTION_OWNER_REQUIRED", "请由任务所有者使用其设备重试；管理员可查看和取消任务");
             if ("ANALYSIS".equals(task.getKind())) {
                 AnalysisSpecDO spec = analyses.spec(task.getId());
                 if (spec == null) conflict("逆向任务配置不存在，请重新创建");

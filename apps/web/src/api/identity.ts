@@ -1,6 +1,7 @@
 /** identity 同源请求与响应契约。 */
 import { ApiFailure, request, write } from './http';
 import { type Session, type Member, parsePlatform } from '@c2k/contracts';
+export type { LoginMethods } from '@c2k/contracts';
 
 /** 本地登录凭证，仅在本次请求与表单内存在，不持久化。 */
 export interface LoginValues {
@@ -8,6 +9,10 @@ export interface LoginValues {
   username: string;
   /** 本次密码，不为空，不记录。 */
   password: string;
+}
+/** @returns 服务端启用的登录方式，至少一种。 @throws {ApiFailure} 配置读取失败或响应非法时拒绝，不推测默认方式。 */
+export async function getLoginMethods() {
+  return parsePlatform('LoginMethods', await request('/api/v1/auth/methods'));
 }
 /** 成员创建输入；必选角色，企业取自服务端会话。 */
 export interface NewMemberValues {

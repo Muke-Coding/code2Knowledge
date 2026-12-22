@@ -48,6 +48,7 @@ def initialize(state):
             'C2K_BIND_ADDRESS=127.0.0.1\n'
             'C2K_HTTP_PORT=8080\n'
             'C2K_COOKIE_SECURE=false\n'
+            'C2K_LOCAL_LOGIN_ENABLED=true\n'
             'C2K_CANDIDATE_STORAGE=local\n'
             'C2K_DOWNLOADS_SPLIT=true\n'
         )
@@ -91,6 +92,18 @@ def settings(config):
     port = result.get('C2K_HTTP_PORT', '8080')
     if not port.isdigit() or not 1 <= int(port) <= 65535:
         raise ValueError('HTTP端口无效')
+    local_login = result.get('C2K_LOCAL_LOGIN_ENABLED', 'true')
+    ldap_login = result.get('C2K_LDAP_LOGIN_ENABLED', '') or ('true' if result.get('C2K_LDAP_URL') else 'false')
+    if local_login not in ('true', 'false') or ldap_login not in ('true', 'false'):
+        raise ValueError('登录方式开关须为true或false')
+    if local_login == 'false' and ldap_login == 'false':
+        raise ValueError('本地登录和LDAP登录必须至少开启一种')
+    if ldap_login == 'true':
+        ldap_url = result.get('C2K_LDAP_URL', '')
+        if not re.fullmatch(r'ldaps?://[a-zA-Z0-9.-]+:[0-9]{1,5}', ldap_url):
+            raise ValueError('开启LDAP须配置有效目录地址')
+        if ldap_url.startswith('ldap:') and result.get('C2K_LDAP_ALLOW_PLAINTEXT', 'false') != 'true':
+            raise ValueError('LDAP明文连接须显式允许')
     if result.get('C2K_COOKIE_SECURE', 'false') not in ('true', 'false'):
         raise ValueError('Cookie安全配置须为true或false')
     if result.get('C2K_CANDIDATE_STORAGE', 'local') not in ('local', 's3'):

@@ -33,20 +33,6 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 @ActiveProfiles("platform")
 @AutoConfigureMockMvc
 class AnalysisIT {
-    /** 本组验证逐项ACL撤销，显式将管理员配置成没有全资源动作；默认全权限管理员另由内置角色专项测试覆盖。 */
-    @org.junit.jupiter.api.BeforeEach
-    void configureScopedAdministrator() {
-        database.update(
-                "DELETE FROM c2k_role_permission WHERE permission_code='resource.read.all' AND role_id IN (SELECT id FROM c2k_role WHERE tenant_id IS NOT NULL AND builtin_key='ADMIN')");
-    }
-
-    /** 恢复本企业管理员默认全资源动作，避免ACL夹具污染其他验收组。 */
-    @org.junit.jupiter.api.AfterEach
-    void restoreAdministratorScope() {
-        database.update(
-                "INSERT INTO c2k_role_permission(role_id,permission_code) SELECT id,'resource.read.all' FROM c2k_role WHERE tenant_id IS NOT NULL AND builtin_key='ADMIN' ON CONFLICT DO NOTHING");
-    }
-
     /** 真实控制器、安全链和数据库调用。 */
     @Autowired private MockMvc mvc;
 
@@ -412,10 +398,18 @@ class AnalysisIT {
      */
     @Test
     void explicitMultiSourceInputAndOwnership() throws Exception {
-        MockHttpSession admin = login("admin");
-        JsonNode code = source(admin, adminId()),
-                second = source(admin, adminId()),
-                docs = documents(admin, adminId()),
+        String owner = member(tenant());
+        actions(
+                login("admin"),
+                owner,
+                database.queryForList(
+                                "SELECT code FROM c2k_permission WHERE code != 'resource.read.all'",
+                                String.class)
+                        .toArray(String[]::new));
+        MockHttpSession admin = memberSession(owner);
+        JsonNode code = source(admin, owner),
+                second = source(admin, owner),
+                docs = documents(admin, owner),
                 device = device(admin);
         Map<String, Object> value = analysis(List.of(code, second, docs), device);
         JsonNode task = call(admin, post("/api/v1/analyses"), value, 201);
@@ -466,7 +460,7 @@ class AnalysisIT {
         call(admin, post("/api/v1/analyses"), changed, 400);
         MockHttpSession stranger = memberSession(member(tenant()));
         call(stranger, get("/api/v1/analyses/" + taskId), Map.of(), 404);
-        grant(admin, docs.get("id").asText(), adminId(), 0, false);
+        grant(admin, docs.get("id").asText(), owner, 0, false);
         changed = new HashMap<>(value);
         changed.put("requestId", id());
         call(admin, post("/api/v1/analyses"), changed, 404);
@@ -488,10 +482,18 @@ class AnalysisIT {
      */
     @Test
     void separateProtocolAndAllSourceLeaseFencing() throws Exception {
-        MockHttpSession admin = login("admin");
-        JsonNode code = source(admin, adminId()),
-                second = source(admin, adminId()),
-                docs = documents(admin, adminId()),
+        String owner = member(tenant());
+        actions(
+                login("admin"),
+                owner,
+                database.queryForList(
+                                "SELECT code FROM c2k_permission WHERE code != 'resource.read.all'",
+                                String.class)
+                        .toArray(String[]::new));
+        MockHttpSession admin = memberSession(owner);
+        JsonNode code = source(admin, owner),
+                second = source(admin, owner),
+                docs = documents(admin, owner),
                 device = device(admin);
         JsonNode task =
                 call(
@@ -518,7 +520,7 @@ class AnalysisIT {
                 call(admin, get("/api/v1/analyses/" + taskId), Map.of(), 200)
                         .get("state")
                         .asText());
-        grant(admin, docs.get("id").asText(), adminId(), 0, false);
+        grant(admin, docs.get("id").asText(), owner, 0, false);
         assertFalse(
                 runtime(device, "/runtime/v1/tasks/" + taskId + "/renew", report(lease), 200)
                         .get("valid")
@@ -529,7 +531,7 @@ class AnalysisIT {
                 post("/api/v1/analyses/" + taskId + "/retry"),
                 Map.of("revision", failed.get("revision").asInt()),
                 409);
-        grant(admin, docs.get("id").asText(), adminId(), 0, true);
+        grant(admin, docs.get("id").asText(), owner, 0, true);
         JsonNode retried =
                 call(
                         admin,
@@ -613,9 +615,17 @@ class AnalysisIT {
      */
     @Test
     void agentOutputIsBoundedDurableAndFenced() throws Exception {
-        MockHttpSession admin = login("admin");
-        JsonNode code = source(admin, adminId()),
-                docs = documents(admin, adminId()),
+        String owner = member(tenant());
+        actions(
+                login("admin"),
+                owner,
+                database.queryForList(
+                                "SELECT code FROM c2k_permission WHERE code != 'resource.read.all'",
+                                String.class)
+                        .toArray(String[]::new));
+        MockHttpSession admin = memberSession(owner);
+        JsonNode code = source(admin, owner),
+                docs = documents(admin, owner),
                 device = device(admin);
         JsonNode task =
                 call(admin, post("/api/v1/analyses"), analysis(List.of(code, docs), device), 201);
@@ -700,7 +710,7 @@ class AnalysisIT {
         call(stranger, get("/api/v1/analyses/" + taskId + "/events"), Map.of(), 404);
         JsonNode otherDevice = device(admin);
         runtime(otherDevice, endpoint, event, 404);
-        grant(admin, docs.get("id").asText(), adminId(), 0, false);
+        grant(admin, docs.get("id").asText(), owner, 0, false);
         call(admin, get("/api/v1/analyses/" + taskId + "/events"), Map.of(), 404);
         assertFalse(runtime(device, endpoint, event, 200).get("valid").asBoolean());
         assertEquals(
@@ -709,7 +719,7 @@ class AnalysisIT {
                         "SELECT count(*) FROM c2k_agent_output WHERE attempt_id=?",
                         Integer.class,
                         lease.get("attemptId").asText()));
-        grant(admin, docs.get("id").asText(), adminId(), 0, true);
+        grant(admin, docs.get("id").asText(), owner, 0, true);
         JsonNode latest = call(admin, get("/api/v1/analyses/" + taskId), Map.of(), 200);
         call(
                 admin,

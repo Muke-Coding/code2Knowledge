@@ -30,6 +30,24 @@ class DeploymentTest(unittest.TestCase):
             self.assertEqual(values['C2K_BIND_ADDRESS'], '127.0.0.1')
             self.assertGreaterEqual(len(values['C2K_BOOTSTRAP_PASSWORD']), 16)
 
+    def test_login_methods_require_available_authentication(self):
+        """关闭全部方式、错误开关或无效LDAP配置必须在重启服务前被阻止。"""
+        with tempfile.TemporaryDirectory() as root:
+            config = DEPLOY.initialize(Path(root))
+            original = config.read_text()
+            for options in (
+                'C2K_LOCAL_LOGIN_ENABLED=false\nC2K_LDAP_LOGIN_ENABLED=false\n',
+                'C2K_LOCAL_LOGIN_ENABLED=maybe\n',
+                'C2K_LDAP_LOGIN_ENABLED=true\n',
+                'C2K_LDAP_LOGIN_ENABLED=true\nC2K_LDAP_URL=ldap://directory.example:389\n',
+            ):
+                base = '\n'.join(line for line in original.splitlines() if not line.startswith('C2K_LOCAL_LOGIN_ENABLED='))
+                config.write_text(base + '\n' + options)
+                with self.assertRaises(ValueError):
+                    DEPLOY.settings(config)
+            config.write_text(base + '\nC2K_LOCAL_LOGIN_ENABLED=false\nC2K_LDAP_LOGIN_ENABLED=true\nC2K_LDAP_URL=ldaps://directory.example:636\n')
+            self.assertEqual(DEPLOY.settings(config)['C2K_LOCAL_LOGIN_ENABLED'], 'false')
+
     def test_symlink_and_missing_configuration_are_rejected(self):
         """符号链接不能间接覆盖其他配置，未初始化不能启动。"""
         with tempfile.TemporaryDirectory() as root:

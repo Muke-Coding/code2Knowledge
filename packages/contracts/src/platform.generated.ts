@@ -120,7 +120,14 @@ export interface Permission {
   /** 实际能力和边界。 */
   description: string;
 }
-/** 角色与动作，内置角色受保护，不自动获得内容读取权。 */
+/** 登录方式。 */
+export interface LoginMethods {
+  /** 本地。 */
+  local: boolean;
+  /** 目录。 */
+  ldap: boolean;
+}
+/** 角色动作；管理员固定拥有全部权限。 */
 export interface Role {
   /** 角色ID。 */
   id: string;
@@ -130,6 +137,8 @@ export interface Role {
   description: string;
   /** 只读基础角色标志。 */
   builtIn: boolean;
+  /** 服务端固定管理员标识。 */
+  administrator: boolean;
   /** 并发编辑版本，非负。 */
   revision: number;
   /** 显式动作数组，可为空。 */

@@ -22,11 +22,15 @@ public class PlatformSecurityConfiguration {
      *
      * @param http Spring安全构建器，不为空
      * @param json 响应序列化器，不为空
+     * @param loginMethods 部署级登录开关，不为空
      * @return 平台唯一安全过滤链，不为空
      * @throws Exception 配置构建失败时启动失败，不降级开放
      */
     @Bean
-    public SecurityFilterChain platformChain(HttpSecurity http, ObjectMapper json)
+    public SecurityFilterChain platformChain(
+            HttpSecurity http,
+            ObjectMapper json,
+            com.code2knowledge.identity.service.LoginMethodsService loginMethods)
             throws Exception {
         http.requestCache(cache -> cache.disable())
                 .authorizeHttpRequests(
@@ -34,7 +38,8 @@ public class PlatformSecurityConfiguration {
                                 auth.requestMatchers(
                                                 HttpMethod.GET,
                                                 "/actuator/health",
-                                                "/api/v1/auth/csrf")
+                                                "/api/v1/auth/csrf",
+                                                "/api/v1/auth/methods")
                                         .permitAll()
                                         .requestMatchers(
                                                 "/api/v1/mainbot/**",
@@ -195,6 +200,9 @@ public class PlatformSecurityConfiguration {
                                         csp ->
                                                 csp.policyDirectives(
                                                         "default-src 'none'; frame-ancestors 'none'")))
+                .addFilterBefore(
+                        new LoginMethodFilter(loginMethods, json),
+                        UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(
                         new SessionLockFilter(), UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(new LoginRateFilter(), UsernamePasswordAuthenticationFilter.class);

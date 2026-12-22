@@ -21,9 +21,13 @@ class ReviewDecisionServiceTest {
     /** 企业限定的已提交对象引用。 */
     private final ReviewArtifactMapper mapper = mock(ReviewArtifactMapper.class);
 
+    /** 实际审核决定者，确保代办副本不冒充受派成员。 */
+    private final com.code2knowledge.identity.service.IdentityService identity =
+            mock(com.code2knowledge.identity.service.IdentityService.class, RETURNS_DEEP_STUBS);
+
     /** 生产协调器。 */
     private final ReviewDecisionService service =
-            new ReviewDecisionService(access, artifacts, mapper);
+            new ReviewDecisionService(access, artifacts, mapper, identity);
 
     /**
      * @throws Exception 历史审核幂等重放应直接返回，不生成副本；迁移必须显式调用
@@ -57,10 +61,10 @@ class ReviewDecisionServiceTest {
         when(access.prepareDecision("review", input, false)).thenReturn(candidate);
         when(access.get("review")).thenReturn(current);
         when(current.getState()).thenReturn("PENDING");
-        when(current.getReviewerId()).thenReturn("reviewer");
+        when(identity.current().getId()).thenReturn("actual-admin");
         when(input.getDecision()).thenReturn("CONFIRMED");
         when(input.getComment()).thenReturn("明确确认");
-        when(artifacts.generate(candidate, "review", "reviewer", "明确确认")).thenReturn(generated);
+        when(artifacts.generate(candidate, "review", "actual-admin", "明确确认")).thenReturn(generated);
         when(access.decide("review", input, generated, false)).thenReturn(current);
         assertSame(current, service.decide("review", input, false));
         verify(artifacts).discard(generated);
@@ -80,11 +84,11 @@ class ReviewDecisionServiceTest {
         when(access.prepareDecision("review", input, false)).thenReturn(candidate);
         when(access.get("review")).thenReturn(current);
         when(current.getState()).thenReturn("PENDING");
-        when(current.getReviewerId()).thenReturn("reviewer");
+        when(identity.current().getId()).thenReturn("actual-admin");
         when(input.getDecision()).thenReturn("CONFIRMED");
         when(input.getComment()).thenReturn("明确确认");
         when(mapper.get("tenant", "review")).thenReturn(null, generated);
-        when(artifacts.generate(candidate, "review", "reviewer", "明确确认")).thenReturn(generated);
+        when(artifacts.generate(candidate, "review", "actual-admin", "明确确认")).thenReturn(generated);
         when(access.decide("review", input, generated, false))
                 .thenThrow(new IllegalStateException("synthetic response failure"));
         assertThrows(IllegalStateException.class, () -> service.decide("review", input, false));

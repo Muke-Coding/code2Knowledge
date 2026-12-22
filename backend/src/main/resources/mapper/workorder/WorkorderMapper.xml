@@ -12,7 +12,7 @@
             LIMIT 1), 'NONE')
     </sql>
 
-    <!-- 仅本人当前尝试。候选缺权限或已删除时最多展示执行状态，按阶段筛选也不可侧推审核状态。 -->
+    <!-- 本人或当前管理员可见当前尝试。候选缺权限或已删除时最多展示执行状态，按阶段筛选也不可侧推审核状态。 -->
     <sql id="visibleOrders">
         SELECT COALESCE(i.mode,'FULL') AS update_mode,COALESCE(i.package_id,'') AS package_id,w.id, w.tenant_id, w.owner_id, w.definition::text, w.revision, w.current_task_id,
                w.created_at::text, w.updated_at::text, p.publication_state,
@@ -34,10 +34,10 @@
               AND (<include refid="com.code2knowledge.candidate.mapper.CandidateMapper.eligible" />
                   OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.allResources"><property name="tenantExpression" value="#{tenant}"/><property name="memberExpression" value="#{owner}"/></include>)
         CROSS JOIN LATERAL (SELECT <include refid="publicationState"/> AS publication_state OFFSET 0) p
-        WHERE w.deleted_at IS NULL AND w.tenant_id = #{tenant} AND w.owner_id = #{owner}
+        WHERE w.deleted_at IS NULL AND w.tenant_id = #{tenant} AND (w.owner_id = #{owner} OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.administrator"><property name="tenantExpression" value="#{tenant}"/><property name="memberExpression" value="#{owner}"/></include>)
     </sql>
 
-    <!-- 企业与所有者同时匹配；管理员也不能借此操作他人设备任务。 -->
+    <!-- 同企业本人或管理员可读写工单；发起设备执行仍由服务验证私有设备身份。 -->
     <select id="get" resultType="com.code2knowledge.workorder.domain.entity.WorkorderDO">
         <include refid="visibleOrders"/> AND w.id = #{id}
     </select>

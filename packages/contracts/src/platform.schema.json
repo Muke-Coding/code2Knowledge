@@ -287,11 +287,33 @@
         }
       }
     },
-    "Role": {
-      "description": "角色与动作，内置角色受保护，不自动获得内容读取权。",
+    "LoginMethods": {
+      "description": "登录方式。",
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "description", "builtIn", "revision", "permissions"],
+      "required": ["local", "ldap"],
+      "anyOf": [
+        { "properties": { "local": { "const": true } } },
+        { "properties": { "ldap": { "const": true } } }
+      ],
+      "properties": {
+        "local": { "type": "boolean", "description": "本地。" },
+        "ldap": { "type": "boolean", "description": "目录。" }
+      }
+    },
+    "Role": {
+      "description": "角色动作；管理员固定拥有全部权限。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "description",
+        "builtIn",
+        "administrator",
+        "revision",
+        "permissions"
+      ],
       "properties": {
         "id": {
           "type": "string",
@@ -308,6 +330,10 @@
         "builtIn": {
           "type": "boolean",
           "description": "只读基础角色标志。"
+        },
+        "administrator": {
+          "type": "boolean",
+          "description": "服务端固定管理员标识。"
         },
         "revision": {
           "type": "integer",

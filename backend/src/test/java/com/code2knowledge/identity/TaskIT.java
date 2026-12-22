@@ -34,20 +34,6 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 @ActiveProfiles("platform")
 @AutoConfigureMockMvc
 class TaskIT {
-    /** 本组验证逐项ACL撤销，显式将管理员配置成没有全资源动作；默认全权限管理员另由内置角色专项测试覆盖。 */
-    @org.junit.jupiter.api.BeforeEach
-    void configureScopedAdministrator() {
-        database.update(
-                "DELETE FROM c2k_role_permission WHERE permission_code='resource.read.all' AND role_id IN (SELECT id FROM c2k_role WHERE tenant_id IS NOT NULL AND builtin_key='ADMIN')");
-    }
-
-    /** 恢复本企业管理员默认全资源动作，避免ACL夹具污染其他验收组。 */
-    @org.junit.jupiter.api.AfterEach
-    void restoreAdministratorScope() {
-        database.update(
-                "INSERT INTO c2k_role_permission(role_id,permission_code) SELECT id,'resource.read.all' FROM c2k_role WHERE tenant_id IS NOT NULL AND builtin_key='ADMIN' ON CONFLICT DO NOTHING");
-    }
-
     /** 真实控制器、安全链和数据库调用。 */
     @Autowired private MockMvc mvc;
 
@@ -481,7 +467,15 @@ class TaskIT {
     @Test
     void sourceRevocationAndVersionAreEnforced() throws Exception {
         MockHttpSession admin = login("admin");
-        String adminId = adminId();
+        String adminId = member(tenant());
+        actions(
+                admin,
+                adminId,
+                database.queryForList(
+                                "SELECT code FROM c2k_permission WHERE code != 'resource.read.all'",
+                                String.class)
+                        .toArray(String[]::new));
+        admin = memberSession(adminId);
         JsonNode source = source(admin, adminId), device = device(admin);
         String sourceId = source.get("id").asText();
         JsonNode task = task(admin, source, device);

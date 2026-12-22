@@ -49,16 +49,36 @@ await test('平台公开会话拒绝摘要与额外身份字段，成员停用�
   );
 });
 
+await test('登录方式契约拒绝全关闭、缺失和非布尔值', () => {
+  for (const value of [
+    { local: true, ldap: false },
+    { local: false, ldap: true },
+    { local: true, ldap: true },
+  ])
+    assert.deepEqual(parsePlatform('LoginMethods', value), value);
+  for (const value of [
+    { local: false, ldap: false },
+    { local: true },
+    { local: 'false', ldap: true },
+    { local: true, ldap: false, url: 'hidden' },
+  ])
+    assert.throws(() => parsePlatform('LoginMethods', value), /公开契约/);
+});
+
 await test('角色契约拒绝遗漏动作、负版本、重复授权和额外敏感字段', () => {
   const role = {
     id: 'fixture-role',
     name: '合成角色',
     description: '',
     builtIn: false,
+    administrator: false,
     revision: 0,
     permissions: ['catalog.manage'],
   };
   assert.equal(parsePlatform('Role', role).revision, 0);
+  assert.equal(parsePlatform('Role', { ...role, administrator: true }).administrator, true);
+  const { administrator: _administrator, ...incomplete } = role;
+  assert.throws(() => parsePlatform('Role', incomplete), /公开契约/);
   assert.throws(() => parsePlatform('Role', { ...role, revision: -1 }), /公开契约/);
   assert.throws(
     () => parsePlatform('Role', { ...role, permissions: ['catalog.read', 'catalog.read'] }),

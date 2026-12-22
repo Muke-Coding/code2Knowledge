@@ -34,20 +34,6 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 @ActiveProfiles("platform")
 @AutoConfigureMockMvc
 class ReadinessIT {
-    /** 本组验证逐项ACL撤销，显式将管理员配置成没有全资源动作；默认全权限管理员另由内置角色专项测试覆盖。 */
-    @org.junit.jupiter.api.BeforeEach
-    void configureScopedAdministrator() {
-        database.update(
-                "DELETE FROM c2k_role_permission WHERE permission_code='resource.read.all' AND role_id IN (SELECT id FROM c2k_role WHERE tenant_id IS NOT NULL AND builtin_key='ADMIN')");
-    }
-
-    /** 恢复本企业管理员默认全资源动作，避免ACL夹具污染其他验收组。 */
-    @org.junit.jupiter.api.AfterEach
-    void restoreAdministratorScope() {
-        database.update(
-                "INSERT INTO c2k_role_permission(role_id,permission_code) SELECT id,'resource.read.all' FROM c2k_role WHERE tenant_id IS NOT NULL AND builtin_key='ADMIN' ON CONFLICT DO NOTHING");
-    }
-
     /** 真实控制器、安全链和数据库调用。 */
     @Autowired private MockMvc mvc;
 
@@ -192,6 +178,21 @@ class ReadinessIT {
                 "合成来源成员",
                 passwords.encode("Test-Only-Password-2026"));
         return id;
+    }
+
+    /** 普通成员拥有显式动作但没有全资源豁免，用于验证系统授权与撤销。 */
+    private String scopedMember() throws Exception {
+        String memberId = member(tenant()), role = id();
+        database.update(
+                "INSERT INTO c2k_role(id,tenant_id,name,description) VALUES(?,?,?,'')",
+                role,
+                tenant(),
+                "范围验收-" + role);
+        database.update(
+                "INSERT INTO c2k_role_permission(role_id,permission_code) SELECT ?,code FROM c2k_permission WHERE code != 'resource.read.all'",
+                role);
+        database.update("INSERT INTO c2k_member_role VALUES(?,?,?)", tenant(), memberId, role);
+        return memberId;
     }
 
     /**
@@ -368,10 +369,8 @@ class ReadinessIT {
      */
     @Test
     void lifecycleAndExpiry() throws Exception {
-        MockHttpSession admin = login("admin");
-        String owner =
-                database.queryForObject(
-                        "SELECT id FROM c2k_account WHERE username='admin'", String.class);
+        String owner = scopedMember();
+        MockHttpSession admin = memberSession(owner);
         JsonNode source = source(admin, owner), device = device(admin);
         Map<String, Object> input = new HashMap<>(request(source, device));
         input.put("agentId", "codex");
@@ -432,10 +431,8 @@ class ReadinessIT {
      */
     @Test
     void currentAuthorizationAndObjectIsolation() throws Exception {
-        MockHttpSession admin = login("admin");
-        String owner =
-                database.queryForObject(
-                        "SELECT id FROM c2k_account WHERE username='admin'", String.class);
+        String owner = scopedMember();
+        MockHttpSession admin = memberSession(owner);
         JsonNode source = source(admin, owner), device = device(admin), otherDevice = device(admin);
         JsonNode result = call(admin, post("/api/v1/readiness"), request(source, device), 201);
         String id = result.get("id").asText();

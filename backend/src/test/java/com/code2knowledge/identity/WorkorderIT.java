@@ -202,9 +202,8 @@ class WorkorderIT {
                 other,
                 id,
                 tenant);
-        mvc.perform(get("/api/v1/workorders/" + id).session(session))
-                .andExpect(status().isNotFound());
-        save(session, id, 0, "不可覆盖", 404);
+        mvc.perform(get("/api/v1/workorders/" + id).session(session)).andExpect(status().isOk());
+        save(session, id, 0, "管理员更新草稿", 200);
     }
 
     /**

@@ -30,6 +30,13 @@ public interface AuthorizationMapper {
     List<String> effective(@Param("tenantId") String tenantId, @Param("memberId") String memberId);
 
     /**
+     * @param tenantId 可信企业UUID
+     * @param memberId 当前启用成员UUID
+     * @return 是否为受保护账号或获分配内置管理员角色；跨企业、失效身份为false
+     */
+    boolean administrator(@Param("tenantId") String tenantId, @Param("memberId") String memberId);
+
+    /**
      * @return 已实现动作目录，空列表表示未配置
      */
     List<PermissionVO> permissions();

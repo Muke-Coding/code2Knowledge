@@ -46,20 +46,6 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 @org.springframework.test.annotation.DirtiesContext(
         classMode = org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 class CandidateIT {
-    /** 本组验证逐项ACL撤销，显式将管理员配置成没有全资源动作；默认全权限管理员另由内置角色专项测试覆盖。 */
-    @org.junit.jupiter.api.BeforeEach
-    void configureScopedAdministrator() {
-        database.update(
-                "DELETE FROM c2k_role_permission WHERE permission_code='resource.read.all' AND role_id IN (SELECT id FROM c2k_role WHERE tenant_id IS NOT NULL AND builtin_key='ADMIN')");
-    }
-
-    /** 恢复本企业管理员默认全资源动作，避免ACL夹具污染其他验收组。 */
-    @org.junit.jupiter.api.AfterEach
-    void restoreAdministratorScope() {
-        database.update(
-                "INSERT INTO c2k_role_permission(role_id,permission_code) SELECT id,'resource.read.all' FROM c2k_role WHERE tenant_id IS NOT NULL AND builtin_key='ADMIN' ON CONFLICT DO NOTHING");
-    }
-
     /** 真实控制器、安全链和数据库调用。 */
     @Autowired private MockMvc mvc;
 
@@ -215,6 +201,24 @@ class CandidateIT {
                 "合成来源成员",
                 passwords.encode("Test-Only-Password-2026"));
         return id;
+    }
+
+    /**
+     * @return 拥有显式操作动作但仍受系统范围和所有者限制的普通成员
+     * @throws Exception 合成角色或账号创建失败
+     */
+    private String scopedMember() throws Exception {
+        String memberId = member(tenant()), role = id();
+        database.update(
+                "INSERT INTO c2k_role(id,tenant_id,name,description) VALUES(?,?,?,'')",
+                role,
+                tenant(),
+                "范围验收-" + role);
+        database.update(
+                "INSERT INTO c2k_role_permission(role_id,permission_code) SELECT ?,code FROM c2k_permission WHERE code != 'resource.read.all'",
+                role);
+        database.update("INSERT INTO c2k_member_role VALUES(?,?,?)", tenant(), memberId, role);
+        return memberId;
     }
 
     /**
@@ -431,7 +435,7 @@ class CandidateIT {
     }
 
     /**
-     * 原包可追溯、重复导入只写一次、不同原包拒绝；其他成员及管理员没有所有者例外。
+     * 原包可追溯、重复导入只写一次、不同原包拒绝；普通成员没有所有者例外，管理员全资源访问另行覆盖。
      *
      * @throws Exception 请求失败
      */
@@ -441,6 +445,7 @@ class CandidateIT {
         String memberId = member(tenant());
         actions(admin, memberId, "source.analyze");
         MockHttpSession user = memberSession(memberId);
+        MockHttpSession outsider = memberSession(scopedMember());
         JsonNode source = source(admin, memberId), device = device(user);
         byte[] data = archive(false);
         String request = id();
@@ -466,8 +471,8 @@ class CandidateIT {
                         .andReturn()
                         .getResponse()
                         .getContentAsByteArray());
-        call(admin, get("/api/v1/candidates/" + candidateId), Map.of(), 404);
-        call(admin, get("/api/v1/candidates/" + candidateId + "/archive"), Map.of(), 404);
+        call(outsider, get("/api/v1/candidates/" + candidateId), Map.of(), 404);
+        call(outsider, get("/api/v1/candidates/" + candidateId + "/archive"), Map.of(), 404);
         assertEquals(1, call(user, get("/api/v1/candidates"), Map.of(), 200).get("total").asInt());
         // 指纹和ID在授权范围内搜索；百分号是字面字符，不能绕过候选所有者范围。
         assertEquals(
@@ -482,7 +487,11 @@ class CandidateIT {
                         .asInt());
         assertEquals(
                 0,
-                call(admin, get("/api/v1/candidates").param("keyword", candidateId), Map.of(), 200)
+                call(
+                                outsider,
+                                get("/api/v1/candidates").param("keyword", candidateId),
+                                Map.of(),
+                                200)
                         .get("total")
                         .asInt());
         assertEquals(
@@ -499,13 +508,14 @@ class CandidateIT {
     }
 
     /**
-     * 全资源动作允许管理员读取他人候选和历史来源内容；撤销后旧会话立即拒绝，其他企业UUID不能穿透企业过滤。
+     * 全资源动作允许普通成员读取他人候选和历史来源内容；撤销后旧会话立即拒绝，其他企业UUID不能穿透企业过滤。
      *
      * @throws Exception 接口、内容完整性或授权断言失败
      */
     @Test
     void allResourceContentAndImmediateRevocation() throws Exception {
-        MockHttpSession admin = login("admin");
+        String scopedOwner = scopedMember();
+        MockHttpSession admin = memberSession(scopedOwner);
         String owner = member(tenant());
         actions(admin, owner, "source.analyze", "review.decide");
         MockHttpSession user = memberSession(owner);
@@ -528,9 +538,10 @@ class CandidateIT {
                         .asText();
         String roleId =
                 database.queryForObject(
-                        "SELECT id FROM c2k_role WHERE tenant_id=? AND builtin_key='ADMIN'",
+                        "SELECT role_id FROM c2k_member_role WHERE tenant_id=? AND member_id=?",
                         String.class,
-                        tenant());
+                        tenant(),
+                        scopedOwner);
         database.update("INSERT INTO c2k_role_permission VALUES(?,'resource.read.all')", roleId);
         call(admin, get("/api/v1/sources/" + source.get("id").asText()), Map.of(), 200);
         call(admin, get("/api/v1/candidates/" + candidate), Map.of(), 200);
@@ -868,9 +879,10 @@ class CandidateIT {
      */
     @Test
     void multiSourceExecutionAtomicCandidateAndRevocation() throws Exception {
-        MockHttpSession admin = login("admin");
-        JsonNode first = source(admin, adminId()),
-                second = source(admin, adminId()),
+        String scopedOwner = scopedMember();
+        MockHttpSession admin = memberSession(scopedOwner);
+        JsonNode first = source(admin, scopedOwner),
+                second = source(admin, scopedOwner),
                 device = device(admin);
         Map<String, Object> documentInput = input(system(admin));
         documentInput.put("kind", "DOCUMENT");
@@ -878,7 +890,7 @@ class CandidateIT {
         String locator = "spec-" + id();
         documentInput.put("locator", locator);
         JsonNode docs = call(admin, post("/api/v1/sources"), documentInput, 201);
-        grant(admin, docs.get("id").asText(), adminId(), 0, true);
+        grant(admin, docs.get("id").asText(), scopedOwner, 0, true);
         List<Map<String, Object>> selected =
                 List.of(
                         Map.of(
@@ -1008,7 +1020,7 @@ class CandidateIT {
                 call(admin, get("/api/v1/candidates/" + candidateId), Map.of(), 200)
                         .get("mode")
                         .asText());
-        grant(admin, docs.get("id").asText(), adminId(), 0, false);
+        grant(admin, docs.get("id").asText(), scopedOwner, 0, false);
         call(admin, get("/api/v1/candidates/" + candidateId), Map.of(), 404);
         completeAnalysis(device, receipt, bindings, data, 404);
     }
@@ -1024,6 +1036,7 @@ class CandidateIT {
         String owner = member(tenant());
         actions(admin, owner, "source.analyze");
         MockHttpSession user = memberSession(owner);
+        MockHttpSession outsider = memberSession(scopedMember());
         JsonNode source = source(admin, owner);
         byte[] bytes = archive(false);
         String candidate =
@@ -1069,7 +1082,7 @@ class CandidateIT {
                         .asInt());
         assertEquals(
                 0,
-                call(admin, get("/api/v1/reviews").param("keyword", reviewId), Map.of(), 200)
+                call(outsider, get("/api/v1/reviews").param("keyword", reviewId), Map.of(), 200)
                         .get("total")
                         .asInt());
         assertEquals(
@@ -1159,6 +1172,7 @@ class CandidateIT {
         actions(admin, owner, "source.analyze");
         actions(admin, reviewer, "source.analyze", "review.decide");
         MockHttpSession user = memberSession(owner), reader = memberSession(reviewer);
+        MockHttpSession outsider = memberSession(scopedMember());
         JsonNode source = source(admin, owner);
         String sourceId = source.get("id").asText();
         String candidate =
@@ -1177,7 +1191,7 @@ class CandidateIT {
                         201);
         String reviewId = review.get("id").asText();
         assertEquals("ASSIGNED", review.get("method").asText());
-        call(admin, get("/api/v1/reviews/" + reviewId), Map.of(), 404);
+        call(outsider, get("/api/v1/reviews/" + reviewId), Map.of(), 404);
         call(reader, get("/api/v1/candidates/" + candidate), Map.of(), 404);
         call(reader, get("/api/v1/candidates/" + candidate + "/archive"), Map.of(), 404);
         JsonNode report =
@@ -1538,12 +1552,13 @@ class CandidateIT {
      */
     @Test
     void systemKnowledgeAndReviewWorkScopes() throws Exception {
-        MockHttpSession admin = login("admin");
+        String scopedOwner = scopedMember();
+        MockHttpSession admin = memberSession(scopedOwner);
         String a = system(admin), b = system(admin);
         Map<String, Object> sourceInput = input(a);
         sourceInput.put("systemIds", List.of(a, b));
         JsonNode source = call(admin, post("/api/v1/sources"), sourceInput, 201);
-        grant(admin, source.get("id").asText(), adminId(), 0, true);
+        grant(admin, source.get("id").asText(), scopedOwner, 0, true);
         JsonNode artifact = upload(device(admin), id(), binding(source), archive(false), 201);
         String candidate = artifact.get("id").asText();
         // Markdown等资产可没有业务meta；重排真实已校验资产后，摘要和检索不能依赖首项。
@@ -1624,7 +1639,7 @@ class CandidateIT {
                                 "candidateId",
                                 candidate,
                                 "reviewerId",
-                                adminId(),
+                                scopedOwner,
                                 "requestId",
                                 id()),
                         201);
@@ -1719,7 +1734,7 @@ class CandidateIT {
                 call(admin, get("/api/v1/candidates/" + candidate + "/summary"), Map.of(), 200)
                         .get("reviewState")
                         .asText());
-        grant(admin, source.get("id").asText(), adminId(), 0, false);
+        grant(admin, source.get("id").asText(), scopedOwner, 0, false);
         assertEquals(
                 0,
                 call(admin, get("/api/v1/candidates").param("systemId", a), Map.of(), 200)

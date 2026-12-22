@@ -302,9 +302,9 @@ class RuntimeIT {
                         .andReturn()
                         .getResponse()
                         .getContentAsString();
-        assertFalse(adminList.contains(id));
+        assertTrue(adminList.contains(id));
         mvc.perform(delete("/api/v1/devices/" + id).session(admin).with(csrf()))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNoContent());
         MockHttpSession other = member(admin);
         mvc.perform(get("/api/v1/devices").session(other)).andExpect(content().json("[]"));
         mvc.perform(delete("/api/v1/devices/" + id).session(other).with(csrf()))
@@ -573,8 +573,8 @@ class RuntimeIT {
         String id = json.readTree(paired).get("id").asText();
         mvc.perform(delete("/api/v1/devices/" + id + "/registration").session(owner).with(csrf()))
                 .andExpect(status().isForbidden());
-        mvc.perform(delete("/api/v1/devices/" + id + "/registration").session(admin).with(csrf()))
-                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/devices").session(admin))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(id)));
         for (MockHttpSession actor : List.of(owner, other)) {
             String memberId =
                     json.readTree(

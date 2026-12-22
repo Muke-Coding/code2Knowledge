@@ -6,30 +6,41 @@
         SELECT id FROM c2k_tenant WHERE id = #{tenantId} FOR NO KEY UPDATE
     </select>
 
-    <!-- 静态include参数只由仓库XML提供：当前企业内置/显式角色并集，初始管理员仅保留管理动作恢复权。 -->
+    <!-- 管理员仅由受保护身份或同企业内置角色标识决定，不按可修改名称判断；禁用和删除立即失效。 -->
+    <sql id="administrator">
+        EXISTS (SELECT 1 FROM c2k_account administrator_account
+            WHERE administrator_account.tenant_id = ${tenantExpression} AND administrator_account.id = ${memberExpression}
+              AND administrator_account.enabled AND administrator_account.deleted_at IS NULL
+              AND (administrator_account.role = 'ADMIN' OR EXISTS (
+                  SELECT 1 FROM c2k_member_role administrator_member
+                  JOIN c2k_role administrator_role ON administrator_role.id = administrator_member.role_id
+                    AND administrator_role.tenant_id = administrator_member.tenant_id AND administrator_role.builtin_key = 'ADMIN'
+                  WHERE administrator_member.tenant_id = administrator_account.tenant_id AND administrator_member.member_id = administrator_account.id)))
+    </sql>
+
+    <!-- 普通角色合并显式动作；管理员动态获得整个已实现目录，新增动作无需再次迁移授权。 -->
     <sql id="effectivePermissions">
         SELECT DISTINCT p.permission_code
         FROM c2k_account account_scope
-        JOIN c2k_role role_scope ON role_scope.tenant_id = account_scope.tenant_id
-          AND ((account_scope.role = 'ADMIN' AND role_scope.builtin_key = 'ADMIN') OR EXISTS (
-              SELECT 1 FROM c2k_member_role mr
-              WHERE mr.tenant_id = account_scope.tenant_id AND mr.member_id = account_scope.id AND mr.role_id = role_scope.id
-          ))
+        JOIN c2k_member_role mr ON mr.tenant_id = account_scope.tenant_id AND mr.member_id = account_scope.id
+        JOIN c2k_role role_scope ON role_scope.tenant_id = mr.tenant_id AND role_scope.id = mr.role_id
         JOIN c2k_role_permission p ON p.role_id = role_scope.id
         WHERE account_scope.tenant_id = ${tenantExpression} AND account_scope.id = ${memberExpression} AND account_scope.deleted_at IS NULL AND account_scope.enabled
         UNION
-        SELECT recovery.code FROM c2k_permission recovery
-        WHERE recovery.code != 'member.delete' AND (recovery.code LIKE 'member.%' OR recovery.code LIKE 'role.%' OR recovery.code LIKE 'menu.%')
-          AND EXISTS (SELECT 1 FROM c2k_account recovery_account
-              WHERE recovery_account.tenant_id = ${tenantExpression} AND recovery_account.id = ${memberExpression}
-                AND recovery_account.deleted_at IS NULL AND recovery_account.enabled AND recovery_account.role = 'ADMIN')
+        SELECT code FROM c2k_permission
+        WHERE <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.administrator" />
     </sql>
 
-    <!-- 全资源能力是可撤销动作，始终以当前企业和启用身份计算，不按角色名称或客户端标记判断。 -->
+    <!-- 普通角色的全资源能力是可撤销动作，管理员始终拥有，始终以当前企业和启用身份计算，不按角色名称或客户端标记判断。 -->
     <sql id="allResources">
         EXISTS (SELECT 1 FROM (<include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.effectivePermissions" />) resource_actions
             WHERE resource_actions.permission_code = 'resource.read.all')
     </sql>
+
+    <!-- 读取同企业当前管理员身份，不从浏览器传入布尔豁免。 -->
+    <select id="administrator" resultType="boolean">
+        SELECT <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.administrator"><property name="tenantExpression" value="#{tenantId}"/><property name="memberExpression" value="#{memberId}"/></include>
+    </select>
 
     <!-- 每次请求重查当前动作，角色变更对既有会话立即生效。 -->
     <select id="effective" resultType="string">
@@ -56,14 +67,14 @@
 
     <!-- 内置角色和自定义角色均严格企业过滤；隐藏历史全局身份模板。 -->
     <select id="roles" resultType="com.code2knowledge.authorization.domain.entity.RoleDO">
-        SELECT id, tenant_id, name, description, built_in, revision FROM c2k_role
+        SELECT id, tenant_id, name, description, built_in, builtin_key, revision FROM c2k_role
         WHERE tenant_id = #{tenantId}
         ORDER BY built_in DESC, name, id
     </select>
 
     <!-- 外企业ID和不存在均不可见。 -->
     <select id="role" resultType="com.code2knowledge.authorization.domain.entity.RoleDO">
-        SELECT id, tenant_id, name, description, built_in, revision FROM c2k_role
+        SELECT id, tenant_id, name, description, built_in, builtin_key, revision FROM c2k_role
         WHERE id = #{id} AND tenant_id = #{tenantId}
     </select>
 

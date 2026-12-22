@@ -521,19 +521,13 @@ class GitLabIT {
             assertTrue(
                     lastWrite.get().path("actions").findValuesAsText("file_path").stream()
                             .allMatch(path -> path.startsWith("knowledge/packages/" + pack + "/")));
-            // 撤掉导入动作后应在任何外部IO之前拒绝；finally恢复管理员，不污染其他测试。
+            // 普通角色撤掉导入动作后，应在任何外部IO及资源授权检查之前拒绝。
             db.update(
-                    "DELETE FROM c2k_role_permission WHERE permission_code='candidate.import' AND role_id IN (SELECT id FROM c2k_role WHERE tenant_id=? AND builtin_key='ADMIN')",
-                    tenant);
+                    "DELETE FROM c2k_role_permission WHERE role_id=? AND permission_code='candidate.import'",
+                    role);
             int prior = remoteRequests.get();
-            try {
-                call(admin, post(url + "/inspect"), Map.of(), 403);
-                assertEquals(prior, remoteRequests.get());
-            } finally {
-                db.update(
-                        "INSERT INTO c2k_role_permission(role_id,permission_code) SELECT id,'candidate.import' FROM c2k_role WHERE tenant_id=? AND builtin_key='ADMIN' ON CONFLICT DO NOTHING",
-                        tenant);
-            }
+            call(ungranted, post(url + "/inspect"), Map.of(), 403);
+            assertEquals(prior, remoteRequests.get());
             call(admin, delete(url).param("revision", "1"), Map.of(), 204);
             call(admin, post(url + "/imports"), input, 409);
             call(admin, put(url), binding, 409);

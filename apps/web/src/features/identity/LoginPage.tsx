@@ -1,17 +1,16 @@
 /** 登录方式切换时清空凭证，身份由服务端校验。 */
 import OperationNotice from '../../shared/ui/OperationNotice';
-import { useState } from 'react';
-import { Button, Form, Input, Segmented } from 'antd';
+import { useEffect, useState } from 'react';
+import { Alert, Button, Form, Input, Segmented } from 'antd';
 import {
   DeploymentUnitOutlined,
   ArrowRightOutlined,
   UserOutlined,
   LockOutlined,
-  ApartmentOutlined,
 } from '@ant-design/icons';
 import type { Session } from '@c2k/contracts';
-import { login, failureMessage } from '../../api';
-import type { LoginValues } from '../../api';
+import { login, failureMessage, getLoginMethods } from '../../api';
+import type { LoginMethods, LoginValues } from '../../api';
 /** 登录成功回调契约；身份来自服务端会话，不信任表单角色。 */
 interface Props {
   /** 有效会话建立后切换受保护界面。 */
@@ -24,16 +23,36 @@ interface Props {
  */
 export default function LoginPage(props: Props) {
   const [method, setMethod] = useState<'local' | 'ldap'>('local');
+  const [methods, setMethods] = useState<LoginMethods | null>(null);
+  const [retry, setRetry] = useState(0);
   const ldap = method === 'ldap';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [form] = Form.useForm<LoginValues>();
+  useEffect(() => {
+    let active = true;
+    setMethods(null);
+    setError('');
+    void getLoginMethods()
+      .then((value) => {
+        if (!active) return;
+        setMethods(value);
+        setMethod(value.local ? 'local' : 'ldap');
+      })
+      .catch((reason) => {
+        if (active) setError(failureMessage(reason));
+      });
+    return () => {
+      active = false;
+    };
+  }, [retry]);
   /**
    * 提交本次凭证，不在浏览器持久化密码。
    * @param values 已通过表单必填校验的登录名和密码，不为空。
    * @returns 登录处理完成，无业务返回。
    */
   async function submit(values: LoginValues): Promise<void> {
+    if (!methods?.[method]) return;
     setBusy(true);
     setError('');
     try {
@@ -45,6 +64,7 @@ export default function LoginPage(props: Props) {
       setBusy(false);
     }
   }
+  const Feedback = methods ? OperationNotice : Alert;
   return (
     <div className="login-layout">
       <aside className="login-brand">
@@ -62,29 +82,38 @@ export default function LoginPage(props: Props) {
       <main className="login-main">
         <div className="login-form">
           <h1>登录</h1>
-          <Segmented<'local' | 'ldap'>
-            block
-            size="large"
-            aria-label="登录方式"
-            disabled={busy}
-            value={method}
-            options={[
-              { value: 'local', label: '本地账号', icon: <UserOutlined aria-hidden /> },
-              { value: 'ldap', label: 'LDAP 登录', icon: <ApartmentOutlined aria-hidden /> },
-            ]}
-            onChange={(next) => {
-              form.resetFields();
-              setError('');
-              setMethod(next);
-            }}
-          />
+          {methods?.local && methods.ldap && (
+            <Segmented<'local' | 'ldap'>
+              block
+              size="large"
+              aria-label="登录方式"
+              disabled={busy}
+              value={method}
+              options={[
+                { value: 'local', label: '本地账号' },
+                { value: 'ldap', label: 'LDAP 登录' },
+              ]}
+              onChange={(next) => {
+                form.resetFields();
+                setError('');
+                setMethod(next);
+              }}
+            />
+          )}
           {error && (
-            <OperationNotice
+            <Feedback
               role="alert"
               type="error"
               showIcon
               message={error}
               className="form-alert"
+              action={
+                !methods && (
+                  <Button size="small" onClick={() => setRetry((value) => value + 1)}>
+                    重试
+                  </Button>
+                )
+              }
             />
           )}
           <Form
@@ -92,7 +121,7 @@ export default function LoginPage(props: Props) {
             layout="vertical"
             onFinish={submit}
             requiredMark={false}
-            disabled={busy}
+            disabled={busy || !methods}
           >
             <Form.Item
               name="username"
@@ -121,7 +150,6 @@ export default function LoginPage(props: Props) {
               rules={[{ required: true, message: '请输入密码' }]}
             >
               <Input.Password
-                key={method}
                 prefix={<LockOutlined aria-hidden />}
                 placeholder={ldap ? '请输入企业密码' : '请输入密码'}
                 autoComplete="current-password"
@@ -130,7 +158,8 @@ export default function LoginPage(props: Props) {
             <Button
               type="primary"
               htmlType="submit"
-              loading={busy}
+              loading={busy || (!methods && !error)}
+              disabled={!methods}
               block
               icon={<ArrowRightOutlined aria-hidden />}
               iconPosition="end"

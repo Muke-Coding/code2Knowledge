@@ -23,6 +23,9 @@ public class ReviewDecisionService {
     /** 幂等查询，必须在授权之后使用。 */
     private final ReviewArtifactMapper mapper;
 
+    /** 审核副本记录实际决定者，而不是被代办的受派成员。 */
+    private final com.code2knowledge.identity.service.IdentityService identity;
+
     /**
      * @param id 已登录用户受派的审核UUID，不为空
      * @param input 版本、意见和决定，不为空
@@ -39,7 +42,7 @@ public class ReviewDecisionService {
                 && mapper.get(candidate.getTenantId(), id) == null)
             artifact =
                     artifacts.generate(
-                            candidate, id, current.getReviewerId(), input.getComment().trim());
+                            candidate, id, identity.current().getId(), input.getComment().trim());
         try {
             ReviewVO result = access.decide(id, input, artifact, migration);
             if (artifact != null) {

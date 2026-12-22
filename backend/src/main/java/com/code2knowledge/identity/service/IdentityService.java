@@ -44,8 +44,7 @@ public class IdentityService {
      * @param actor 当前管理者 @param uid 工号字符串 @throws ApiException 非初始管理员、目录未配置或格式错误
      */
     private void checkUid(AccountDO actor, String uid) {
-        if (!"ADMIN".equals(actor.getRole()))
-            throw new ApiException(403, "FORBIDDEN", "仅初始管理员可以配置企业身份");
+        if (!administrator(actor)) throw new ApiException(403, "FORBIDDEN", "仅初始管理员可以配置企业身份");
         if (uid == null || !uid.matches("[0-9]{3,32}"))
             throw new ApiException(400, "INVALID_UID", "工号须为3至32位数字");
         directory.requireConfigured();
@@ -115,6 +114,14 @@ public class IdentityService {
      */
     public List<String> permissions(AccountDO actor) {
         return authorization.effective(actor.getTenantId(), actor.getId());
+    }
+
+    /**
+     * @param actor 当前有效身份
+     * @return 是否拥有不可撤销的企业管理员能力；每次查询当前角色，不缓存
+     */
+    public boolean administrator(AccountDO actor) {
+        return authorization.administrator(actor.getTenantId(), actor.getId());
     }
 
     /**

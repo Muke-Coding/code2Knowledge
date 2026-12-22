@@ -177,12 +177,12 @@ class AuthorizationIT {
     }
 
     /**
-     * 三个企业内置角色可分配且动作准确；修改内置权限即时撤权，初始管理员清空动作后仍能恢复管理，所有改动finally恢复。
+     * 三个企业内置角色可分配且动作准确；管理员权限不可通过清空勾选撤销，撤销角色分配后既有会话立即失权。
      *
      * @throws Exception HTTP断言或数据库恢复失败
      */
     @Test
-    void builtinRolesEditableAssignableAndRecovery() throws Exception {
+    void administratorPermissionsProtectedAndAssignmentRevocable() throws Exception {
         MockHttpSession admin = login("admin");
         JsonNode manager = builtin(admin, "管理员"),
                 operator = builtin(admin, "操作员"),
@@ -242,9 +242,14 @@ class AuthorizationIT {
                                                             "revision",
                                                             manager.get("revision").asInt()))))
                     .andExpect(status().isOk());
-            mvc.perform(get("/api/v1/members").session(user)).andExpect(status().isForbidden());
+            mvc.perform(get("/api/v1/members").session(user)).andExpect(status().isOk());
             mvc.perform(get("/api/v1/roles").session(admin)).andExpect(status().isOk());
-            mvc.perform(get("/api/v1/sources").session(admin)).andExpect(status().isForbidden());
+            mvc.perform(get("/api/v1/sources").session(admin)).andExpect(status().isOk());
+            database.update("DELETE FROM c2k_role_permission WHERE role_id=?", roleId);
+            mvc.perform(get("/api/v1/members").session(user)).andExpect(status().isOk());
+            mvc.perform(get("/api/v1/sources").session(admin)).andExpect(status().isOk());
+            assign(admin, memberId, 3);
+            mvc.perform(get("/api/v1/members").session(user)).andExpect(status().isForbidden());
             mvc.perform(
                             delete("/api/v1/roles/" + roleId + "?revision=1")
                                     .session(admin)
@@ -256,6 +261,71 @@ class AuthorizationIT {
                 database.update(
                         "INSERT INTO c2k_role_permission VALUES(?,?)", roleId, code.asText());
         }
+    }
+
+    /**
+     * 管理员可跨成员读取工单、任务和设备；内置角色撤销即时生效，外企业对象始终不可见，执行不能借用他人设备身份。
+     *
+     * @throws Exception 合成数据或HTTP断言失败
+     */
+    @Test
+    void administratorCrossMemberDataAndImmediateRevocation() throws Exception {
+        MockHttpSession admin = login("admin");
+        String owner = member(), manager = member(), ordinary = member();
+        String tenant =
+                database.queryForObject(
+                        "SELECT tenant_id FROM c2k_account WHERE id=?", String.class, owner);
+        MockHttpSession managerSession = memberLogin(manager),
+                ordinarySession = memberLogin(ordinary);
+        JsonNode managerRole = builtin(admin, "管理员");
+        assertTrue(managerRole.path("administrator").asBoolean());
+        JsonNode reader = role(admin, "analysis.read", "device.read", "mainbot.use");
+        assign(admin, ordinary, 0, reader.path("id").asText());
+        assign(admin, manager, 0, managerRole.path("id").asText());
+        String order = UUID.randomUUID().toString();
+        database.update(
+                "INSERT INTO c2k_workorder(id,tenant_id,owner_id,definition) VALUES(?,?,?,?::jsonb)",
+                order,
+                tenant,
+                owner,
+                "{\"name\":\"其他成员草稿\",\"systemId\":\"\",\"sources\":[]}");
+        mvc.perform(get("/api/v1/workorders/" + order).session(admin)).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/workorders/" + order).session(managerSession))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/workorders/" + order).session(ordinarySession))
+                .andExpect(status().isNotFound());
+        mvc.perform(
+                        post("/api/v1/workorders/" + order + "/execute")
+                                .session(managerSession)
+                                .with(csrf())
+                                .contentType("application/json")
+                                .content("{\"revision\":0}"))
+                .andExpect(status().isForbidden());
+        assertEquals(
+                0,
+                database.queryForObject(
+                        "SELECT count(*) FROM c2k_workorder_execution WHERE workorder_id=?",
+                        Integer.class,
+                        order));
+        assign(admin, manager, 1, reader.path("id").asText());
+        mvc.perform(get("/api/v1/workorders/" + order).session(managerSession))
+                .andExpect(status().isNotFound());
+        String foreignTenant = UUID.randomUUID().toString(),
+                foreignOwner = UUID.randomUUID().toString(),
+                foreignOrder = UUID.randomUUID().toString();
+        database.update("INSERT INTO c2k_tenant(id,name) VALUES(?,'外企业管理员隔离')", foreignTenant);
+        database.update(
+                "INSERT INTO c2k_account(id,tenant_id,username,display_name,password_hash,role) VALUES(?,?,?,'外企业成员','unused','MEMBER')",
+                foreignOwner,
+                foreignTenant,
+                foreignOwner);
+        database.update(
+                "INSERT INTO c2k_workorder(id,tenant_id,owner_id,definition) VALUES(?,?,?,'{}'::jsonb)",
+                foreignOrder,
+                foreignTenant,
+                foreignOwner);
+        mvc.perform(get("/api/v1/workorders/" + foreignOrder).session(admin))
+                .andExpect(status().isNotFound());
     }
 
     /**

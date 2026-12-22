@@ -17,6 +17,9 @@ public class RoleVO {
     /** 内置角色为真，允许编辑权限和分配，禁止删除。 */
     boolean builtIn;
 
+    /** 内置管理员角色为真，动作始终覆盖全部已实现权限。 */
+    boolean administrator;
+
     /** 角色并发编辑版本，从0递增。 */
     int revision;
 

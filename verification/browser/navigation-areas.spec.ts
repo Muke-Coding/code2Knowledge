@@ -1,6 +1,6 @@
 /** 业务区域导航与唯一配置入口验收；合成会话仅验证界面，接口资源权限沿用后端门禁。 */
 import { expect, test, type Page } from '@playwright/test';
-import type { Session } from '@c2k/contracts';
+import { permissionCatalog, type Session } from '@c2k/contracts';
 
 /** @param page 隔离浏览器 @param limited 是否仅授予工单读取创建 @param allSettings 是否提供全部系统设置可见页 @returns 安装最小有效会话与空业务数据，禁止真实写入 */
 async function fixture(page: Page, limited = false, allSettings = false): Promise<void> {
@@ -272,6 +272,7 @@ test('角色名称与说明独立筛选', async ({ page }) => {
           name: '操作员',
           description: '执行分析',
           builtIn: true,
+          administrator: false,
           revision: 0,
           permissions: [],
         },
@@ -280,6 +281,7 @@ test('角色名称与说明独立筛选', async ({ page }) => {
           name: '审核员',
           description: '检查操作员成果',
           builtIn: true,
+          administrator: false,
           revision: 0,
           permissions: [],
         },
@@ -408,4 +410,64 @@ test('只读成员在窄屏知识页独立选择系统', async ({ page }) => {
   await expect.poll(() => queries.at(-1)).toBe('trade');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: '.local/knowledge-scope-380.png' });
+});
+
+/** 管理员以固定标识展示全部权限，改名不会恢复为可编辑动作集合。 */
+test('内置管理员权限固定且不依赖角色名称', async ({ page }) => {
+  await fixture(page, false, true);
+  await page.route('**/api/v1/auth/session', (route) =>
+    route.fulfill({
+      json: {
+        id: 'fixture',
+        username: 'admin',
+        displayName: '管理员',
+        tenantName: '合成企业',
+        role: 'ADMIN',
+        permissions: ['role.read', 'role.update'],
+        navigation: [
+          {
+            path: '/roles',
+            title: '角色管理',
+            group: 'enterprise',
+            groupTitle: '组织与权限',
+            groupOrder: 0,
+            permission: 'role.read',
+            visible: true,
+          },
+        ],
+      },
+    }),
+  );
+  await page.route('**/api/v1/permissions', (route) =>
+    route.fulfill({
+      json: permissionCatalog.permissions.map(({ code, name, description }) => ({
+        code,
+        name,
+        description,
+      })),
+    }),
+  );
+  await page.route('**/api/v1/roles', (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: 'renamed-admin',
+          name: '企业维护员',
+          description: '',
+          builtIn: true,
+          administrator: true,
+          revision: 0,
+          permissions: permissionCatalog.permissions.map((item) => item.code),
+        },
+      ],
+    }),
+  );
+  await page.goto('/roles');
+  const row = page.getByRole('row').filter({ hasText: '企业维护员' });
+  await expect(row.getByText('全部权限', { exact: true })).toBeVisible();
+  await row.getByRole('button', { name: '编辑', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('角色名称', { exact: true })).toHaveValue('企业维护员');
+  await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+  await expect(dialog.getByText('全部权限', { exact: true })).toBeVisible();
 });

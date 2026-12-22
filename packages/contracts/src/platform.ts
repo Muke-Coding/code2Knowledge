@@ -17,6 +17,7 @@ import type {
   GitLabTransfer,
   Profile,
   LockState,
+  LoginMethods,
   MenuSetting,
   MenuGroupSetting,
   Readiness,
@@ -97,6 +98,7 @@ export type {
   GitLabTransfer,
   Profile,
   LockState,
+  LoginMethods,
   MenuSetting,
   MenuGroupSetting,
   Readiness,
@@ -164,6 +166,8 @@ export type {
 } from './platform.generated.js';
 /** 源Schema定义名与生成类型的对照，不包含客户端权限判定。 */
 interface Payloads {
+  /** 公开登录方式，至少保留一种。 */
+  LoginMethods: LoginMethods;
   /** Mainbot公开契约；逐请求重新校验身份与对象授权。 */
   MainbotMessage: MainbotMessage;
   /** Mainbot公开契约；逐请求重新校验身份与对象授权。 */

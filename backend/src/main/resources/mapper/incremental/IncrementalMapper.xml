@@ -15,7 +15,7 @@
     LEFT JOIN c2k_task_attempt a ON a.task_id = t.id AND a.number = t.attempt_number
     WHERE i.package_id = #{pack} AND i.origin_release_id = #{origin} AND i.tenant_id = #{tenant}
       AND (
-        (i.mode = 'CHECK' AND i.owner_id = #{owner})
+        (i.mode = 'CHECK' AND (i.owner_id = #{owner} OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.administrator"><property name="tenantExpression" value="#{tenant}"/><property name="memberExpression" value="#{owner}"/></include>))
         OR (w.deleted_at IS NULL AND (
             (i.workorder_id IS NOT NULL AND i.task_id IS NULL)
             OR a.state IN ('QUEUED', 'RUNNING')

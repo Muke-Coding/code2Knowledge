@@ -1,10 +1,10 @@
-/** 企业角色管理页面；复用工作区表格与弹窗，动作资格与系统资源范围分离，内置角色可编辑权限且不可删除。 */
+/** 企业角色管理页面；复用工作区表格与弹窗，普通角色动作与资源范围分离，管理员固定拥有全部权限且内置角色不可删除。 */
 import '../../settings-detail.css';
 import DeleteConfirm from '../../shared/ui/DeleteConfirm';
 import OperationNotice from '../../shared/ui/OperationNotice';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Grid, Empty, Form, Input, Popover, Space, Table, Tag, Tooltip } from 'antd';
-import { InfoCircleOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Alert, Button, Grid, Empty, Form, Input, Popover, Space, Table, Tag } from 'antd';
+import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { permissionCatalog, type Session, type Permission, type Role } from '@c2k/contracts';
 import {
   deleteRole,
@@ -81,11 +81,7 @@ export default function RolesPage(props: PageProps) {
     setEditing(role);
     setMutationError('');
     form.resetFields();
-    form.setFieldsValue(
-      role
-        ? { name: role.name, description: role.description, permissions: [...role.permissions] }
-        : { name: '', description: '', permissions: [] },
-    );
+    if (role) form.setFieldsValue(role);
     setOpen(true);
   }
   /** @param values 已完成表单校验的角色输入。 @returns 保存后重读列表；冲突保留输入供人工刷新确认。 */
@@ -262,7 +258,9 @@ export default function RolesPage(props: PageProps) {
               width: 130,
               align: 'center',
               render: (_, role) =>
-                role.permissions.length ? (
+                role.administrator ? (
+                  <Tag color="blue">全部权限</Tag>
+                ) : role.permissions.length ? (
                   <Popover
                     trigger="click"
                     title={`${role.name} · 权限动作`}
@@ -371,19 +369,15 @@ export default function RolesPage(props: PageProps) {
           <Form.Item name="description" label="职责说明" rules={[{ max: 300 }]}>
             <Input.TextArea maxLength={300} rows={2} />
           </Form.Item>
-          <Form.Item
-            name="permissions"
-            label={
-              <span>
-                权限动作{' '}
-                <Tooltip title="角色决定可做什么，普通动作仍须资源授权；“访问全部资源内容”可直接读取本企业全部来源、知识及审核。">
-                  <InfoCircleOutlined aria-label="权限范围说明" />
-                </Tooltip>
-              </span>
-            }
-          >
-            <PermissionTree permissions={permissions} disabled={busy || !entered} />
-          </Form.Item>
+          {editing?.administrator ? (
+            <Form.Item label="权限动作">
+              <Tag color="blue">全部权限</Tag>
+            </Form.Item>
+          ) : (
+            <Form.Item name="permissions" label="权限动作">
+              <PermissionTree permissions={permissions} disabled={busy || !entered} />
+            </Form.Item>
+          )}
           <Form.Item
             noStyle
             shouldUpdate={(previous, current) => previous.permissions !== current.permissions}
@@ -395,7 +389,7 @@ export default function RolesPage(props: PageProps) {
                 <Alert
                   type="warning"
                   showIcon
-                  message="角色编辑或分配可委派其他权限，请仅授予可信管理员。"
+                  message="可委派权限，仅授予可信人员。"
                   className="form-alert"
                 />
               ) : null

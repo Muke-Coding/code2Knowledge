@@ -411,7 +411,7 @@ class MainbotIT {
         assertEquals("IDLE", restored.path("state").asText());
         assertEquals("", restored.path("systemId").asText());
         String url = "/api/v1/mainbot/sessions/" + session;
-        call(login("admin"), delete(url), Map.of(), 404);
+        call(login("admin"), get(url), Map.of(), 200);
         call(user, delete(url), Map.of(), 204);
         call(user, get(url), Map.of(), 404);
         call(user, post(url + "/messages"), Map.of("id", id(), "content", "继续"), 404);

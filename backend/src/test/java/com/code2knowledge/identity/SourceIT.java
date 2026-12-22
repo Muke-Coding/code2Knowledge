@@ -34,20 +34,6 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 @ActiveProfiles("platform")
 @AutoConfigureMockMvc
 class SourceIT {
-    /** 本组验证逐项ACL撤销，显式将管理员配置成没有全资源动作；默认全权限管理员另由内置角色专项测试覆盖。 */
-    @org.junit.jupiter.api.BeforeEach
-    void configureScopedAdministrator() {
-        database.update(
-                "DELETE FROM c2k_role_permission WHERE permission_code='resource.read.all' AND role_id IN (SELECT id FROM c2k_role WHERE tenant_id IS NOT NULL AND builtin_key='ADMIN')");
-    }
-
-    /** 恢复本企业管理员默认全资源动作，避免ACL夹具污染其他验收组。 */
-    @org.junit.jupiter.api.AfterEach
-    void restoreAdministratorScope() {
-        database.update(
-                "INSERT INTO c2k_role_permission(role_id,permission_code) SELECT id,'resource.read.all' FROM c2k_role WHERE tenant_id IS NOT NULL AND builtin_key='ADMIN' ON CONFLICT DO NOTHING");
-    }
-
     /** 真实控制器、安全链和数据库调用。 */
     @Autowired private MockMvc mvc;
 
@@ -241,28 +227,28 @@ class SourceIT {
     }
 
     /**
-     * 管理资格不继承分析范围；显式系统自授权、幂等审计和撤销在同一旧会话生效。
+     * 管理员可分析全部资源；普通成员显式系统授权、幂等审计和撤销在同一旧会话生效。
      *
      * @throws Exception 请求失败
      */
     @Test
     void explicitAdminScopeAndImmediateRevoke() throws Exception {
         MockHttpSession admin = login("admin");
+        String operatorId = member(tenant());
+        actions(admin, operatorId, "source.read", "source.analyze");
+        MockHttpSession operator = memberSession(operatorId);
         String system = system(admin);
         Map<String, Object> input = input(system);
         JsonNode source = call(admin, post("/api/v1/sources"), input, 201);
         String sourceId = source.get("id").asText();
-        assertFalse(source.get("canAnalyze").asBoolean());
+        assertTrue(source.get("canAnalyze").asBoolean());
         call(
-                admin,
+                operator,
                 post("/api/v1/sources/" + sourceId + "/analysis-check"),
                 Map.of("revision", 0),
                 404);
-        String adminId =
-                database.queryForObject(
-                        "SELECT id FROM c2k_account WHERE username='admin'", String.class);
-        grant(admin, sourceId, adminId, 0, true);
-        grant(admin, sourceId, adminId, 0, true);
+        grant(admin, sourceId, operatorId, 0, true);
+        grant(admin, sourceId, operatorId, 0, true);
         assertEquals(
                 1,
                 database.queryForObject(
@@ -271,16 +257,16 @@ class SourceIT {
                         system));
         assertTrue(
                 call(
-                                admin,
+                                operator,
                                 post("/api/v1/sources/" + sourceId + "/analysis-check"),
                                 Map.of("revision", 0),
                                 200)
                         .get("allowed")
                         .asBoolean());
-        grant(admin, sourceId, adminId, 0, false);
-        grant(admin, sourceId, adminId, 0, false);
+        grant(admin, sourceId, operatorId, 0, false);
+        grant(admin, sourceId, operatorId, 0, false);
         call(
-                admin,
+                operator,
                 post("/api/v1/sources/" + sourceId + "/analysis-check"),
                 Map.of("revision", 0),
                 404);

@@ -86,7 +86,9 @@ public class IncrementalService {
         v.put("checkedAt", job == null ? "" : Objects.toString(job.getCheckedAt(), ""));
         v.put(
                 "workorderId",
-                job != null && actor.getId().equals(job.getOwnerId())
+                job != null
+                                && (actor.getId().equals(job.getOwnerId())
+                                        || identity.administrator(actor))
                         ? Objects.toString(job.getWorkorderId(), "")
                         : "");
         v.put("canCalibrate", false);
@@ -164,6 +166,10 @@ public class IncrementalService {
             return view(actor, system, pack, old);
         }
         var previous = jobs.latest(tenant, owner, packageId, pack.getOriginReleaseId());
+        // 管理员可查看他人的检查状态，但不能将他人设备生成的检查快照用于本人更新。
+        if (previous != null
+                && "CHECK".equals(previous.getMode())
+                && !owner.equals(previous.getOwnerId())) previous = null;
         if (previous != null
                 && ("RUNNING".equals(previous.getState())
                         || ("CHECKING".equals(previous.getState())

@@ -22,6 +22,9 @@ public class RoleDO {
     /** 受保护内置角色标志。 */
     private boolean builtIn;
 
+    /** 稳定内置角色标识；自定义角色为空，不受显示名称影响。 */
+    private String builtinKey;
+
     /** 编辑版本，从0递增。 */
     private int revision;
 }

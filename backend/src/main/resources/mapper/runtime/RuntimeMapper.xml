@@ -59,7 +59,7 @@
                COALESCE(to_char(d.last_seen AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), '') AS last_seen
         FROM c2k_device d
         JOIN c2k_account a ON a.id = d.owner_id AND a.tenant_id = d.tenant_id
-        WHERE d.tenant_id = #{tenantId} AND d.owner_id = #{ownerId} AND d.deleted = false
+        WHERE d.tenant_id = #{tenantId} AND (d.owner_id = #{ownerId} OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.administrator"><property name="tenantExpression" value="#{tenantId}"/><property name="memberExpression" value="#{ownerId}"/></include>) AND d.deleted = false
         ORDER BY d.name, d.id
     </select>
 
@@ -68,6 +68,15 @@
         SELECT id, tenant_id, owner_id, owner_version, name, os, arch, version, token_hash, revoked
         FROM c2k_device
         WHERE tenant_id = #{tenantId} AND owner_id = #{ownerId} AND id = #{id} AND deleted = false
+        FOR UPDATE
+    </select>
+
+    <!-- 管理撤销专用；不用于设备执行授权，不返回可重放凭证。 -->
+    <select id="lockManaged" resultType="com.code2knowledge.runtime.domain.entity.DeviceDO">
+        SELECT id, tenant_id, owner_id, owner_version, name, os, arch, version, revoked
+        FROM c2k_device
+        WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted = false
+          AND (owner_id = #{ownerId} OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.administrator"><property name="tenantExpression" value="#{tenantId}"/><property name="memberExpression" value="#{ownerId}"/></include>)
         FOR UPDATE
     </select>
 
@@ -81,7 +90,7 @@
         SELECT id, tenant_id, owner_id, owner_version, name, os, arch, version, token_hash, revoked
         FROM c2k_device
         WHERE tenant_id = #{tenantId}
-          AND owner_id = #{ownerId}
+          AND (owner_id = #{ownerId} OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.administrator"><property name="tenantExpression" value="#{tenantId}"/><property name="memberExpression" value="#{ownerId}"/></include>)
           AND id = #{id}
         FOR UPDATE
     </select>
@@ -121,7 +130,7 @@
         SELECT agent_inventory AS agents,
                COALESCE(to_char(agent_scanned_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), '') AS scanned_at
         FROM c2k_device
-        WHERE tenant_id = #{tenantId} AND owner_id = #{ownerId} AND id = #{id} AND deleted = false
+        WHERE tenant_id = #{tenantId} AND (owner_id = #{ownerId} OR <include refid="com.code2knowledge.authorization.mapper.AuthorizationMapper.administrator"><property name="tenantExpression" value="#{tenantId}"/><property name="memberExpression" value="#{ownerId}"/></include>) AND id = #{id} AND deleted = false
     </select>
 
     <!-- 同事务创建设备后绑定配对；历史已失效码没有关联设备，绝不推断为成功。 -->

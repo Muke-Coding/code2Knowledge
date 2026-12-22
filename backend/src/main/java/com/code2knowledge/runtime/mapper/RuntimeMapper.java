@@ -76,6 +76,17 @@ public interface RuntimeMapper {
             @Param("id") String id);
 
     /**
+     * @param tenantId 当前企业UUID
+     * @param ownerId 当前管理者UUID
+     * @param id 设备UUID
+     * @return 本人或管理员可撤销设备，不返回令牌摘要，不授权执行；不存在为null
+     */
+    DeviceDO lockManaged(
+            @Param("tenantId") String tenantId,
+            @Param("ownerId") String ownerId,
+            @Param("id") String id);
+
+    /**
      * @param id 已由所有权校验的设备UUID，不为空
      * @return 本次变更数，已撤销为0
      */
